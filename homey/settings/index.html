@@ -328,7 +328,17 @@
       <label class="homey-form-checkbox"><input class="homey-form-checkbox-input" type="checkbox" id="v_folgSpotpris" /><span class="homey-form-checkbox-checkmark"></span><span class="homey-form-checkbox-text">Velg de billigste timene (spotpris) i stedet for hele vinduet</span></label>
     </div>
     <div class="homey-form-group rad">
-      <label class="homey-form-checkbox"><input class="homey-form-checkbox-input" type="checkbox" id="v_borteSparing" /><span class="homey-form-checkbox-checkmark"></span><span class="homey-form-checkbox-text">La berederen hvile når huset står tomt</span></label>
+      <label class="homey-form-label" for="v_borteModus">Når huset står tomt (bortemodus)</label>
+      <select class="homey-form-select" id="v_borteModus">
+        <option value="paa">Stå på hele tiden — termostaten i berederen styrer</option>
+        <option value="vindu">Varm som ellers, i vinduet</option>
+        <option value="hvil">Slå av til dere kommer hjem</option>
+      </select>
+      <p class="hjelp">«Stå på hele tiden» gir alltid varmt vann når dere kommer, og berederen holder seg varm nok til å være legionellasikker. Den bruker bare strøm til å dekke varmetapet.</p>
+    </div>
+    <div class="homey-form-group rad">
+      <label class="homey-form-checkbox"><input class="homey-form-checkbox-input" type="checkbox" id="v_ferieHvil" /><span class="homey-form-checkbox-checkmark"></span><span class="homey-form-checkbox-text">På ferie: la berederen hvile</span></label>
+      <p class="hjelp">Gjelder når huset regnes som på ferie. Vannet varmes igjen tre timer før dere er ventet hjem, og uansett før legionellafristen.</p>
     </div>
     <div class="homey-form-group rad">
       <label class="homey-form-checkbox"><input class="homey-form-checkbox-input" type="checkbox" id="v_fristSjekk" /><span class="homey-form-checkbox-checkmark"></span><span class="homey-form-checkbox-text">Sørg for at vannet er varmt til «Ferdig innen»</span></label>
@@ -627,9 +637,9 @@
     // ---------------- Huset ----------------
     const H_KRYSS = ['borteAuto', 'borteAutoTemp', 'forvarmHjemkomst', 'vanerStyrer'];
     const H_TALL = ['borteAutoTimer', 'borteMinTemp', 'borteTempPanel', 'borteTempGulv', 'borteTempBad'];
-    const V_KRYSS = ['prisstyring', 'folgSpotpris', 'borteSparing', 'fristSjekk', 'legionellaAktiv'];
+    const V_KRYSS = ['prisstyring', 'folgSpotpris', 'ferieHvil', 'fristSjekk', 'legionellaAktiv'];
     const V_TALL = ['billigsteTimer', 'nominellKw', 'intervallDager', 'maksDager'];
-    const V_TEKST = ['vinduStart', 'klarInnen'];
+    const V_TEKST = ['vinduStart', 'klarInnen', 'borteModus'];
     const K_TEKST = ['morgenStart', 'morgenSlutt', 'kveldStart', 'kveldSlutt'];
     const N_KRYSS = ['helg', 'hjemkomst', 'ferie'];
     const N_STANDARD = { helg: true, hjemkomst: true, ferie: true, helgDag: 3, helgTid: '17:00' };

@@ -205,7 +205,7 @@ class Hus {
   kontekst(ms, vaner = null) {
     const personer = {};
     for (const p of this.i.personer) personer[p.key] = { ...p, hjemme: this.tilstede[p.key] ?? null };
-    return { naaMs: ms, borte: Boolean(this.t.borte), hjemkomstMs: this.hjemkomstMs(ms, vaner), alleBorte: this.alleBorte(), personer };
+    return { naaMs: ms, borte: Boolean(this.t.borte), ferie: Boolean(this.t.borte && this.t.ferie), hjemkomstMs: this.hjemkomstMs(ms, vaner), alleBorte: this.alleBorte(), personer };
   }
 
   settBorte(paa, ms) {
