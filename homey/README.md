@@ -185,8 +185,11 @@ oppvarmingen i tide rom for rom. Etter tiden holdes dagtemperatur til noen komme
 Hvert varsel kan slås av under *Hjemme og borte → Varsler*. Flow-kortet «KI Energi har et varsel» gir samme tekst,
 så du kan sende den som push til en bestemt person eller lese den opp på en høyttaler.
 
-**Berederen** varmer i vinduet (standard 22–05) eller i de billigste timene, slår av når termostaten kobler ut,
-og hviler når huset står tomt.
+**Berederen** varmer i vinduet (standard 22–05) eller i de billigste timene, og slår av når termostaten kobler ut.
+
+- **Tomt hus.** Når huset er i bortemodus, står berederen på hele tiden, og dens egen termostat holder vannet varmt
+  til dere kommer. Den bruker da bare strøm til å dekke varmetapet. Du kan i stedet velge «som ellers» eller «slå av».
+  På ferie hviler den, og varmer igjen tre timer før dere er ventet hjem og uansett før legionellafristen.
 
 - **Varmer alltid ferdig.** Pris, effekt og klokka bestemmer når en oppvarming *starter* — aldri når den slutter.
   Releet slås først av når elementet har trukket strøm og deretter stått uten i tolv minutter, altså når berederens

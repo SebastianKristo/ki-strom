@@ -40,7 +40,8 @@ const STANDARD = {
   maksMinUtenEffekt: 10,
   maksOppvarmingMin: 720,       // øvre grense for hvor lang en oppvarming antas å være (til planleggingen)
   nominellKw: 2.0,
-  borteSparing: true,
+  borteModus: 'paa',            // tomt hus (helgetur): 'paa' = stå på hele tiden, 'vindu' = som ellers, 'hvil' = slå av
+  ferieHvil: true,              // på ferie: hvil til noen kommer eller legionellafristen nærmer seg
   klarForAnkomstTimer: 3,
   fristSjekk: true,             // varm uansett pris og effekt når det ellers ikke rekker å bli ferdig til fristen
   standardOppvarmingMin: 180,   // antatt oppvarmingstid til berederen har vist sin egen
@@ -199,9 +200,18 @@ class Bereder {
     return this.iVindu(ms);
   }
 
-  /** Huset står tomt og ingenting haster: hvil. Returnerer [hviler, grunn]. */
+  /**
+   * Huset er tomt på en vanlig tur (ikke ferie), og berederen skal stå på hele tiden: da er
+   * det bare dens egen termostat som styrer, og vannet er varmt når dere kommer.
+   */
+  staarPaaBorte(kontekst) {
+    return Boolean(kontekst && kontekst.borte && !kontekst.ferie && this.i.borteModus === 'paa' && this.i.prisstyring && !this.i.alltidPa);
+  }
+
+  /** Huset står tomt og berederen skal hvile: på ferie, eller når det er valgt for turer. Returnerer [hviler, grunn]. */
   borteSparing(ms, kontekst) {
-    if (!this.i.borteSparing || !kontekst.borte) return [false, ''];
+    if (!kontekst.borte) return [false, ''];
+    if (kontekst.ferie ? !this.i.ferieHvil : this.i.borteModus !== 'hvil') return [false, ''];
     const d = this.dagerSiden(ms);
     if (d !== null && d >= this.i.maksDager - 1) return [false, 'bortemodus, men legionellafristen nærmer seg'];
     if (kontekst.hjemkomstMs && kontekst.hjemkomstMs - ms <= this.i.klarForAnkomstTimer * TIME_MS) return [false, 'varmer så vannet er klart til dere kommer'];
@@ -224,6 +234,9 @@ class Bereder {
     const boost = this.boostAktiv(ms);
     if (i.alltidPa) return { paa: true, grunn: 'alltid på' };
     if (!i.prisstyring && !tvang && !boost) return { paa: bryterPa, grunn: 'automatikken er av' };
+
+    // --- Tomt hus: stå på, og la berederens egen termostat styre ---
+    if (this.staarPaaBorte(kontekst)) return { paa: true, grunn: 'huset er tomt — står på og lar berederens termostat styre' };
 
     // --- En oppvarming er i gang ---
     if (bryterPa && m.syklus) {
@@ -301,10 +314,11 @@ class Bereder {
       m.tvungen = false;
       m.legionella_varslet = false;
       m.uten_effekt = 0;
-      if (min >= 10) m.varigheter = [...m.varigheter, min].slice(-5);
+      // Hvor lang tid en oppvarming tar, læres bare av oppvarminger som startet fra av.
+      if (min >= 10 && !this.staarPaaBorte(kontekst)) m.varigheter = [...m.varigheter, min].slice(-5);
       if (this.boostAktiv(ms)) m.boost_til = ms;            // boosten har gjort jobben sin
       hendelser.push({ type: 'mettet', tekst: `Berederen er varm etter ${min} minutter. Legionellasikringen er bekreftet.` });
-      if (i.prisstyring && !i.alltidPa) paa = false;
+      if (i.prisstyring && !i.alltidPa && !this.staarPaaBorte(kontekst)) paa = false;
     }
     m.var_mettet = Boolean(mettet);
 
@@ -375,6 +389,7 @@ class Bereder {
     else if (m.kritisk) { status = 'Feil'; forklaring = 'Har stått på uten å trekke strøm. Sjekk sikring og element.'; }
     else if (m.var_aktiv) { status = 'Varmer'; forklaring = 'Varmer. Slås ikke av før berederens egen termostat har koblet ut.'; }
     else if (bryter && m.syklus && m.har_trukket && !m.var_mettet) { status = 'Venter på termostaten'; forklaring = `Elementet trekker ikke strøm. Slås av når det har vart i ${this.i.metningMinutter} minutter.`; }
+    else if (bryter && this.staarPaaBorte(kontekst)) { status = 'På (tomt hus)'; forklaring = 'Huset er tomt: berederen står på, og dens egen termostat holder vannet varmt til dere kommer.'; }
     else if (m.var_mettet) { status = 'Varm'; forklaring = 'Termostaten har koblet ut — vannet er på settpunkt.'; }
     else if (this.forfalt(ms) || m.tvungen) { status = 'Tvungen kjøring'; forklaring = 'Legionellasikring: varmer uansett pris og effekt.'; }
     else if (this.boostAktiv(ms)) { status = 'Boost'; forklaring = 'Boost — varmer nå.'; }

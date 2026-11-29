@@ -285,6 +285,16 @@
      {
       "tid": "2026-11-23T13:01:10.000Z",
       "paa": true,
+      "grunn": "huset er tomt — står på og lar berederens termostat styre"
+     },
+     {
+      "tid": "2026-11-23T13:01:10.000Z",
+      "paa": false,
+      "grunn": "vinduet er slutt uten at den trakk strøm"
+     },
+     {
+      "tid": "2026-11-23T13:01:10.000Z",
+      "paa": true,
       "grunn": "boost"
      }
     ]
@@ -365,6 +375,16 @@
     },
     {
      "tid": "2026-11-23T12:00:10.000Z",
+     "paa": false,
+     "grunn": "vinduet er slutt uten at den trakk strøm"
+    },
+    {
+     "tid": "2026-11-23T13:01:10.000Z",
+     "paa": true,
+     "grunn": "huset er tomt — står på og lar berederens termostat styre"
+    },
+    {
+     "tid": "2026-11-23T13:01:10.000Z",
      "paa": false,
      "grunn": "vinduet er slutt uten at den trakk strøm"
     },
@@ -561,7 +581,8 @@
    "maksMinUtenEffekt": 0,
    "maksOppvarmingMin": 720,
    "nominellKw": 2,
-   "borteSparing": true,
+   "borteModus": "paa",
+   "ferieHvil": true,
    "klarForAnkomstTimer": 3,
    "fristSjekk": true,
    "standardOppvarmingMin": 180

@@ -97,7 +97,7 @@ test('tvungen syklus og boost går til vannet er varmt, og releet klikker ikke',
 test('legionellafristen tvinger oppvarming uansett tid, pris og bortemodus', () => {
   const s = oppsett(oslo(2026, 11, 23, 13));
   s.b.m.siste_syklus = s.ms - 8 * 86400000;
-  s.kontekst = { borte: true, trangt: true };
+  s.kontekst = { borte: true, ferie: true, trangt: true };
   const r = s.tick();
   assert.equal(s.bryter, true);
   assert.ok(s.hendelser.includes('legionella'));
@@ -105,9 +105,9 @@ test('legionellafristen tvinger oppvarming uansett tid, pris og bortemodus', () 
   assert.deepEqual(s.b.reservasjon(s.ms, true, 0, s.kontekst), { kw: 2, maa: true });
 });
 
-test('bortemodus: berederen hviler, men varmer før dere kommer og når fristen nærmer seg', () => {
+test('ferie: berederen hviler, men varmer før dere kommer og når fristen nærmer seg', () => {
   const s = oppsett(oslo(2026, 11, 21, 23));           // lørdag kveld, i vinduet
-  s.kontekst = { borte: true, hjemkomstMs: oslo(2026, 11, 22, 13) };
+  s.kontekst = { borte: true, ferie: true, hjemkomstMs: oslo(2026, 11, 22, 13) };
   s.tick();
   assert.equal(s.bryter, false);
   assert.equal(s.b.bilde(s.ms, false, 0, s.kontekst).status, 'Hviler (borte)');
@@ -245,7 +245,7 @@ test('morgensjekken: varm til fristen gir ingen alarm, kald gir varsel én gang'
 
 test('morgensjekken alarmerer ikke når huset står tomt eller releet mangler effektmåling', () => {
   const borte = oppsett(oslo(2026, 11, 24, 4, 50));
-  borte.kontekst = { borte: true };
+  borte.kontekst = { borte: true, ferie: true };
   assert.equal(borte.minutter(20).bilde.klar_til_frist, null);
   const uten = oppsett(oslo(2026, 11, 24, 4, 50));
   uten.effekt = null;
@@ -312,4 +312,55 @@ test('trang time utsetter bare starten', () => {
   s.kontekst = {};
   s.minutter(1);
   assert.deepEqual(s.kall, ['paa']);
+});
+
+test('tomt hus på helgetur: berederen står på hele tiden, og dens egen termostat styrer', () => {
+  // Fredag kl. 15 drar siste person. Berederen er av, og vinduet åpner ikke før kl. 22.
+  const s = oppsett(oslo(2026, 11, 27, 15, 0), { metningMinutter: 12 });
+  s.minutter(5);
+  assert.deepEqual(s.kall, []);
+  s.kontekst = { borte: true, hjemkomstMs: oslo(2026, 11, 29, 13) };
+  s.minutter(1);
+  assert.deepEqual(s.kall, ['paa']);
+  // Den varmer opp, termostaten kobler ut — og releet blir stående
+  s.effekt = 2000; s.minutter(90);
+  s.effekt = 0; s.minutter(30);
+  assert.deepEqual(s.kall, ['paa']);
+  assert.equal(s.hendelser.filter((h) => h === 'mettet').length, 1);
+  assert.equal(s.b.bilde(s.ms, true, 0, s.kontekst).status, 'På (tomt hus)');
+  // Gjennom lørdag: termostaten henter inn varmetapet et par ganger. Fortsatt på, uansett pris, vindu og trang time.
+  s.kontekst.trangt = true;
+  for (let n = 0; n < 3; n++) {
+    s.effekt = 0; s.minutter(600);
+    s.effekt = 2000; s.minutter(25);
+    s.effekt = 0; s.minutter(15);
+  }
+  assert.deepEqual(s.kall, ['paa']);
+  assert.equal(s.hendelser.filter((h) => h === 'mettet').length, 4, 'hver gang termostaten kobler ut, er legionellasikringen bekreftet');
+  assert.ok(s.b.dagerSiden(s.ms) < 0.05);
+  // Lange «oppvarminger» mens den bare sto på, skal ikke lære planleggingen at berederen er treg
+  assert.ok(s.b.behovMin() < 200, `behov: ${s.b.behovMin()}`);
+  // Søndag kommer dere hjem: vannet er varmt, og releet slås av som vanlig når termostaten har koblet ut
+  s.kontekst = {};
+  s.minutter(2);
+  assert.deepEqual(s.kall, ['paa', 'av']);
+});
+
+test('valget for tomt hus: «som ellers» følger vinduet, «slå av» hviler', () => {
+  const vindu = oppsett(oslo(2026, 11, 27, 15, 0), { borteModus: 'vindu' });
+  vindu.kontekst = { borte: true };
+  vindu.minutter(5);
+  assert.deepEqual(vindu.kall, []);
+  vindu.ms = oslo(2026, 11, 27, 22, 0); vindu.minutter(1);
+  assert.deepEqual(vindu.kall, ['paa']);
+  const hvil = oppsett(oslo(2026, 11, 27, 22, 0), { borteModus: 'hvil' });
+  hvil.kontekst = { borte: true };
+  hvil.minutter(30);
+  assert.deepEqual(hvil.kall, []);
+  assert.equal(hvil.b.bilde(hvil.ms, false, 0, hvil.kontekst).status, 'Hviler (borte)');
+  // Gamle innstillinger med «borteSparing» lagret endrer ikke det nye standardvalget
+  const gammel = oppsett(oslo(2026, 11, 27, 15, 0), { borteSparing: true });
+  gammel.kontekst = { borte: true };
+  gammel.minutter(1);
+  assert.deepEqual(gammel.kall, ['paa']);
 });

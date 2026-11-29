@@ -1,6 +1,6 @@
 {
   "name": "no.kristo.kienergi",
-  "version": "0.5.5",
+  "version": "0.5.6",
   "description": "KI Energi for Homey — strømkalkulator og smart energistyring",
   "main": "app.js",
   "license": "MIT",
