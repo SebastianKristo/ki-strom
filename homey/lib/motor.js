@@ -56,6 +56,7 @@ const STANDARD = {
   vinduPauseMin: 3,             // åpent vindu så lenge: varmen pauses
   vinduTemp: 7,                 // settpunktet mens det luftes (frostsikring)
   vinduMaksMin: 90,             // lenger enn dette pauses ikke varmen: da er det heller sensoren som henger
+  kjoligNattForvarmMin: 60,     // rom som skal være kjølige om natten: oppvarmingen starter tidligst så lenge før
   vind: null,                   // {enhet, kap} — egen vindmåler; ellers brukes værvarselet
   soner: [],                    // [{key, navn, termostater, effekt, temp, type, prio, nominell, profil, dag, natt, aktiv, styrt}]
 };
@@ -152,6 +153,16 @@ class Motor {
       k: Math.max(0.005, modell.k + (modell.kv || 0) * Math.max(0, f.vind || 0)),
       gevinst: (modell.g || 0) + Number(this.i.solandel) * (s.ost * sol.ost + s.sor * sol.sor + s.vest * sol.vest),
     };
+  }
+
+  /**
+   * Skal rommet være kjølig hele natten? Da er nattemperaturen noe du vil HA — ikke bare en
+   * nedre grense — og oppvarmingen starter først like før dagen begynner, selv om rommet da
+   * ikke rekker å bli helt varmt i tide. Soverom får dette av seg selv; ellers velges det per rom.
+   */
+  kjoligNatt(sone) {
+    if (sone.kjoligNatt === true || sone.kjoligNatt === false) return sone.kjoligNatt;
+    return /sov|bedroom/i.test(`${sone.key} ${sone.navn || ''}`);
   }
 
   /** Lært justering for rommet på tidspunktet (°C), fra dine egne endringer på termostaten. */
@@ -329,6 +340,10 @@ class Motor {
       const start = kal.timestart(ms);
       const n = Math.min(Number(i.planTimer) || 36, uteTimer.length);
       const opp = sone.profil === 'konstant' ? Math.min(0.5, i.planOppGrader) : Number(i.planOppGrader);
+      const kjolig = this.kjoligNatt(sone);
+      const dagkrav = Math.max(...Array.from({ length: n }, (_, h) => this.krav(sone, start + (h + 1) * TIME_MS, i, o, kx).min));
+      // Timen som ender i det kravet stiger, varmer alltid. Hvor mange timer FØR den som også får det:
+      const forvarmTimer = Math.max(0, Math.ceil(Number(i.kjoligNattForvarmMin) / 60) - 1);
       const timer = [];
       for (let h = 0; h < n; h++) {
         // Kravet gjelder ved timens slutt: da må rommet være varmt når kravet stiger.
@@ -342,7 +357,9 @@ class Motor {
           const mangler = effektKw + andreKw - (grenseKwh - last.kw - last.sigma);
           if (mangler > 0) paaslag = Math.min(3, (1.5 * mangler) / Math.max(effektKw, 0.1));
         }
-        timer.push({ ute: uteTimer[h], pris: grunnpris + paaslag, grunnpris, min: k.min, maks: k.min + opp, vilkaar: vilkaarVed(h) });
+        // Kjølig natt: i timene kravet er senket, får planen ikke varme over det.
+        const senket = kjolig && k.min < dagkrav - 0.4;
+        timer.push({ ute: uteTimer[h], pris: grunnpris + paaslag, grunnpris, min: k.min, maks: k.min + (senket ? 0 : opp), vilkaar: vilkaarVed(h) });
       }
       // Før kravet stiger må rommet få varme seg opp mot det nye nivået. Båndet åpnes så
       // mange timer i forveien som rommet trenger i det været — ikke hele natta.
@@ -352,7 +369,7 @@ class Motor {
           if (timer[j].min <= timer[h].min + 0.2) continue;
           const behov = forvarmingMinutter(modell, timer[h].min, timer[j].min, timer[h].ute, timer[h].vilkaar);
           const timerBehov = behov === null ? maksFram : Math.ceil(behov / 60) + 1;
-          if (j - h <= timerBehov) timer[h].maks = Math.max(timer[h].maks, timer[j].min + opp);
+          if (j - h <= (kjolig ? Math.min(timerBehov, forvarmTimer) : timerBehov)) timer[h].maks = Math.max(timer[h].maks, timer[j].min + opp);
           break;
         }
       }
@@ -379,10 +396,11 @@ class Motor {
         let behov = forvarmingMinutter(modell, temp, neste.min, ute, vilkaarVed(0));
         if (behov === null) behov = maksMin;
         if (TREGE.has(sone.type)) behov = Math.max(behov, 45);
-        if (m <= behov + 10 && temp < neste.min - 0.2) {
+        const tidligst = this.kjoligNatt(sone) ? Math.min(behov + 10, Number(i.kjoligNattForvarmMin)) : behov + 10;
+        if (m <= tidligst && temp < neste.min - 0.2) {
           ut.mal = neste.min;
           ut.grunn = `Forvarming — trenger ca. ${Math.round(behov)} min for å nå ${neste.min} °C`;
-        } else if (TREGE.has(sone.type) && neste.min - 1.5 > krav.min) {
+        } else if (TREGE.has(sone.type) && !this.kjoligNatt(sone) && neste.min - 1.5 > krav.min) {
           // Et tregt anlegg vi ikke kjenner ennå, senkes bare litt: hvor lang tid det bruker
           // på å hente seg inn, vet vi først når rommet er lært.
           ut.mal = neste.min - 1.5;

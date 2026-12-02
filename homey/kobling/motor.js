@@ -67,7 +67,9 @@ class MotorKobling {
       const forste = termostater[0];
       let temp = MotorKobling.verdi(enheter, s.temp);
       if (temp === null && forste) temp = MotorKobling.verdi(enheter, { enhet: forste.id, kap: 'measure_temperature' });
-      const settpunkt = forste ? MotorKobling.verdi(enheter, { enhet: forste.id, kap: 'target_temperature' }) : null;
+      // Rommets settpunkt leses fra den første termostaten, uten dens egen forskyvning.
+      const raattSettpunkt = forste ? MotorKobling.verdi(enheter, { enhet: forste.id, kap: 'target_temperature' }) : null;
+      const settpunkt = raattSettpunkt === null ? null : raattSettpunkt - (Number((s.forskyvning || {})[forste.id]) || 0);
       const tt = forste && forste.capabilitiesObj && forste.capabilitiesObj.target_temperature;
       const grenser = tt ? { min: Number.isFinite(Number(tt.min)) ? Number(tt.min) : 5, maks: Number.isFinite(Number(tt.max)) ? Number(tt.max) : 35 } : {};
       const steg = forste && forste.capabilitiesObj && forste.capabilitiesObj.target_temperature ? Number(forste.capabilitiesObj.target_temperature.step) || 0.5 : 0.5;
@@ -142,7 +144,9 @@ class MotorKobling {
         const e = enheter[id];
         const kap = e && e.capabilitiesObj && e.capabilitiesObj.target_temperature;
         if (!kap) continue;
-        const verdi = Math.min(kap.max ?? 35, Math.max(kap.min ?? 5, settpunkt));
+        // Hver termostat kan ligge litt over eller under rommets settpunkt (gulvvarmen litt varmere enn panelovnen).
+        const forskyvning = Number((soner[key].forskyvning || {})[id]) || 0;
+        const verdi = Math.min(kap.max ?? 35, Math.max(kap.min ?? 5, settpunkt + forskyvning));
         try {
           await e.setCapabilityValue({ capabilityId: 'target_temperature', value: verdi });
         } catch (feil) {

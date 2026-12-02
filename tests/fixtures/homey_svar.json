@@ -452,6 +452,7 @@
   "vinduPauseMin": 3,
   "vinduTemp": 7,
   "vinduMaksMin": 90,
+  "kjoligNattForvarmMin": 60,
   "vind": null,
   "soner": [
    {
@@ -594,7 +595,12 @@
    "morgenSlutt": "08:00",
    "kveldStart": "19:00",
    "kveldSlutt": "22:00",
-   "nominellKw": 0.1
+   "nominellKw": 0.1,
+   "naervaer": null,
+   "fukt": null,
+   "etterMin": 90,
+   "laerVaner": true,
+   "forvarmMin": 30
   },
   "lading": {
    "bryter": null,

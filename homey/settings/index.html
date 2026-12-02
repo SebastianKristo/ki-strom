@@ -364,6 +364,20 @@
       <label class="homey-form-label" for="k_bryter">Bryter</label>
       <select class="homey-form-select" id="k_bryter"></select>
     </div>
+    <div class="homey-form-group rad">
+      <label class="homey-form-label" for="k_naervaer">Bevegelsessensor på badet</label>
+      <select class="homey-form-select" id="k_naervaer"></select>
+      <p class="hjelp">Valgfritt. Når noen er på badet, slås håndklevarmeren på og står en stund etterpå. Appen lærer også når badet pleier å brukes, og er varm en halvtime i forveien.</p>
+    </div>
+    <div class="homey-form-group rad">
+      <label class="homey-form-label" for="k_fukt">Fuktmåler på badet</label>
+      <select class="homey-form-select" id="k_fukt"></select>
+      <p class="hjelp">Valgfritt. Oppdager dusjing ved at luftfuktigheten stiger.</p>
+    </div>
+    <div class="rutenett">
+      <div><label for="k_etterMin">Stå på etter bruk (minutter)</label><input class="homey-form-input" id="k_etterMin" type="number" min="10" max="360" step="10" /></div>
+      <div><label><input type="checkbox" id="k_laerVaner" /> Lær når badet brukes</label></div>
+    </div>
     <div class="rutenett">
       <div><label for="k_morgenStart">Morgen fra</label><input class="homey-form-input" id="k_morgenStart" type="time" /></div>
       <div><label for="k_morgenSlutt">Morgen til</label><input class="homey-form-input" id="k_morgenSlutt" type="time" /></div>
@@ -525,6 +539,8 @@
             <div><label>Effekt (kW)</label><input class="homey-form-input" data-f="nominell" type="number" min="0.1" step="0.1" value="${r.nominell ?? 1}" /></div>
             <div><label><input type="checkbox" data-f="aktiv"${r.aktiv !== false ? ' checked' : ''} /> Med i motoren</label></div>
             <div><label><input type="checkbox" data-f="styrt"${r.styrt !== false ? ' checked' : ''} /> KI styrer termostaten</label></div>
+            <div style="grid-column: 1 / 3"><label><input type="checkbox" data-f="kjoligNatt"${(r.kjoligNatt ?? /sov|bedroom/i.test(`${r.key} ${r.navn || ''}`)) ? ' checked' : ''} /> Kjølig hele natten — varm opp først en time før dagen begynner</label></div>
+            ${(r.termostater || []).length > 1 ? `<div style="grid-column: 1 / 3"><label>Juster hver termostat mot rommets temperatur (°C) — f.eks. gulvvarmen litt høyere</label></div>` + (r.termostater || []).map((id, t) => `<div><label>${tekst((r.termostatnavn || [])[t] || `Termostat ${t + 1}`)}</label><input class="homey-form-input" data-forskyv="${id}" type="number" step="0.5" min="-5" max="5" value="${Number((r.forskyvning || {})[id]) || 0}" /></div>`).join('') : ''}
             <div style="grid-column: 1 / 3"><label>Vindu- og dørsensorer mot ute (hold inne for å velge flere)</label>
               <select class="homey-form-select" data-f="aapning" multiple size="${Math.min(4, Math.max(2, kontaktsensorer.length))}">${kontaktsensorer.map((k) => `<option value="${k.id}"${(r.aapning || []).some((a) => a.enhet === k.id) ? ' selected' : ''}>${tekst(k.navn)}</option>`).join('')}</select></div>
           </div>
@@ -555,6 +571,11 @@
           else if (e.type === 'number') r[e.dataset.f] = Number(e.value);
           else r[e.dataset.f] = e.value;
         });
+        const forskyv = boks.querySelectorAll('[data-forskyv]');
+        if (forskyv.length) {
+          r.forskyvning = {};
+          forskyv.forEach((e) => { if (Number(e.value)) r.forskyvning[e.dataset.forskyv] = Number(e.value); });
+        }
       });
     }
 
@@ -807,6 +828,14 @@
         for (const k of V_TALL.concat(V_TEKST)) el(`v_${k}`).value = v[k] ?? '';
         const k2 = h.hanklevarmer || {};
         for (const k of K_TEKST) el(`k_${k}`).value = k2[k] ?? '';
+        el('k_etterMin').value = k2.etterMin ?? 90;
+        el('k_laerVaner').checked = k2.laerVaner !== false;
+        Homey.api('GET', '/alleenheter', null, (f5, liste) => {
+          const med = (test) => (liste || []).flatMap((e) => e.kap.filter(test).map((kap) => ({ id: `${e.id}|${kap.id}`, navn: `${e.navn} — ${kap.id}` })));
+          const valgt = (kilde) => (kilde && kilde.enhet ? `${kilde.enhet}|${kilde.kap}` : '');
+          fyll(el('k_naervaer'), med((kap) => kap.id.startsWith('alarm_motion') || kap.id.startsWith('alarm_presence') || kap.id.startsWith('alarm_occupancy')), valgt(k2.naervaer), 'Ingen');
+          fyll(el('k_fukt'), med((kap) => kap.id.startsWith('measure_humidity')), valgt(k2.fukt), 'Ingen');
+        });
         const n = { ...N_STANDARD, ...(h.varsler || {}) };
         for (const k of N_KRYSS) el(`n_${k}`).checked = Boolean(n[k]);
         el('n_helgDag').value = String(n.helgDag);
@@ -865,6 +894,11 @@
         for (const k of V_TALL) if (el(`v_${k}`).value !== '') ny.vvb[k] = Number(el(`v_${k}`).value);
         for (const k of V_TEKST) if (el(`v_${k}`).value) ny.vvb[k] = el(`v_${k}`).value;
         for (const k of K_TEKST) if (el(`k_${k}`).value) ny.hanklevarmer[k] = el(`k_${k}`).value;
+        const kilde = (id) => { const [enhet, kap] = el(id).value.split('|'); return el(id).value ? { enhet, kap } : null; };
+        ny.hanklevarmer.naervaer = kilde('k_naervaer');
+        ny.hanklevarmer.fukt = kilde('k_fukt');
+        ny.hanklevarmer.etterMin = Number(el('k_etterMin').value) || 90;
+        ny.hanklevarmer.laerVaner = el('k_laerVaner').checked;
         Homey.api('PUT', '/husinnstillinger', ny, (feil) => {
           if (feil) return Homey.alert(feil.message || String(feil));
           meld('Lagret ✓');

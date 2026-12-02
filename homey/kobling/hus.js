@@ -135,7 +135,11 @@ class HusKobling {
     let hanklebilde = null;
     const h = innst.hanklevarmer;
     if (h.styr && h.bryter && h.bryter.enhet) {
-      const onske = hk.skalPaa(naa, h, kontekst);
+      // Bevegelse eller dusj på badet: håndklevarmeren slås på, og appen lærer når badet pleier å brukes.
+      const bevegelse = h.naervaer && h.naervaer.enhet ? HusKobling.verdi(enheter, h.naervaer) : null;
+      const fukt = h.fukt && h.fukt.enhet ? HusKobling.verdi(enheter, h.fukt) : null;
+      hk.bruk(this.tilstand.hanklevarmer, naa, { bevegelse: bevegelse === null ? null : Boolean(bevegelse), fukt: fukt === null ? null : Number(fukt) });
+      const onske = hk.skalPaa(naa, h, kontekst, this.tilstand.hanklevarmer);
       const raa = HusKobling.verdi(enheter, h.bryter);
       const erPaa = raa === null ? null : Boolean(raa);
       // Settes ved skiftene, ikke fortløpende: det du selv slår av eller på, står til neste skifte.

@@ -106,6 +106,14 @@ med rommets egen kurve (hvor fort det varmes og kjøles), værvarselet fra Yr og
 (kraft etter strømstøtte eller Norgespris, pluss energiledd). Det gir nattsenking bare når den lønner seg,
 forvarming i billige timer, og start i tide før dagen begynner — tidligere jo kaldere det er.
 
+**Kjølig natt.** For de fleste rom er nattemperaturen en nedre grense: planen kan holde rommet varmere hvis det
+lønner seg, og starter oppvarmingen i tide til morgenen. For soverom er den noe du vil *ha*. Med «Kjølig hele
+natten» holdes nattemperaturen til en time før dagen begynner, selv om rommet da ikke rekker å bli helt varmt i tide.
+Rom med «sov» i navnet får dette av seg selv; ellers velges det per rom.
+
+**Flere termostater i samme rom** kan ligge på hvert sitt nivå: under rommet setter du hvor mange grader hver
+termostat skal ligge over eller under rommets temperatur, for eksempel gulvvarmen to grader over panelovnen.
+
 **Timer der huset bruker mye** får et påslag i planen: rommene varmes litt ekstra før middagstid og andre travle
 timer, så ovnene kan hvile når resten av huset trenger effekten.
 
@@ -209,6 +217,10 @@ effektmåling følger berederen bare vinduet, og morgensjekken sier at den ikke 
 **Håndklevarmeren** står på i et morgen- og et kveldsvindu, og av når huset er tomt. Den slås av og på ved skiftene —
 når et vindu åpner eller stenger, og når bortemodus slår inn eller ut. Slår du den av eller på selv i mellomtiden,
 får det stå til neste skifte.
+
+Med en bevegelsessensor eller fuktmåler på badet slås den også på når badet brukes, og står på halvannen time
+etterpå. Appen lærer i tillegg når badet pleier å brukes — per halvtime, hverdag og helg for seg — og slår den på en
+halvtime i forveien, så den er varm når du kommer inn. Det krever rundt en uke med data.
 
 **Elbilladingen** gir bilen effekten varmen ikke bruker. Laderen trenger en av/på-bryter og en ladestrøm som kan
 settes i ampere; appen velger det høyeste trinnet som får plass i timen. Den går ned med en gang huset trenger
