@@ -377,3 +377,55 @@ test('ferie satt for hånd, med og uten hjemkomstdato', () => {
   auto.gaa(oslo(2026, 12, 22, 9, 1), false);
   assert.ok(auto.typer.includes('ferie'));
 });
+
+test('håndklevarmeren: på når badet brukes og en stund etter, også utenfor vinduene', () => {
+  const { bruk } = require('../lib/hanklevarmer');
+  const MIN = 60000;
+  const t = {};
+  const kl17 = oslo(2026, 12, 2, 17, 0);
+  assert.equal(skalPaa(kl17, {}, {}, t).paa, false);
+  bruk(t, kl17, { bevegelse: true });
+  assert.deepEqual(skalPaa(kl17, {}, {}, t), { paa: true, grunn: 'Badet er brukt — står på til kl. 18:30' });
+  bruk(t, kl17 + 20 * MIN, { bevegelse: false });
+  assert.equal(skalPaa(kl17 + 80 * MIN, {}, {}, t).paa, true);
+  assert.equal(skalPaa(kl17 + 91 * MIN, {}, {}, t).paa, false);
+  // I bortemodus står den av uansett
+  assert.equal(skalPaa(kl17 + 10 * MIN, {}, { borte: true }, t).paa, false);
+  // Dusj oppdages av at fukten hopper, uten bevegelsessensor
+  const f = {};
+  for (let n = 0; n < 60; n++) bruk(f, kl17 + n * MIN, { fukt: 42 });
+  assert.equal(skalPaa(kl17 + 60 * MIN, {}, {}, f).paa, false);
+  bruk(f, kl17 + 61 * MIN, { fukt: 55 });
+  assert.equal(skalPaa(kl17 + 61 * MIN, {}, {}, f).paa, true);
+  // Små svingninger er ikke en dusj
+  const g = {};
+  for (let n = 0; n < 60; n++) bruk(g, kl17 + n * MIN, { fukt: 42 + (n % 5) });
+  assert.equal(g.sistBruk, undefined);
+});
+
+test('håndklevarmeren lærer når badet pleier å brukes, og er varm en halvtime i forveien', () => {
+  const { bruk, pleierBrukes } = require('../lib/hanklevarmer');
+  const MIN = 60000;
+  const t = {};
+  // To uker: dusj kl. 16:40 hver hverdag, og en tilfeldig tur innom kl. 13:10 én dag
+  for (let dag = 16; dag <= 27; dag++) {
+    const d = oslo(2026, 11, dag, 16, 40);
+    if (kal.osloDeler(d).ukedag >= 5) { bruk(t, oslo(2026, 11, dag, 11, 0), { bevegelse: false }); continue; }
+    for (let n = 0; n < 15; n++) bruk(t, d + n * MIN, { bevegelse: true });
+    if (dag === 18) bruk(t, oslo(2026, 11, dag, 13, 10), { bevegelse: true });
+  }
+  const mandag = (time, minutt) => oslo(2026, 11, 30, time, minutt);
+  bruk(t, mandag(8, 0), { bevegelse: false });
+  assert.equal(pleierBrukes(t, mandag(16, 45)), true);
+  assert.equal(pleierBrukes(t, mandag(13, 10)), false, 'én gang er ikke en vane');
+  assert.equal(skalPaa(mandag(15, 45), {}, {}, t).paa, false);
+  assert.deepEqual(skalPaa(mandag(16, 5), {}, {}, t), { paa: true, grunn: 'Badet pleier å brukes nå' });   // en halvtime før
+  assert.equal(skalPaa(mandag(16, 50), {}, {}, t).paa, true);
+  assert.equal(skalPaa(mandag(17, 5), {}, {}, t).paa, false);
+  // Helgen har sine egne vaner, og læringen kan slås av
+  assert.equal(skalPaa(oslo(2026, 12, 5, 16, 45), {}, {}, t).paa, false);
+  assert.equal(skalPaa(mandag(16, 45), { laerVaner: false }, {}, t).paa, false);
+  // Vanene blekner når rutinen tar slutt
+  for (let dag = 1; dag <= 24; dag++) bruk(t, oslo(2026, 12, dag, 12, 0), { bevegelse: false });
+  assert.equal(pleierBrukes(t, oslo(2026, 12, 28, 16, 45)), false);
+});

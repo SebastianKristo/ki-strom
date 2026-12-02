@@ -218,6 +218,10 @@ effektmåling følger berederen bare vinduet, og morgensjekken sier at den ikke 
 når et vindu åpner eller stenger, og når bortemodus slår inn eller ut. Slår du den av eller på selv i mellomtiden,
 får det stå til neste skifte.
 
+Med en bevegelsessensor eller fuktmåler på badet slås den også på når badet brukes, og står på halvannen time
+etterpå. Appen lærer i tillegg når badet pleier å brukes — per halvtime, hverdag og helg for seg — og slår den på en
+halvtime i forveien, så den er varm når du kommer inn. Det krever rundt en uke med data.
+
 **Elbilladingen** gir bilen effekten varmen ikke bruker. Laderen trenger en av/på-bryter og en ladestrøm som kan
 settes i ampere; appen velger det høyeste trinnet som får plass i timen. Den går ned med en gang huset trenger
 effekten, og opp igjen først når det monner. Batterinivå med hysterese (stopp ved 80 %, start igjen under 70 %),
