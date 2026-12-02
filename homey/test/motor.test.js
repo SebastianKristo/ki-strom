@@ -479,3 +479,52 @@ test('termostat med høyere minimum: det den klemmer til, er ikke en justering',
   forlop(m, start + 14 * 60000, 3, () => ({ maalinger: { stue: { aapen: true, settpunkt: 16, min: 16, maks: 30 } }, laas: { stue: true } }));
   assert.deepEqual(m.t.overstyringer, {});
 });
+
+// ----------------------------------------------------------------------
+//  Kjølig natt og egne nivåer per termostat
+// ----------------------------------------------------------------------
+test('soverom: kjølig hele natten — oppvarmingen starter først en time før dagen, lært eller ikke', () => {
+  const sone = { key: 'sebastian_soverom', navn: 'Sebastian soverom', type: 'panel', prio: 3, nominell: 1, profil: 'fellesrom', dag: 22, natt: 17 };
+  const kjor = (m, ms, temp) => m.tick({ ms, kalk: null, spot: flatSpot(ms, 40, 1), vaer: flattVaer(ms - TIME, -5), uteMaalt: -5, totalW: 500, timeKwh: 0.1, maalinger: { [sone.key]: maaling(temp, 0, 17) } }).soner[0];
+  // Ulært: med standardmodellen ville 17 → 22 i −5 startet flere timer før kl. 06
+  const ulaert = new Motor({}, { soner: [sone], skygge: false });
+  assert.equal(kjor(ulaert, oslo(2026, 12, 2, 2, 0), 17).settpunkt, 17);
+  assert.equal(kjor(ulaert, oslo(2026, 12, 2, 4, 30), 17).settpunkt, 17);
+  assert.equal(kjor(ulaert, oslo(2026, 12, 2, 5, 5), 17).settpunkt, 22);
+  // Lært, tregt rom: planen ville gjerne holdt varmen gjennom natta. Det får den ikke.
+  const laert = new Motor({ modeller: { rom: { [sone.key]: ferdigLaert({ r: 1.5, k: 0.05 }) } } }, { soner: [sone], skygge: false });
+  for (const [time, minutt] of [[23, 30], [1, 0], [3, 0], [4, 30]]) {
+    const p = kjor(laert, oslo(2026, 12, time === 23 ? 1 : 2, time, minutt), 17.5);
+    assert.equal(p.settpunkt, 17, `kl. ${time}:${minutt}: ${p.settpunkt} (${p.grunn})`);
+  }
+  assert.ok(kjor(laert, oslo(2026, 12, 2, 5, 10), 17).settpunkt >= 21.5);
+  // Samme rom uten «kjølig natt»: da starter oppvarmingen i tide
+  const vanlig = new Motor({ modeller: { rom: { [sone.key]: ferdigLaert({ r: 1.5, k: 0.05 }) } } }, { soner: [{ ...sone, kjoligNatt: false }], skygge: false });
+  assert.ok(kjor(vanlig, oslo(2026, 12, 2, 3, 0), 17).settpunkt > 17);
+  // Stua er ikke et soverom, og får det bare hvis du velger det
+  assert.equal(ulaert.kjoligNatt(SONER[0]), false);
+  assert.equal(ulaert.kjoligNatt({ ...SONER[0], kjoligNatt: true }), true);
+});
+
+test('termostatene i et rom kan ligge på hvert sitt nivå, og det regnes ikke som en justering', async () => {
+  const { MotorKobling } = require('../kobling/motor');
+  const skrevet = [];
+  const termostat = (id, verdi) => ({ id, name: id, available: true, capabilities: ['target_temperature', 'measure_temperature'],
+    capabilitiesObj: { target_temperature: { value: verdi, min: 5, max: 30, step: 0.5 }, measure_temperature: { value: 21 } },
+    async setCapabilityValue({ value }) { skrevet.push([id, value]); this.capabilitiesObj.target_temperature.value = value; } });
+  const enheter = { panel: termostat('panel', 20), gulv: termostat('gulv', 20) };
+  const sone = { key: 'kjokken', navn: 'Kjøkken', type: 'panel', prio: 3, nominell: 1.5, profil: 'fellesrom', dag: 22, natt: 19, termostater: ['panel', 'gulv'], forskyvning: { gulv: 2 } };
+  const lager = { motor: { soner: [sone], skygge: false } };
+  const k = new MotorKobling({ homey: { settings: { get: (n) => lager[n], set: (n, v) => { lager[n] = v; } } }, log() {} });
+  const les = () => k.maalinger(enheter).kjokken;
+  assert.equal(les().settpunkt, 20);
+  k.bilde = { aktiv: true, skygge: false, soner: [{ key: 'kjokken', settpunkt: 22, settpunkt_naa: 20 }] };
+  await k._skriv(enheter, oslo(2026, 12, 2, 12));
+  assert.deepEqual(skrevet, [['panel', 22], ['gulv', 24]]);
+  // Rommets settpunkt leses uten forskyvningen, så motoren ser det den ba om
+  assert.equal(les().settpunkt, 22);
+  // Grensene til termostaten gjelder fortsatt
+  k.bilde.soner[0] = { key: 'kjokken', settpunkt: 29.5, settpunkt_naa: 22 };
+  await k._skriv(enheter, oslo(2026, 12, 2, 13));
+  assert.deepEqual(skrevet.slice(2), [['panel', 29.5], ['gulv', 30]]);
+});

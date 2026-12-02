@@ -525,6 +525,8 @@
             <div><label>Effekt (kW)</label><input class="homey-form-input" data-f="nominell" type="number" min="0.1" step="0.1" value="${r.nominell ?? 1}" /></div>
             <div><label><input type="checkbox" data-f="aktiv"${r.aktiv !== false ? ' checked' : ''} /> Med i motoren</label></div>
             <div><label><input type="checkbox" data-f="styrt"${r.styrt !== false ? ' checked' : ''} /> KI styrer termostaten</label></div>
+            <div style="grid-column: 1 / 3"><label><input type="checkbox" data-f="kjoligNatt"${(r.kjoligNatt ?? /sov|bedroom/i.test(`${r.key} ${r.navn || ''}`)) ? ' checked' : ''} /> Kjølig hele natten — varm opp først en time før dagen begynner</label></div>
+            ${(r.termostater || []).length > 1 ? `<div style="grid-column: 1 / 3"><label>Juster hver termostat mot rommets temperatur (°C) — f.eks. gulvvarmen litt høyere</label></div>` + (r.termostater || []).map((id, t) => `<div><label>${tekst((r.termostatnavn || [])[t] || `Termostat ${t + 1}`)}</label><input class="homey-form-input" data-forskyv="${id}" type="number" step="0.5" min="-5" max="5" value="${Number((r.forskyvning || {})[id]) || 0}" /></div>`).join('') : ''}
             <div style="grid-column: 1 / 3"><label>Vindu- og dørsensorer mot ute (hold inne for å velge flere)</label>
               <select class="homey-form-select" data-f="aapning" multiple size="${Math.min(4, Math.max(2, kontaktsensorer.length))}">${kontaktsensorer.map((k) => `<option value="${k.id}"${(r.aapning || []).some((a) => a.enhet === k.id) ? ' selected' : ''}>${tekst(k.navn)}</option>`).join('')}</select></div>
           </div>
@@ -555,6 +557,11 @@
           else if (e.type === 'number') r[e.dataset.f] = Number(e.value);
           else r[e.dataset.f] = e.value;
         });
+        const forskyv = boks.querySelectorAll('[data-forskyv]');
+        if (forskyv.length) {
+          r.forskyvning = {};
+          forskyv.forEach((e) => { if (Number(e.value)) r.forskyvning[e.dataset.forskyv] = Number(e.value); });
+        }
       });
     }
 

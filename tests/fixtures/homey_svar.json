@@ -452,6 +452,7 @@
   "vinduPauseMin": 3,
   "vinduTemp": 7,
   "vinduMaksMin": 90,
+  "kjoligNattForvarmMin": 60,
   "vind": null,
   "soner": [
    {

@@ -106,6 +106,14 @@ med rommets egen kurve (hvor fort det varmes og kjøles), værvarselet fra Yr og
 (kraft etter strømstøtte eller Norgespris, pluss energiledd). Det gir nattsenking bare når den lønner seg,
 forvarming i billige timer, og start i tide før dagen begynner — tidligere jo kaldere det er.
 
+**Kjølig natt.** For de fleste rom er nattemperaturen en nedre grense: planen kan holde rommet varmere hvis det
+lønner seg, og starter oppvarmingen i tide til morgenen. For soverom er den noe du vil *ha*. Med «Kjølig hele
+natten» holdes nattemperaturen til en time før dagen begynner, selv om rommet da ikke rekker å bli helt varmt i tide.
+Rom med «sov» i navnet får dette av seg selv; ellers velges det per rom.
+
+**Flere termostater i samme rom** kan ligge på hvert sitt nivå: under rommet setter du hvor mange grader hver
+termostat skal ligge over eller under rommets temperatur, for eksempel gulvvarmen to grader over panelovnen.
+
 **Timer der huset bruker mye** får et påslag i planen: rommene varmes litt ekstra før middagstid og andre travle
 timer, så ovnene kan hvile når resten av huset trenger effekten.
 

@@ -177,6 +177,15 @@ module.exports = class KiEnergiApp extends Homey.App {
     }
   }
 
+  /** Enhetene til en driver. Under oppstart er driverne ikke klare ennå: da er det ingen å oppdatere. */
+  _enheter(driver) {
+    try {
+      return this.homey.drivers.getDriver(driver).getDevices();
+    } catch (e) {
+      return [];
+    }
+  }
+
   /** Strømkalkulatorens del av ticket. Returnerer tidspunktet. */
   _tickKalkulator() {
     {
@@ -206,9 +215,10 @@ module.exports = class KiEnergiApp extends Homey.App {
         register_endret: this.siste.energiEndretMs ? new Date(this.siste.energiEndretMs).toISOString() : null,
       };
       if (valg.stille) this.bilde.problemer.push('kWh-registeret står stille mens huset bruker strøm — regner fra effekten. Sjekk hvilket register som er valgt under Strøm');
+      if (innst.energiKapabilitet && rangerRegister(innst.energiKapabilitet) >= 9) this.bilde.problemer.push(`kWh-registeret som er valgt (${innst.energiKapabilitet}) er strøm du leverer ut, ikke forbruket ditt — velg registeret for importert energi under Strøm`);
       if (valg.kilde === 'ingen' && innst.maalerEnhet) this.bilde.problemer.push('strømmåleren gir ingen verdier — sjekk at den er tilgjengelig i Homey');
       this._flowVedEndring(this.bilde);
-      for (const enhet of this.homey.drivers.getDriver('stromkalkulator').getDevices()) {
+      for (const enhet of this._enheter('stromkalkulator')) {
         enhet.oppdater(this.bilde).catch((e) => this.error('Enhet:', e.message));
       }
       return naa;
@@ -222,7 +232,7 @@ module.exports = class KiEnergiApp extends Homey.App {
     try {
       const b = await this.motor.tick(naa);
       this._motorFlow(b);
-      for (const enhet of this.homey.drivers.getDriver('energimotor').getDevices()) {
+      for (const enhet of this._enheter('energimotor')) {
         enhet.oppdater(b).catch((e) => this.error('Enhet:', e.message));
       }
     } finally {
