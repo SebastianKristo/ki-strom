@@ -187,6 +187,14 @@
     </div>
     <div class="homey-form-group rad">
       <label class="homey-form-checkbox">
+        <input class="homey-form-checkbox-input" type="checkbox" id="m_holdManuelle" />
+        <span class="homey-form-checkbox-checkmark"></span>
+        <span class="homey-form-checkbox-text">Hold det jeg setter på termostaten selv</span>
+      </label>
+      <p class="hjelp">Endrer du en termostat for hånd, holdes den verdien i tre timer («Manuell overstyring»). Slå av hvis termostatene dine endrer seg av seg selv, for eksempel fra et eget ukeprogram — da setter appen bare sin egen verdi igjen.</p>
+    </div>
+    <div class="homey-form-group rad">
+      <label class="homey-form-checkbox">
         <input class="homey-form-checkbox-input" type="checkbox" id="m_laerAvJusteringer" />
         <span class="homey-form-checkbox-checkmark"></span>
         <span class="homey-form-checkbox-text">Lær av mine justeringer på termostaten</span>
@@ -513,7 +521,7 @@
 
     // ---------------- Energimotor ----------------
     const M_TALL = ['maksTimeKwh', 'minTimeKwh', 'maalTrinnKw', 'planOppGrader'];
-    const M_KRYSS = ['aktiv', 'skygge', 'planAktiv', 'laerAvJusteringer', 'kapasitetIPlan'];
+    const M_KRYSS = ['aktiv', 'skygge', 'planAktiv', 'holdManuelle', 'laerAvJusteringer', 'kapasitetIPlan'];
     let motorbilde = null;       // det motoren sist regnet ut: brukes til å vise hva som er lært per rom
     let kontaktsensorer = [];
     const M_TEKST = ['dagStart', 'nattStart'];

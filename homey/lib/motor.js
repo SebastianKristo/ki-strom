@@ -51,6 +51,7 @@ const STANDARD = {
   gradvisIntervallMin: 3,
   kapasitetIPlan: true,         // varmeplanen unngår timer der huset pleier å bruke mye
   solandel: 0.5,                // hvor mye av den varslede solvarmen planen tør å regne med
+  holdManuelle: true,           // skrur du på termostaten selv, holdes det i noen timer
   laerAvJusteringer: true,      // skrur du på termostaten selv, holdes det — og gjentatte justeringer læres
   korreksjonTimer: 3,           // så lenge holdes en manuell endring på termostaten
   vinduPauseMin: 3,             // åpent vindu så lenge: varmen pauses
@@ -592,8 +593,19 @@ class Motor {
         // endring tilbake til en eldre verdi noe du har gjort.
         const treg = !sp.bekreftet && vaart(sp.forrige) && ms - sp.onsketMs < 30 * MIN_MS;
         if (vaart(sp.onsket)) sp.bekreftet = true;
-        if (styrer && s.styrt !== false && m.levende && stabil && !vaartSkifte && sp.onsket !== null
-          && Math.abs(m.settpunkt - sp.sett) >= 0.5 && !vaart(sp.onsket) && !treg) {
+        // Mange termostater (særlig de som går via produsentens sky eller har eget ukeprogram)
+        // faller tilbake til en verdi de har hatt før. Det er ikke deg: en verdi vi selv har
+        // bedt om det siste døgnet regnes som et tilbakefall, og rettes opp igjen.
+        const tilbakefall = (sp.historikk || []).some((h) => ms - h.ms < 36 * TIME_MS && vaart(h.v));
+        const endret = styrer && s.styrt !== false && m.levende && stabil && !vaartSkifte && sp.onsket !== null
+          && Math.abs(m.settpunkt - sp.sett) >= 0.5 && !vaart(sp.onsket) && !treg;
+        if (endret && tilbakefall) {
+          sp.tilbakefall = (sp.tilbakefall || 0) + 1;
+          if (!sp.tilbakefallMs || ms - sp.tilbakefallMs > 6 * TIME_MS) {
+            sp.tilbakefallMs = ms;
+            hendelser.push({ type: 'tilbakefall', rom: s.key, tekst: `${s.navn || s.key}: termostaten gikk tilbake til ${m.settpunkt} °C av seg selv. Setter ${sp.onsket} °C igjen. Skjer det ofte, har termostaten trolig et eget program som bør slås av.` });
+          }
+        } else if (endret && i.holdManuelle !== false) {
           const grunnkrav = kravVed(s, ms, { ...i, ...(kontekst.husinnst || {}) }, null, { ...kontekst }).min;
           // Justeringen sier noe om hva du vil ha bare når appen ba om selve kravet. Under
           // forvarming, senking eller lufting er den et svar på noe annet, og holdes uten å læres.
@@ -633,7 +645,13 @@ class Motor {
     // Det vi ber termostatene om, huskes — så en endring vi ikke har bedt om kan kjennes igjen.
     for (const p of plan) {
       const sp = this.t.sp[p.key];
-      if (sp && p.settpunkt !== sp.onsket) { sp.forrige = sp.onsket; sp.onsket = p.settpunkt; sp.onsketMs = ms; sp.bekreftet = false; }
+      if (sp && p.settpunkt !== sp.onsket) {
+        // Det vi har bedt om før huskes et døgn, så et tilbakefall til en gammel verdi kan kjennes igjen.
+        // Bare programmets egne verdier: det du selv har satt (og vi holder) skal ikke forveksles med et tilbakefall.
+        if (sp.onsket !== null && !sp.onsketManuell) sp.historikk = (sp.historikk || []).filter((h) => ms - h.ms < 36 * TIME_MS && h.v !== sp.onsket).concat([{ v: sp.onsket, ms }]).slice(-8);
+        sp.forrige = sp.onsket; sp.onsket = p.settpunkt; sp.onsketMs = ms; sp.bekreftet = false;
+        sp.onsketManuell = Boolean(this.t.overstyringer[p.key]);
+      }
     }
     const styrtKw = plan.filter((p) => p.handling === 'normal').reduce((s, p) => s + p.effekt, 0);
     const forventetKw = prognose + styrtKw + reservertKw;

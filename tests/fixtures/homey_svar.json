@@ -447,6 +447,7 @@
   "gradvisIntervallMin": 3,
   "kapasitetIPlan": true,
   "solandel": 0.5,
+  "holdManuelle": true,
   "laerAvJusteringer": true,
   "korreksjonTimer": 3,
   "vinduPauseMin": 3,
