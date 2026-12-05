@@ -528,3 +528,30 @@ test('termostatene i et rom kan ligge på hvert sitt nivå, og det regnes ikke s
   await k._skriv(enheter, oslo(2026, 12, 2, 13));
   assert.deepEqual(skrevet.slice(2), [['panel', 29.5], ['gulv', 30]]);
 });
+
+test('termostat som faller tilbake til en gammel verdi: ikke en justering — vår verdi settes igjen', () => {
+  const sone = { key: 'soverom', navn: 'Soverom', type: 'panel', prio: 3, nominell: 1, profil: 'fellesrom', dag: 22, natt: 17, kjoligNatt: false };
+  const m = new Motor({}, { soner: [sone], skygge: false });
+  // Natt: vi ber om 17, termostaten følger. Kl. 06 ber vi om 22, den følger.
+  forlop(m, oslo(2026, 12, 4, 23, 30), 10, () => ({ maalinger: { soverom: { temp: 17 } } }));
+  assert.equal(m.testSp.soverom, 17);
+  forlop(m, oslo(2026, 12, 5, 6, 0), 10, () => ({ maalinger: { soverom: { temp: 17 } } }));
+  assert.equal(m.testSp.soverom, 22);
+  // Kl. 09:49 går termostaten tilbake til 17 av seg selv (eget program, eller en sky som henger etter)
+  const b = forlop(m, oslo(2026, 12, 5, 9, 49), 3, (ms, n) => (n === 0 ? { maalinger: { soverom: { temp: 20, settpunkt: 17 } } } : { maalinger: { soverom: { temp: 20 } } }));
+  assert.deepEqual(m.t.overstyringer, {}, 'ingen manuell overstyring');
+  assert.equal(b.soner[0].settpunkt, 22);
+  assert.equal(m.testSp.soverom, 22, 'satt tilbake til det vi ba om');
+  assert.deepEqual(m.testHendelser.filter((h) => h !== 'laerer_om' && h !== 'for_sent'), ['tilbakefall']);
+  assert.deepEqual(m.t.justering, {});
+  // En verdi vi aldri har bedt om, er fortsatt deg
+  forlop(m, oslo(2026, 12, 5, 11, 0), 5, () => ({ maalinger: { soverom: { temp: 21 } } }));
+  forlop(m, oslo(2026, 12, 5, 11, 5), 2, () => ({ maalinger: { soverom: { temp: 21, settpunkt: 24 } }, laas: { soverom: true } }));
+  assert.equal(m.t.overstyringer.soverom.temp, 24);
+  // Og med «hold det jeg setter selv» slått av, holdes ingenting
+  const av = new Motor({}, { soner: [sone], skygge: false, holdManuelle: false });
+  forlop(av, oslo(2026, 12, 5, 11, 0), 6, () => ({ maalinger: { soverom: { temp: 21 } } }));
+  forlop(av, oslo(2026, 12, 5, 11, 6), 3, (ms, n) => (n === 0 ? { maalinger: { soverom: { temp: 21, settpunkt: 24 } } } : { maalinger: { soverom: { temp: 21 } } }));
+  assert.deepEqual(av.t.overstyringer, {});
+  assert.equal(av.testSp.soverom, 22);
+});
