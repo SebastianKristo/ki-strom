@@ -4,7 +4,7 @@ const Homey = require('homey');
 const tariffer = require('./lib/tariffer.json');
 const { Stromkalkulator, STANDARD_INNSTILLINGER } = require('./lib/stromkalkulator');
 const { Spotpriser, hentManglende } = require('./lib/spotpris');
-const { velgKilde, rangerRegister } = require('./lib/maalerkilde');
+const { velgKilde, velgRegister, rangerRegister } = require('./lib/maalerkilde');
 const { osloTilUtc } = require('./lib/kalender');
 const { MotorKobling } = require('./kobling/motor');
 const { HusKobling } = require('./kobling/hus');
@@ -111,8 +111,10 @@ module.exports = class KiEnergiApp extends Homey.App {
     };
     lytt(innst.effektKapabilitet, (w) => { this.siste.effekt = w; });
     // Hver registeroppdatering går rett til kalkulatoren: prøvene nær timeskiftet gjør timen «målt».
-    lytt(innst.energiKapabilitet, (kwh) => this._energi(kwh));
-    this.log(`Måler: ${enhet.name} (${innst.effektKapabilitet || '–'}, ${innst.energiKapabilitet || '–'})`);
+    // Er et eksportregister valgt og måleren har et for forbruk, brukes det.
+    this.register = velgRegister(innst.energiKapabilitet, enhet.capabilities || []);
+    lytt(this.register.kap, (kwh) => this._energi(kwh));
+    this.log(`Måler: ${enhet.name} (${innst.effektKapabilitet || '–'}, ${this.register.kap || '–'}${this.register.byttet ? `, valgt var ${innst.energiKapabilitet}` : ''})`);
   }
 
   _energi(kwh) {
@@ -141,7 +143,7 @@ module.exports = class KiEnergiApp extends Homey.App {
     };
     const w = les(innst.effektKapabilitet);
     if (w !== null) this.siste.effekt = w;
-    const kwh = les(innst.energiKapabilitet);
+    const kwh = les((this.register || {}).kap || innst.energiKapabilitet);
     if (kwh === null || kwh === this.siste.energi) { this.lavereLest = 0; return; }
     // En lest verdi som er LAVERE enn den vi har, er som regel bare eldre enn det lytteren alt
     // har levert. Den tas først på alvor (målerbytte) når den har stått slik i ti minutter.
@@ -191,7 +193,8 @@ module.exports = class KiEnergiApp extends Homey.App {
     {
       const naa = Date.now();
       const innst = this.innstillinger();
-      const valg = velgKilde({ harRegister: Boolean(innst.energiKapabilitet), energi: this.siste.energi, energiEndretMs: this.siste.energiEndretMs, effekt: this.siste.effekt, naa });
+      const register = this.register || { kap: innst.energiKapabilitet, byttet: false, eksport: Boolean(innst.energiKapabilitet) && rangerRegister(innst.energiKapabilitet) >= 9 };
+      const valg = velgKilde({ harRegister: Boolean(register.kap), energi: this.siste.energi, energiEndretMs: this.siste.energiEndretMs, effekt: this.siste.effekt, naa, eksport: register.eksport });
       if (this.kilde && this.kilde !== 'ingen' && valg.kilde !== 'ingen' && valg.kilde !== this.kilde) {
         this.kalkulator.byttKilde(naa);
         this.log(`Forbruket regnes nå fra ${valg.kilde === 'register' ? 'kWh-registeret' : 'effekten'}`);
@@ -215,7 +218,9 @@ module.exports = class KiEnergiApp extends Homey.App {
         register_endret: this.siste.energiEndretMs ? new Date(this.siste.energiEndretMs).toISOString() : null,
       };
       if (valg.stille) this.bilde.problemer.push('kWh-registeret står stille mens huset bruker strøm — regner fra effekten. Sjekk hvilket register som er valgt under Strøm');
-      if (innst.energiKapabilitet && rangerRegister(innst.energiKapabilitet) >= 9) this.bilde.problemer.push(`kWh-registeret som er valgt (${innst.energiKapabilitet}) er strøm du leverer ut, ikke forbruket ditt — velg registeret for importert energi under Strøm`);
+      if (register.byttet) this.bilde.merknader.push(`valgt kWh-register (${innst.energiKapabilitet}) er strøm du leverer ut — appen bruker ${register.kap} i stedet. Velg det under Strøm, så forsvinner denne meldingen`);
+      else if (register.eksport) this.bilde.problemer.push(`kWh-registeret som er valgt (${innst.energiKapabilitet}) er strøm du leverer ut, ikke forbruket ditt — velg registeret for importert energi under Strøm`);
+      this.bilde.maaler.register = register.kap;
       if (valg.kilde === 'ingen' && innst.maalerEnhet) this.bilde.problemer.push('strømmåleren gir ingen verdier — sjekk at den er tilgjengelig i Homey');
       this._flowVedEndring(this.bilde);
       for (const enhet of this._enheter('stromkalkulator')) {

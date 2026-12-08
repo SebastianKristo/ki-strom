@@ -93,7 +93,8 @@
    "kilde": "register",
    "effekt_w": 2400,
    "register_kwh": 166685.27,
-   "register_endret": "2026-11-23T12:00:10.000Z"
+   "register_endret": "2026-11-23T12:00:10.000Z",
+   "register": "meter_power"
   }
  },
  "motor": {

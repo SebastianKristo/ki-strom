@@ -259,7 +259,8 @@ class Motor {
       const raa = this.modeller.modell(sone.key);
       const behov = ute === null ? 0 : forvarmingMinutter({ ...raa, r: raa.laert ? raa.rSikker : raa.r, k: raa.laert ? raa.kSikker : raa.k }, tr.krav, maal.krav, ute);
       const umulig = behov === null || behov > Number(i.forvarmingMaksTimer) * 60;
-      if (forutsigbart && !forstyrret && !umulig) {
+      // Rom som skal være kjølige til en time før dagen, kommer for sent med vilje: det er ikke en bom.
+      if (forutsigbart && !forstyrret && !umulig && !this.kjoligNatt(sone)) {
         const mangel = maal.krav - temp;
         tr.n += 1;
         if (mangel > 0.7) {

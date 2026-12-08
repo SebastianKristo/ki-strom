@@ -501,6 +501,11 @@ test('soverom: kjølig hele natten — oppvarmingen starter først en time før 
   // Samme rom uten «kjølig natt»: da starter oppvarmingen i tide
   const vanlig = new Motor({ modeller: { rom: { [sone.key]: ferdigLaert({ r: 1.5, k: 0.05 }) } } }, { soner: [{ ...sone, kjoligNatt: false }], skygge: false });
   assert.ok(kjor(vanlig, oslo(2026, 12, 2, 3, 0), 17).settpunkt > 17);
+  // Et kjølig rom kommer for sent med vilje: det teller ikke som en bom, og ovnen «straffes» ikke
+  const m3 = new Motor({ modeller: { rom: { [sone.key]: ferdigLaert({ r: 1.5, k: 0.05 }) } } }, { soner: [sone], skygge: false });
+  forlop(m3, oslo(2026, 12, 2, 5, 58), 5, () => ({ uteMaalt: -5, maalinger: { [sone.key]: { temp: 18.7 } } }));
+  assert.equal(m3.t.treff[sone.key].faktor, 1);
+  assert.ok(!(m3.testHendelser || []).includes('for_sent'));
   // Stua er ikke et soverom, og får det bare hvis du velger det
   assert.equal(ulaert.kjoligNatt(SONER[0]), false);
   assert.equal(ulaert.kjoligNatt({ ...SONER[0], kjoligNatt: true }), true);
