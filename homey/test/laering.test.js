@@ -225,3 +225,32 @@ test('gulvvarme i lukket sløyfe: tregheten læres, rommet er varmt i tide, og d
   assert.ok(ki.kroner < 0.92 * vanlig.kroner, `${ki.kroner.toFixed(1)} mot ${vanlig.kroner.toFixed(1)}`);
   assert.equal(ki.modell.treghet, 2.5);
 });
+
+test('et rom er ikke lært før tallene er til å stole på, og teksten sier hvorfor', () => {
+  const { innsiktTekst, ferdigLaert } = require('../lib/rommodell');
+  // Lært og sikkert
+  const god = new Rommodeller({ rom: { r: ferdigLaert({ r: 2.0, k: 0.05 }) } }).modell('r');
+  assert.equal(god.laert, true);
+  assert.match(innsiktTekst(god, 1), /^Lært \(\d+ % sikker\)/);
+  // Varmetapet klemt mot nedre grense (tidskonstant 200 timer): modellen har ikke funnet rommet
+  const klemt = new Rommodeller({ rom: { r: ferdigLaert({ r: 1.43, k: 0.005 }) } }).modell('r');
+  assert.deepEqual([klemt.laert, klemt.mangler], [false, 'usikker']);
+  assert.match(innsiktTekst(klemt, 1), /for usikre til å planlegge etter/);
+  // Mange vinduer, men stor usikkerhet (etter gjentatt omlæring)
+  const tilstand = ferdigLaert({ r: 1.4, k: 0.05 });
+  for (const k of tilstand.kand) { k.P[0] = 4; k.P[9] = 0.64; }
+  tilstand.s2 = 0.5;
+  const usikker = new Rommodeller({ rom: { r: tilstand } }).modell('r');
+  assert.equal(usikker.laert, false);
+  assert.ok(usikker.sikkerhet < 0.3);
+  // Bare sett rommet kjøle seg ned, aldri ovnen varme
+  const ensidig = new Rommodeller({ rom: { r: { ...ferdigLaert({ r: 2.0, k: 0.05 }), n: 537, nVarm: 1 } } }).modell('r');
+  assert.equal(ensidig.mangler, 'ensidig');
+  assert.match(innsiktTekst(ensidig, 1), /537 målevinduer, men har nesten ikke sett ovnen varme/);
+  // Treffer for dårlig
+  const bommer = new Rommodeller({ rom: { r: { ...ferdigLaert({ r: 2.0, k: 0.05 }), s2: 1.2 } } }).modell('r');
+  assert.equal(bommer.mangler, 'bommer');
+  assert.match(innsiktTekst(bommer, 1), /varme appen ikke ser/);
+  // For få vinduer: som før
+  assert.match(innsiktTekst(new Rommodeller({ rom: { r: { ...ferdigLaert({ r: 2.0, k: 0.05 }), n: 5 } } }).modell('r'), 1), /5 av 12 målevinduer/);
+});

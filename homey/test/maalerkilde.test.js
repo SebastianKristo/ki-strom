@@ -48,3 +48,18 @@ test('bytte av kilde gir ikke falskt forbruk: nytt nullpunkt, og timen byttet sk
   assert.ok(s2.maaned.kwh < 12 && s2.maaned.kwh > 9, `kWh etter bytte tilbake: ${s2.maaned.kwh}`);
   assert.ok(Math.max(...s2.nettleie.topper.map((t) => t.kw)) < 4);
 });
+
+test('er et eksportregister valgt, brukes målerens forbruksregister — eller effekten med en gang', () => {
+  const { velgRegister } = require('../lib/maalerkilde');
+  assert.deepEqual(velgRegister('meter_power.exported', ['measure_power', 'meter_power.exported', 'meter_power']), { kap: 'meter_power', byttet: true, eksport: false });
+  assert.deepEqual(velgRegister('meter_power.exported', ['meter_power.exported', 'meter_power.imported', 'meter_power']), { kap: 'meter_power.imported', byttet: true, eksport: false });
+  assert.deepEqual(velgRegister('meter_power', ['meter_power.exported', 'meter_power']), { kap: 'meter_power', byttet: false, eksport: false });
+  // Måleren har bare eksport: da er det effekten som gjelder, uten to timers ventetid
+  assert.deepEqual(velgRegister('meter_power.exported', ['measure_power', 'meter_power.exported']), { kap: 'meter_power.exported', byttet: false, eksport: true });
+  const naa = 100 * TIME;
+  assert.equal(velgKilde({ harRegister: true, energi: 0, energiEndretMs: naa - 60000, effekt: 3900, naa, eksport: true }).kilde, 'effekt');
+  // Et register på null mens huset bruker 3,9 kW er heller ikke forbruket
+  assert.equal(velgKilde({ harRegister: true, energi: 0, energiEndretMs: naa - 60000, effekt: 3900, naa }).kilde, 'effekt');
+  assert.equal(velgKilde({ harRegister: true, energi: 0, energiEndretMs: naa - 60000, effekt: null, naa }).kilde, 'register');
+  assert.deepEqual(velgRegister(null, ['meter_power']), { kap: null, byttet: false, eksport: false });
+});

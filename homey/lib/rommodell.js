@@ -243,12 +243,21 @@ class Rommodeller {
     const s2 = rom.s2 ?? 0.25;
     const std = (i) => Math.sqrt(Math.max(0, s2 * k.P[i * N + i])) / SKALA[i];
     const feil = Math.sqrt(s2);
-    const laert = rom.n >= 12 && rom.nVarm >= 3 && rom.nKald >= 3 && feil < 0.8 && th[0] > 0.2;
     const relR = std(0) / Math.max(th[0], 0.05);
     const relK = std(1) / Math.max(th[1], 0.003);
-    const sikkerhet = klem((1 - klem((relR + relK) / 2, 0, 1)) * Math.min(1, rom.n / 12) * (laert ? 1 : 0.5), 0, 1);
+    // Tall som står på en grense er ikke lært, de er klemt: da har modellen ikke funnet rommet.
+    const paaGrense = th[0] <= NEDRE[0] * 1.05 || th[0] >= OVRE[0] * 0.98 || th[1] * SKALA[1] <= NEDRE[1] * 1.7 || th[1] * SKALA[1] >= OVRE[1] * 0.98;
+    const tillit = 1 - klem((relR + relK) / 2, 0, 1);
+    // Hvorfor rommet ikke regnes som lært ennå — sagt rett ut, så det kan gjøres noe med.
+    let mangler = null;
+    if (rom.n < 12) mangler = 'faa';
+    else if (rom.nVarm < 3 || rom.nKald < 3) mangler = 'ensidig';
+    else if (feil >= 0.8) mangler = 'bommer';
+    else if (paaGrense || th[0] <= 0.2 || tillit < 0.4) mangler = 'usikker';
+    const laert = mangler === null;
+    const sikkerhet = klem(tillit * Math.min(1, rom.n / 12) * (laert ? 1 : 0.5), 0, 1);
     return {
-      laert, n: rom.n,
+      laert, mangler, n: rom.n, nVarm: rom.nVarm, nKald: rom.nKald,
       r: th[0], k: th[1], kv: th[2], sol: { ost: th[3], sor: th[4], vest: th[5] }, g: th[6], d: th[7],
       treghet: TREGHETER[rom.best], ueff: k.ueff ?? 0,
       rSikker: Math.max(th[0] - std(0), th[0] * 0.6), kSikker: Math.min(th[1] + std(1), th[1] * 1.5),
@@ -304,9 +313,14 @@ function ferdigLaert(p) {
 function innsiktTekst(modell, effektKw) {
   const i = innsikt(modell, effektKw);
   if (!modell.laert) {
-    return modell.n === 0
-      ? 'Ikke lært ennå. Følger programmet til rommet er kjent — vanligvis innen et døgn.'
-      : `Lærer rommet (${modell.n} av 12 målevinduer). Følger programmet imens.`;
+    if (modell.n === 0) return 'Ikke lært ennå. Følger programmet til rommet er kjent — vanligvis innen et døgn.';
+    const hvorfor = {
+      faa: `har ${modell.n} av 12 målevinduer`,
+      ensidig: `har ${modell.n} målevinduer, men har ${modell.nVarm < 3 ? 'nesten ikke sett ovnen varme' : 'nesten ikke sett rommet kjøle seg ned med ovnen av'}. Uten effektmåling på ovnen ser appen bare når termostaten tydelig varmer eller står`,
+      bommer: `har ${modell.n} målevinduer, men treffer for dårlig (bommer ${String(modell.feil).replace('.', ',')} °C i timen). Det tyder på varme appen ikke ser: en annen varmekilde i rommet, åpne dører til naborom, eller sol`,
+      usikker: `har ${modell.n} målevinduer, men tallene er for usikre til å planlegge etter. Det skjer når rommet får varme appen ikke måler, for eksempel en ovn uten effektmåling`,
+    }[modell.mangler] || `har ${modell.n} målevinduer`;
+    return `Lærer rommet: ${hvorfor}. Følger programmet imens.`;
   }
   const deler = [`Lært (${i.sikkerhet_pst} % sikker): taper ${i.tap_w_per_grad} W per grad mot ute og holder på varmen med en tidskonstant på ${i.tidskonstant_t} timer.`];
   deler.push(`Ovnen løfter rommet ${String(i.oppvarming_c_per_t).replace('.', ',')} °C i timen.`);

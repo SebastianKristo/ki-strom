@@ -22,11 +22,28 @@ const MIN_EFFEKT_W = 150;           // … mens huset bruker minst så mye
  * @param {number} p.naa
  * @returns {{kilde: 'register'|'effekt'|'ingen', stille: boolean}}
  */
-function velgKilde({ harRegister, energi, energiEndretMs, effekt, naa }) {
+function velgKilde({ harRegister, energi, energiEndretMs, effekt, naa, eksport = false }) {
   const harEffekt = Number.isFinite(effekt);
   if (!harRegister || !Number.isFinite(energi)) return { kilde: harEffekt ? 'effekt' : 'ingen', stille: false };
+  // Et eksportregister, eller et register som står på null mens huset bruker strøm, er ikke
+  // forbruket: da er det ingen grunn til å vente to timer før effekten brukes.
+  if (harEffekt && (eksport || (energi === 0 && effekt > MIN_EFFEKT_W))) return { kilde: 'effekt', stille: true };
   const stille = harEffekt && effekt > MIN_EFFEKT_W && Number.isFinite(energiEndretMs) && naa - energiEndretMs > STILLE_MS;
   return { kilde: stille ? 'effekt' : 'register', stille };
+}
+
+/**
+ * Registeret som faktisk skal brukes. Er et eksportregister valgt og måleren har et register
+ * for forbruk, brukes det i stedet — feil valg i oppsettet skal ikke koste en måned med tall.
+ * @param {string|null} valgt @param {string[]} kapabiliteter målerens kapabiliteter
+ * @returns {{kap: string|null, byttet: boolean, eksport: boolean}}
+ */
+function velgRegister(valgt, kapabiliteter) {
+  if (!valgt) return { kap: null, byttet: false, eksport: false };
+  if (rangerRegister(valgt) < 9) return { kap: valgt, byttet: false, eksport: false };
+  const bedre = (kapabiliteter || []).filter((k) => k.startsWith('meter_power') && rangerRegister(k) < 5)
+    .sort((a, b) => rangerRegister(a) - rangerRegister(b))[0];
+  return bedre ? { kap: bedre, byttet: true, eksport: false } : { kap: valgt, byttet: false, eksport: true };
 }
 
 /** Rangering av registre når brukeren ikke har valgt: importert energi først, aldri eksport hvis noe annet finnes. */
@@ -39,4 +56,4 @@ function rangerRegister(id) {
   return 3;
 }
 
-module.exports = { velgKilde, rangerRegister, STILLE_MS, MIN_EFFEKT_W };
+module.exports = { velgKilde, velgRegister, rangerRegister, STILLE_MS, MIN_EFFEKT_W };
