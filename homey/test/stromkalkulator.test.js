@@ -326,3 +326,144 @@ test('topper fra før appen begynte å måle gir riktig trinn, og gjelder bare s
   // Neste måned teller de ikke
   assert.deepEqual(med.topper('2026-12'), []);
 });
+
+// ----------------------------------------------------------------------
+//  Fra Strømkalkulator 1.19–1.20: tariff på dato, satser per år, Norgespris-avtaler, målerhikk
+// ----------------------------------------------------------------------
+const naerT = (a, b, slakk, hva = '') => assert.ok(Math.abs(a - b) <= slakk, `${hva} ${a} ≠ ${b}`);
+
+test('BKK bytter tariff 1. januar 2027: sats, dagvindu og fastledd følger forbrukets dato', () => {
+  const k = new Stromkalkulator({}, { nettselskap: 'bkk' }, tariffer);
+  const onsdag = kal.osloTilUtc(2026, 12, 30, 7, 0);
+  const mandag = (time) => kal.osloTilUtc(2027, 1, 4, time, 0);
+  // Desember 2026: dag er hverdager 06–22, energiledd 28,77 øre
+  assert.equal(k.satser(onsdag).dag, true);
+  naerT(k.satser(onsdag).energileddInklMva, (0.2877 + 0.0713 + 0.01) * 1.25, 1e-9);
+  // Januar 2027: dag er 08–20, energiledd 39,68 øre dag og 15,68 natt
+  assert.equal(k.satser(mandag(7)).dag, false);
+  assert.equal(k.satser(mandag(12)).dag, true);
+  assert.equal(k.satser(mandag(20)).dag, false);
+  naerT(k.satser(mandag(12)).energileddInklMva, (0.3968 + 0.0713 + 0.01) * 1.25, 1e-9);
+  naerT(k.satser(mandag(21)).energileddInklMva, (0.1568 + 0.0713 + 0.01) * 1.25, 1e-9);
+  // 31. desember er lavpris hele døgnet hos BKK, og timen før midnatt får den gamle tariffen
+  assert.equal(k.satser(kal.osloTilUtc(2026, 12, 31, 12, 0)).dag, false);
+  // Fastleddet følger fakturamåneden: 155 kr i desember, 200 kr i januar for laveste trinn
+  k.energi(onsdag, 1000, null);
+  const des = k.snapshot(onsdag + 60000, null);
+  assert.equal(des.nettleie.kapasitetsledd, 155);
+  assert.equal(des.nettleie.dag_periode, 'hverdager 06–22');
+  assert.deepEqual([des.nettleie.neste_tariff.gyldig_fra, des.nettleie.neste_tariff.dag_periode], ['2027-01-01', 'hverdager 08–20']);
+  k.energi(mandag(12), 1100, null);
+  const jan = k.snapshot(mandag(12) + 60000, null);
+  assert.equal(jan.nettleie.kapasitetsledd, 200);
+  assert.equal(jan.nettleie.tariff_gjelder_fra, '2027-01-01');
+  assert.equal(jan.nettleie.neste_tariff, null);
+  // Desember ble arkivert med desembers tariff, ikke januars
+  assert.equal(jan.forrige_maaned.kapasitetsledd, 155);
+});
+
+test('tariff som starter midt i måneden: fastleddet deles etter antall dager med hver', () => {
+  const katalog = JSON.parse(JSON.stringify(tariffer));
+  katalog.nettselskap.elvia.tariffversjoner = [{ gyldig_fra: '2026-11-16', kilde: 'test', energiledd_dag_eks_mva: 0.4, energiledd_natt_eks_mva: 0.3, kapasitetstrinn: [[2, 300], [5, 500], [null, 900]] }];
+  const k = new Stromkalkulator({}, { nettselskap: 'elvia' }, katalog);
+  const foer = kal.osloTilUtc(2026, 11, 10, 12);
+  k.energi(foer, 1000, null);
+  const gammelPris = new Stromkalkulator({}, { nettselskap: 'elvia' }, tariffer).snapshot(foer, null).nettleie.kapasitetsledd;
+  const s = k.snapshot(foer + 60000, null);
+  naerT(s.nettleie.kapasitetsledd, (gammelPris * 15 + 300 * 15) / 30, 0.01, 'delt fastledd');
+  assert.deepEqual(s.nettleie.fastledd_delt.map((d) => [d.fra, d.dager]), [['2026-11-01', 15], ['2026-11-16', 15]]);
+  assert.ok(s.merknader.some((m) => m.includes('bytter tariff')));
+  // Energileddet følger datoen: den 15. gammel sats, den 16. ny
+  naerT(k.satser(kal.osloTilUtc(2026, 11, 16, 12)).energileddInklMva, (0.4 + 0.0813) * 1.25, 1e-9);
+  assert.ok(k.satser(kal.osloTilUtc(2026, 11, 13, 12)).energileddInklMva < (0.4 + 0.0813) * 1.25 - 0.05);
+  // Versjonen arver ikke: helligdager_ekstra og dagvindu er tilbake på standard
+  assert.equal(require('../lib/tariff').tariffVed(katalog.nettselskap.bkk, '2027-06-01', katalog.tariffelt).dag_start_time, 8);
+  assert.equal(require('../lib/tariff').tariffVed(katalog.nettselskap.elvia, '2026-12-01', katalog.tariffelt).name, 'Elvia');
+});
+
+test('Norgespris gjelder ut 2026; for 2027 må avtalen registreres, og satsen er ukjent til den er vedtatt', () => {
+  const k = new Stromkalkulator({}, { nettselskap: 'elvia', harNorgespris: true }, tariffer);
+  const spot = new Spotpriser();
+  const nyttaar = kal.osloTilUtc(2027, 1, 1, 0);
+  for (let n = -48; n < 24 * 14; n++) spot.leggTil([{ start: nyttaar + n * 3600000, slutt: nyttaar + (n + 1) * 3600000, pris: 1.2 }]);
+  assert.equal(k.satser(nyttaar - 3600000).harNorgespris, true);
+  assert.equal(k.satser(nyttaar).harNorgespris, false);
+  // Januar uten avtale: strømstøtte regnes igjen, med fjorårets terskel og et synlig forbehold
+  k.energi(nyttaar, 5000, spot);
+  k.energi(nyttaar + 3600000, 5002, spot);
+  const s = k.snapshot(nyttaar + 3600000 + 60000, spot);
+  assert.equal(s.pris.har_norgespris, false);
+  naerT(s.maaned.stromstotte_kr, 2 * (1.2 * 1.25 - 0.9625) * 0.9, 0.01, 'strømstøtte');
+  assert.equal(s.pris.stromstotte_sats_kjent, false);
+  assert.ok(s.merknader.some((m) => m.includes('Norgespris må bestilles på nytt for 2027')));
+  assert.ok(s.merknader.some((m) => m.includes('avgiftene for 2027')));
+  // Avtale registrert fra 10. januar: gjelder fra da, men satsen for 2027 er ikke vedtatt
+  k.settInnstillinger({ nettselskap: 'elvia', harNorgespris: true, norgesprisAvtaler: { 2027: '2027-01-10' } });
+  const tiende = kal.osloTilUtc(2027, 1, 10, 0);
+  assert.equal(k.satser(tiende - 1).harNorgespris, false);
+  assert.equal(k.satser(tiende).harNorgespris, true);
+  k.energi(tiende, 5100, spot);
+  const foer = k.snapshot(tiende, spot).maaned;
+  k.energi(tiende + 3600000, 5103, spot);
+  const etter = k.snapshot(tiende + 3600000 + 60000, spot);
+  naerT(etter.maaned.kwh_uten_pris - foer.kwh_uten_pris, 3, 1e-6, 'kWh uten kjent Norgespris');
+  assert.equal(etter.maaned.strom_kr, foer.strom_kr);
+  assert.equal(etter.pris.total, null);
+  assert.ok(etter.problemer.some((p) => p.includes('Norgespris-satsen for 2027')));
+  // En avtale datert i feil år gjelder ikke
+  k.settInnstillinger({ nettselskap: 'elvia', norgesprisAvtaler: { 2027: '2026-12-01' } });
+  assert.equal(k.satser(tiende).harNorgespris, false);
+});
+
+test('sensorhikk bokføres ikke som forbruk, målerbytte gir nytt nullpunkt, og lang nedetid beholdes', () => {
+  const start = kal.osloTilUtc(2026, 11, 24, 10, 0);
+  const MIN = 60000;
+  // Telleren faller og kommer tilbake: bare den virkelige økningen bokføres, og det blir ingen kjempetopp
+  const hikk = new Stromkalkulator({}, { nettselskap: 'elvia' }, tariffer);
+  hikk.energi(start, 12345, null);
+  hikk.energi(start + 30 * MIN, 12346.5, null);
+  hikk.energi(start + 31 * MIN, 12340, null);                // hikk
+  hikk.energi(start + 32 * MIN, 12340, null);                // står der en stund
+  hikk.energi(start + 33 * MIN, 12346.6, null);              // tilbake
+  for (let n = 34; n <= 130; n++) hikk.energi(start + n * MIN, 12346.6 + (n - 33) * 0.05, null);
+  const s = hikk.snapshot(start + 131 * MIN, null);
+  naerT(s.maaned.kwh, 1.6 + 97 * 0.05, 0.01, 'forbruk med hikk');
+  assert.ok(Math.max(...s.nettleie.topper.map((t) => t.kw)) < 6, JSON.stringify(s.nettleie.topper));
+
+  // Målerbytte: telleren teller videre fra den lave standen
+  const bytte = new Stromkalkulator({}, { nettselskap: 'elvia' }, tariffer);
+  bytte.energi(start, 12345, null);
+  bytte.energi(start + 10 * MIN, 3, null);
+  assert.equal(bytte.snapshot(start + 11 * MIN, null).maaned.kwh, 0);
+  bytte.energi(start + 20 * MIN, 4.5, null);
+  naerT(bytte.snapshot(start + 21 * MIN, null).maaned.kwh, 1.5, 1e-6, 'etter målerbytte');
+
+  // Lang nedetid: 150 kWh på 30 timer er forbruk. 150 kWh på ett minutt er det ikke.
+  const nede = new Stromkalkulator({}, { nettselskap: 'elvia' }, tariffer);
+  nede.energi(start, 1000, null);
+  nede.energi(start + 30 * 60 * MIN, 1150, null);
+  naerT(nede.snapshot(start + 30 * 60 * MIN + MIN, null).maaned.kwh, 150, 1e-6, 'etter nedetid');
+  const sprang = new Stromkalkulator({}, { nettselskap: 'elvia' }, tariffer);
+  sprang.energi(start, 1000, null);
+  sprang.energi(start + MIN, 1000.02, null);
+  sprang.energi(start + 2 * MIN, 1150, null);
+  sprang.energi(start + 3 * MIN, 1150.02, null);
+  naerT(sprang.snapshot(start + 4 * MIN, null).maaned.kwh, 0.04, 1e-6, 'sprang forkastet');
+  for (let n = 4; n <= 125; n++) sprang.energi(start + n * MIN, 1150.02 + (n - 3) * 0.05, null);
+  assert.ok(Math.max(0, ...sprang.snapshot(start + 126 * MIN, null).nettleie.topper.map((t) => t.kw)) < 6);
+});
+
+test('estimert månedskostnad regnes fra timene som er gått, og de første seks timene teller som seks', () => {
+  const k = new Stromkalkulator({}, { nettselskap: 'elvia', harNorgespris: true }, tariffer);
+  const forste = kal.osloTilUtc(2026, 11, 1, 0);
+  k.energi(forste, 1000, null);
+  k.energi(forste + 3600000, 1002, null);                    // 2 kWh den første timen
+  const tidlig = k.snapshot(forste + 3600000, null);
+  const energiKr = tidlig.maaned.kostnad_kr - tidlig.maaned.fastledd_kr;
+  // 6 av 720 timer, ikke 1 av 720
+  naerT(tidlig.maaned.estimert_kr, energiKr * (720 / 6) + tidlig.nettleie.kapasitetsledd, 0.6, 'tidlig estimat');
+  // Kl. 06 den 2.: 30 av 720 timer er gått, og beløpet ganges med 24
+  k.energi(forste + 30 * 3600000, 1040, null);
+  const s = k.snapshot(forste + 30 * 3600000, null);
+  naerT(s.maaned.estimert_kr, (s.maaned.kostnad_kr - s.maaned.fastledd_kr) * 24 + s.nettleie.kapasitetsledd, 1.5, 'estimat dag 2');
+});

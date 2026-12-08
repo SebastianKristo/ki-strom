@@ -1,6 +1,24 @@
 {
- "kilde": "fredrik-lindseth/Stromkalkulator (MIT), dso.py ved commit e3d7249. Satsene kryssjekkes der mot kraftsystemet/fri-nettleie (CC-BY-4.0).",
+ "kilde": "fredrik-lindseth/Stromkalkulator (MIT), dso.py ved v1.20.0. Satsene kryssjekkes der mot kraftsystemet/fri-nettleie (CC-BY-4.0).",
  "satser_gjelder_aar": 2026,
+ "tariffelt": [
+  "dag_slutt_time",
+  "dag_start_time",
+  "energiledd_dag_eks_mva",
+  "energiledd_natt_eks_mva",
+  "energiledd_perioder",
+  "fastledd_lineaer",
+  "fastledd_metode",
+  "fastledd_sesongfaktor",
+  "fastledd_sikringstrinn",
+  "helg_som_natt",
+  "helligdager_ekstra",
+  "kapasitetstrinn",
+  "kapasitetstrinn_per_boligtype",
+  "kjent_fastledd_maks_kw",
+  "kjent_fastledd_maks_kw_inkludert",
+  "terskel_inkludert"
+ ],
  "fusjoner": {
   "skiakernett": "vevig"
  },
@@ -57,6 +75,64 @@
      null,
      6900
     ]
+   ],
+   "tariffversjoner": [
+    {
+     "gyldig_fra": "2027-01-01",
+     "kilde": "https://www.bkk.no/alt-om-nettleie/nettleiepriser/priser-privatkunder",
+     "kontrollert": "2026-12-07",
+     "forslag_fra": "fri-nettleie:bkk@42d18e8dc4bda4c38faf2ecff1ba6129c7712363",
+     "energiledd_dag_eks_mva": 0.3968,
+     "energiledd_natt_eks_mva": 0.1568,
+     "helligdager_ekstra": [
+      "12-24",
+      "12-31"
+     ],
+     "kapasitetstrinn": [
+      [
+       2,
+       200
+      ],
+      [
+       5,
+       325
+      ],
+      [
+       10,
+       550
+      ],
+      [
+       15,
+       1000
+      ],
+      [
+       20,
+       1350
+      ],
+      [
+       25,
+       1700
+      ],
+      [
+       50,
+       2050
+      ],
+      [
+       75,
+       3975
+      ],
+      [
+       100,
+       5950
+      ],
+      [
+       null,
+       9000
+      ]
+     ],
+     "dag_start_time": 8,
+     "dag_slutt_time": 20
+    }
    ]
   },
   "elvia": {
@@ -603,69 +679,69 @@
    "name": "Linea",
    "prisomrade": "NO4",
    "supported": true,
-   "energiledd_dag_eks_mva": 0.235,
-   "energiledd_natt_eks_mva": 0.135,
+   "energiledd_dag_eks_mva": 0.294,
+   "energiledd_natt_eks_mva": 0.194,
    "url": "https://www.linea.no/no/kunde/nettleie/nettleiepriser",
    "kapasitetstrinn": [
     [
      2,
-     225
+     281
     ],
     [
      5,
-     225
+     281
     ],
     [
      10,
-     349
+     436
     ],
     [
      15,
-     491
+     614
     ],
     [
      20,
-     633
+     791
     ],
     [
      25,
-     776
+     970
     ],
     [
      50,
-     1297
+     1621
     ],
     [
      75,
-     2008
+     2510
     ],
     [
      100,
-     2719
+     3399
     ],
     [
      150,
-     3905
+     4881
     ],
     [
      200,
-     5326
+     6658
     ],
     [
      300,
-     7693
+     9616
     ],
     [
      400,
-     10541
+     13176
     ],
     [
      500,
-     13383
+     16729
     ],
     [
      null,
-     16228
+     20285
     ]
    ]
   },
@@ -2923,45 +2999,45 @@
    "name": "R-Nett",
    "prisomrade": "NO1",
    "supported": true,
-   "energiledd_dag_eks_mva": 0.2647,
-   "energiledd_natt_eks_mva": 0.1687,
+   "energiledd_dag_eks_mva": 0.3127,
+   "energiledd_natt_eks_mva": 0.2167,
    "url": "https://r-nett.no/overforingspriser/",
    "kapasitetstrinn": [
     [
      5,
-     343
+     393
     ],
     [
      10,
-     514
+     590
     ],
     [
      15,
-     754
+     865
     ],
     [
      20,
-     1439
+     1690
     ],
     [
      25,
-     2124
+     2398
     ],
     [
      50,
-     3152
+     3381
     ],
     [
      75,
-     4866
+     5032
     ],
     [
      100,
-     6921
+     7076
     ],
     [
      null,
-     9663
+     9828
     ]
    ]
   },

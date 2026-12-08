@@ -95,12 +95,15 @@ function erHelligdag(dato, ekstra = []) {
 }
 
 /**
- * Gjelder dagtariff? Dag er hverdager 06–22 utenom helligdager. Nettselskap med
- * `helg_som_natt: false` lar bare klokkeslettet styre.
+ * Gjelder dagtariff? Dag er hverdager 06–22 utenom helligdager, hvis ikke nettselskapets
+ * tariff sier noe annet (`dag_start_time` / `dag_slutt_time`, f.eks. 08–20). Nettselskap
+ * med `helg_som_natt: false` lar bare klokkeslettet styre.
  */
 function erDagtariff(ms, dso = {}) {
   const d = osloDeler(ms);
-  if (d.time < DAG_START_TIME || d.time >= DAG_SLUTT_TIME) return false;
+  const start = Number.isFinite(dso.dag_start_time) ? dso.dag_start_time : DAG_START_TIME;
+  const slutt = Number.isFinite(dso.dag_slutt_time) ? dso.dag_slutt_time : DAG_SLUTT_TIME;
+  if (d.time < start || d.time >= slutt) return false;
   if (dso.helg_som_natt === false) return true;
   if (d.ukedag >= 5) return false;
   return !erHelligdag(isoDato(d.aar, d.mnd, d.dag), dso.helligdager_ekstra || []);

@@ -48,6 +48,56 @@ const norgesprisMaksKwh = (boligtype) => (boligtype === BOLIGTYPE.FRITIDSBOLIG ?
 /** Strømstøtte i kr/kWh for en timepris inkl. mva. */
 const stromstottePerKwh = (spotInklMva, terskel) => (spotInklMva <= terskel ? 0 : (spotInklMva - terskel) * STROMSTOTTE_RATE);
 
+// ----------------------------------------------------------------------
+//  Satser på forbruksdatoen
+// ----------------------------------------------------------------------
+// Satsene slås opp på datoen forbruket gjelder, ikke på klokka nå. Da kan en oppdatering med
+// neste års satser installeres i desember uten at desemberforbruket regnes med dem. Et år
+// føres opp først når satsene er vedtatt; til da regnes det videre med siste kjente år, og
+// `…Kjent` sier at satsen ikke er bekreftet for året.
+const NASJONALE_AVGIFTER_PER_AAR = {
+  2026: { forbruksavgift: FORBRUKSAVGIFT, enova: ENOVA_AVGIFT, mva: MVA_SATS },
+};
+const STROMSTOTTE_TERSKEL_EKS_MVA_PER_AAR = { 2025: 0.75, 2026: STROMSTOTTE_TERSKEL_EKS_MVA };
+// Norgespris eks. mva (forskrift om Norgespris § 10). Uten vedtatt sats finnes det ingen pris å regne med.
+const NORGESPRIS_EKS_MVA_PER_AAR = { 2025: 0.4, 2026: 0.4 };
+const NORGESPRIS_FOERSTE_DATO = '2025-10-01';
+
+/** Året i tabellen som gjelder: et år etter tabellens siste får siste kjente, et år før får det første. */
+function naermesteAar(tabell, aar) {
+  const kjente = Object.keys(tabell).map(Number);
+  const tidligere = kjente.filter((k) => k <= aar);
+  return tidligere.length ? Math.max(...tidligere) : Math.min(...kjente);
+}
+
+const aarAv = (dato) => Number(String(dato).slice(0, 4));
+
+/**
+ * Alle satsene som gjelder for forbruk på en lokal dato («ÅÅÅÅ-MM-DD») i en avgiftssone.
+ * `norgesprisInklMva` er null når satsen for året ikke er vedtatt.
+ */
+function satserVed(sone, dato) {
+  const aar = aarAv(dato);
+  const nasjonale = NASJONALE_AVGIFTER_PER_AAR[naermesteAar(NASJONALE_AVGIFTER_PER_AAR, aar)];
+  const fritattMva = sone === AVGIFTSSONE.NORD_NORGE || sone === AVGIFTSSONE.TILTAKSSONE;
+  const mva = fritattMva ? 0 : nasjonale.mva;
+  const forbruk = sone === AVGIFTSSONE.TILTAKSSONE ? 0 : nasjonale.forbruksavgift;
+  const terskel = STROMSTOTTE_TERSKEL_EKS_MVA_PER_AAR[naermesteAar(STROMSTOTTE_TERSKEL_EKS_MVA_PER_AAR, aar)];
+  const norgespris = dato < NORGESPRIS_FOERSTE_DATO ? undefined : NORGESPRIS_EKS_MVA_PER_AAR[aar];
+  return {
+    mvaSats: mva,
+    forbruksavgift: forbruk,
+    enova: nasjonale.enova,
+    avgifterInklMva: (forbruk + nasjonale.enova) * (1 + mva),
+    energileddInklMva: (eksMva) => (eksMva + forbruk + nasjonale.enova) * (1 + mva),
+    stromstotteTerskel: terskel * (1 + mva),
+    norgesprisInklMva: norgespris === undefined ? null : norgespris * (1 + mva),
+    avgifterKjent: Object.prototype.hasOwnProperty.call(NASJONALE_AVGIFTER_PER_AAR, aar),
+    stromstotteKjent: Object.prototype.hasOwnProperty.call(STROMSTOTTE_TERSKEL_EKS_MVA_PER_AAR, aar),
+    norgesprisKjent: norgespris !== undefined,
+  };
+}
+
 /** NO4 er Nord-Norge (mva-fritak) som standard; nettselskapet kan overstyre. */
 function avgiftssoneFor(dso) {
   if (dso.tiltakssone) return AVGIFTSSONE.TILTAKSSONE;
@@ -60,5 +110,5 @@ module.exports = {
   FORBRUKSAVGIFT, ENOVA_AVGIFT, MVA_SATS, STROMSTOTTE_RATE,
   mvaSats, forbruksavgift, avgifterInklMva, energileddInklMva,
   stromstotteTerskel, stromstotteMaksKwh, norgesprisInklMva, norgesprisMaksKwh,
-  stromstottePerKwh, avgiftssoneFor,
+  stromstottePerKwh, avgiftssoneFor, satserVed, naermesteAar,
 };

@@ -75,17 +75,36 @@ bereder, håndklevarmer, lader eller lys. Slå den av på Energimotor-enheten, i
 ## Strømkalkulatoren
 
 Regner på samme måte som [Strømkalkulator for Home Assistant](https://github.com/fredrik-lindseth/Stromkalkulator)
-av Fredrik Lindseth (MIT). Tariffene for 76 nettselskap (`lib/tariffer.json`) og beregningsreglene er hentet derfra:
+av Fredrik Lindseth (MIT). Tariffene for 76 nettselskap (`lib/tariffer.json`) og beregningsreglene følger versjon
+1.20.0 derfra:
 
 - **Forbruk:** delta fra målerens kWh-register, time for time. Uten register summeres effekten.
+  - Et sensorhikk der telleren faller og kommer tilbake, bokføres ikke som forbruk. Teller måleren videre fra den lave
+    standen, er det et målerbytte, og regnskapet går videre derfra.
+  - Forbruk fra lang nedetid beholdes. Et stort sprang forkastes bare når måleren ikke kan ha levert det på tiden
+    som er gått (over 500 kW i snitt).
+- **Tariffen følger datoen.** Nettselskapslisten kan ha tariffer som gjelder fra en dato. Energileddet og
+  dag/natt-tiden følger tariffen på forbrukets dato, så timen før midnatt får den gamle og timen etter den nye.
+  BKKs nettleie fra 1. januar 2027 (dag er hverdager 08–20) ligger inne og slår inn av seg selv.
 - **Kapasitetsledd:** nettselskapets metode. De fleste bruker snittet av de tre høyeste døgnmaksene i måneden;
   Sør Aurdal bruker månedens høyeste time, Alut og Netera hovedsikringen, Fjellnett fem sesongvektede ukestopper.
-- **Energiledd:** dag er hverdager 06–22 utenom helligdager, ellers natt/helg. Noen nettselskap bruker bare klokkeslett,
-  og noen har sommer- og vinterpriser.
-- **Avgifter 2026:** forbruksavgift 7,13 øre, Enova 1,00 øre, mva 25 % (0 % i Nord-Norge, ingen forbruksavgift i tiltakssonen).
-- **Strømstøtte:** 90 % av spotpris over 96,25 øre/kWh inkl. mva, inntil 5000 kWh per måned. Ikke for ren fritidsbolig.
+  Fastleddet følger tariffen for fakturamåneden. Starter en tariff midt i måneden, deles det etter antall dager med
+  hver — en antakelse, som i Strømkalkulator.
+- **Energiledd:** dag er hverdager 06–22 utenom helligdager, ellers natt/helg, hvis ikke tariffen sier noe annet.
+  Noen nettselskap bruker bare klokkeslett, og noen har sommer- og vinterpriser.
+- **Avgifter:** forbruksavgift 7,13 øre, Enova 1,00 øre, mva 25 % (0 % i Nord-Norge, ingen forbruksavgift i
+  tiltakssonen) for 2026. Satsene følger forbrukets dato. For et år der satsene ikke er lagt inn ennå, regnes det
+  videre med siste kjente, og oversikten sier fra.
+- **Strømstøtte:** 90 % av spotpris over 96,25 øre/kWh inkl. mva (2026), inntil 5000 kWh per måned. Ikke for ren fritidsbolig.
 - **Norgespris:** 50 øre/kWh (40 i nord), inntil 5000 kWh per måned (1000 for fritidsbolig), spotpris over taket.
+  Første periode gjelder ut 2026. Fra 2027 bestilles Norgespris for ett år om gangen: registrer avtalens startdato
+  under *Strøm*. Uten avtale regnes det strømstøtte fra nyttår, og til satsen for året er vedtatt vises beløpene som ukjente.
 - **Kostnad:** hvert intervall prises med sin egen spotpris og tariff. Kapasitetsleddet påløper jevnt over måneden.
+- **Estimert månedskostnad:** bokført beløp delt på forløpt del av måneden, målt i timer. De første seks timene av
+  måneden regnes som seks, så én times forbruk ikke ganges opp til en hel måned.
+
+`lib/tariffer.json` hentes med `python3 -I scripts/hent-tariffer.py <sti til dso.py> <versjon>`, som leser filen
+som tekst og aldri kjører den.
 
 Ikke med ennå: eksport/plusskunde, sammenligning mot strømleverandørens pris, og fakturakontrollen
 («avregning») fra originalen.

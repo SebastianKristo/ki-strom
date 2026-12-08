@@ -18,12 +18,16 @@ const kal = require('./kalender');
 const avg = require('./avgifter');
 const fl = require('./fastledd');
 const kost = require('./kostnad');
+const tar = require('./tariff');
+const np = require('./norgespris');
 const { Timemaler } = require('./timemaler');
 
 const TIME_MS = 3600000;
 const MAKS_EFFEKT_W = 500000;        // avvis åpenbart gale målinger
 const MAKS_RIEMANN_TIMER = 0.1;      // 6 min — lengre hull integreres ikke (klokkehopp, utfall)
-const MAKS_DELTA_KWH = 100;          // større sprang enn dette er ikke forbruk
+const MAKS_DELTA_KWH = 100;          // større sprang enn dette er bare forbruk hvis tiden tillater det
+const MAKS_SNITTEFFEKT_KW = 500;     // … altså under denne snitteffekten siden telleren sist økte
+const FALL_SLAKK_KWH = 0.0005;       // en stand en avrunding under den forrige er samme stand, ikke et fall
 const STILLE_PROVE_MS = 90 * 60000;   // uendret register: ny prøve til timemåleren etter så lenge
 const EGENDEFINERT = 'custom';   // katalogens oppføring for egne satser
 
@@ -41,6 +45,9 @@ const STANDARD_INNSTILLINGER = {
   energileddNattEksMva: null,
   egneTrinn: '',                // «2:155,5:250,10:415»
   prisomraade: null,            // null = følger nettselskapet
+  // Norgespris fra 2027 bestilles for ett år om gangen: {"2027": "2027-01-01"} = avtalens startdato.
+  // `harNorgespris` gjelder bare første periode, ut 2026.
+  norgesprisAvtaler: {},
   // Månedens topper fra før appen begynte å måle (kW, fra nettselskapet). Gjelder bare måneden de ble lagt inn i.
   startTopper: [],
   startMaaned: null,            // «2026-11» — settes når toppene lagres
@@ -87,10 +94,14 @@ class Stromkalkulator {
   // ------------------------------------------------------------------
   //  Tariff og satser
   // ------------------------------------------------------------------
-  /** Nettselskapets oppføring, med brukerens egne satser og trinn lagt oppå. */
-  dso() {
+  /**
+   * Nettselskapets oppføring, med brukerens egne satser og trinn lagt oppå.
+   * Med `dato` («ÅÅÅÅ-MM-DD») er det tariffen som gjelder den dagen; uten gjelder dagens.
+   */
+  dso(dato = null) {
     const i = this.i;
-    const katalog = this.tariffer.nettselskap[i.nettselskap];
+    const oppforing = this.tariffer.nettselskap[i.nettselskap];
+    const katalog = oppforing ? tar.tariffVed(oppforing, dato || this.idag || kal.osloDato(Date.now()), this.tariffer.tariffelt || []) : oppforing;
     const grunn = katalog || {
       name: 'Egendefinert', prisomrade: i.prisomraade || 'NO1', supported: true,
       energiledd_dag_eks_mva: 0, energiledd_natt_eks_mva: 0, kapasitetstrinn: [],
@@ -127,34 +138,65 @@ class Stromkalkulator {
 
   /** Energileddet eks. mva som gjelder på tidspunktet: {dag, natt, periode}. Sesongperioder går foran. */
   energileddEksMva(ms) {
-    const dso = this.dso();
+    const dso = this.dso(kal.osloDato(ms));
     const periode = fl.finnAktivPeriode(dso.energiledd_perioder, kal.osloDato(ms).slice(5));
     if (periode) return { dag: periode.dag_eks_mva, natt: periode.natt_eks_mva, periode };
     return { dag: dso.energiledd_dag_eks_mva, natt: dso.energiledd_natt_eks_mva, periode: null };
   }
 
-  /** Satsene som gjelder for et intervall som begynner på `ms`. */
+  /**
+   * Satsene som gjelder for et intervall som begynner på `ms`. Alt følger forbrukets lokale
+   * dato: nettselskapets tariff og dag/natt-regel, avgiftene, strømstøtteterskelen,
+   * Norgespris-satsen og om anlegget har en Norgespris-avtale da.
+   */
   satser(ms) {
     const sone = this.avgiftssone();
-    const dag = kal.erDagtariff(ms, this.dso());
+    const dato = kal.osloDato(ms);
+    const dag = kal.erDagtariff(ms, this.dso(dato));
     const eks = this.energileddEksMva(ms);
+    const o = avg.satserVed(sone, dato);
     return {
       dag,
-      energileddInklMva: avg.energileddInklMva(dag ? eks.dag : eks.natt, sone),
-      avgifterInklMva: avg.avgifterInklMva(sone),
-      mvaSats: avg.mvaSats(sone),
-      norgesprisInklMva: avg.norgesprisInklMva(sone),
-      stromstotteTerskel: avg.stromstotteTerskel(sone),
+      energileddInklMva: o.energileddInklMva(dag ? eks.dag : eks.natt),
+      avgifterInklMva: o.avgifterInklMva,
+      mvaSats: o.mvaSats,
+      norgesprisInklMva: o.norgesprisInklMva,
+      stromstotteTerskel: o.stromstotteTerskel,
       stromstotteMaksKwh: avg.stromstotteMaksKwh(this.i.boligtype),
       norgesprisMaksKwh: avg.norgesprisMaksKwh(this.i.boligtype),
-      harNorgespris: Boolean(this.i.harNorgespris),
+      harNorgespris: np.harNorgesprisVed(this.i, ms),
+      avgifterKjent: o.avgifterKjent,
+      stromstotteKjent: o.stromstotteKjent,
+      norgesprisKjent: o.norgesprisKjent,
     };
   }
 
-  fastleddtariff() {
-    return fl.lagTariff(this.dso(), {
-      boligtype: this.i.boligtype, mvaSats: avg.mvaSats(this.avgiftssone()), sikringstrinn: this.i.sikringstrinn,
+  /** Fastleddtariffen fra en oppføring slik den gjelder på en dato. Mva følger fakturamåneden. */
+  _lagFastleddtariff(dso, dato) {
+    return fl.lagTariff(dso, {
+      boligtype: this.i.boligtype, mvaSats: avg.satserVed(this.avgiftssone(), dato).mvaSats, sikringstrinn: this.i.sikringstrinn,
     });
+  }
+
+  /** Tariffen fastleddet følger i dag (til trinngrensene motoren forsvarer). */
+  fastleddtariff() {
+    const dato = this.idag || kal.osloDato(Date.now());
+    return this._lagFastleddtariff(this.dso(dato), dato);
+  }
+
+  /**
+   * Fakturamånedens tariffer: ett segment per tariff som gjelder i måneden, med antall dager.
+   * En tariff fra den 1. gjelder hele måneden. Starter en tariff midt i måneden, deles
+   * månedens fastledd etter antall dager med hver — en antakelse, som i Strømkalkulator.
+   */
+  fastleddsegmenter(maaned) {
+    const [aar, mnd] = maaned.split('-').map(Number);
+    const fra = `${maaned}-01`;
+    const til = mnd === 12 ? `${aar + 1}-01-01` : `${aar}-${String(mnd + 1).padStart(2, '0')}-01`;
+    const oppforing = this.tariffer.nettselskap[this.i.nettselskap];
+    if (!oppforing) return [{ fra, til, dager: tar.dagnr(til) - tar.dagnr(fra), tariff: this._lagFastleddtariff(this.dso(fra), fra) }];
+    return tar.segmenter(oppforing, fra, til, this.tariffer.tariffelt || [])
+      .map((seg) => ({ fra: seg.fra, til: seg.til, dager: seg.dager, tariff: this._lagFastleddtariff(this.dso(seg.fra), fra) }));
   }
 
   // ------------------------------------------------------------------
@@ -189,7 +231,9 @@ class Stromkalkulator {
     // Uendret register er ikke en ny måling. Mange HAN-målere oppdaterer registeret bare én
     // gang i timen; flyttet vi nullpunktet fram hvert minutt, ville hele timens forbruk blitt
     // bokført på det siste minuttet — med neste times pris og tariff.
+    this.idag = kal.osloDato(ms);
     if (sist && kwh === sist.kwh) {
+      t.fall = null;
       // Står registeret stille lenge (ingen last, eller en måler som sover), får timemåleren
       // likevel en prøve i ny og ne — ellers blir hullet for langt til å interpolere over.
       if (ms - (t.sist_prove_ms || 0) >= STILLE_PROVE_MS) {
@@ -198,16 +242,45 @@ class Stromkalkulator {
       }
       return this.tikk(ms);
     }
-    const nullstilt = this.maler.prove(ms / 1000, kwh);
-    t.sist_prove_ms = ms;
-    if (!sist || nullstilt || kwh < sist.kwh || ms <= sist.ms) {
-      // Første prøve, målerbytte eller en prøve fra fortiden: nytt nullpunkt, ingenting bokføres.
-      if (!sist || nullstilt || kwh < sist.kwh) t.sist = { ms, kwh };
-    } else {
-      const delta = kwh - sist.kwh;
-      if (delta <= MAKS_DELTA_KWH) this._bokfor(sist.ms, ms, delta, spot);
+    if (!sist) {
+      this.maler.prove(ms / 1000, kwh);
+      t.sist_prove_ms = ms;
       t.sist = { ms, kwh };
+      t.sist_okning = ms;
+      return this.tikk(ms);
     }
+    if (ms <= sist.ms) return this.tikk(ms);          // en prøve fra fortiden
+
+    let fra = sist;
+    if (kwh < sist.kwh - FALL_SLAKK_KWH) {
+      // Telleren ligger under der den sto. Det kan være et sensorhikk som retter seg, og
+      // flyttes nullpunktet nå, blir rettingen bokført som forbruk — ett slikt minutt kunne
+      // gi en døgnmaks på flere titalls kW. Nullpunktet står til neste prøve viser hva det var.
+      if (!t.fall || kwh <= t.fall.kwh) {
+        t.fall = { ms, kwh };
+        return this.tikk(ms);
+      }
+      // Telleren teller videre fra den lave standen: målerbytte eller nullstilling.
+      // Regnskapet går videre derfra.
+      fra = t.fall;
+      t.fall = null;
+      this.maler.prove(fra.ms / 1000, fra.kwh);
+      t.sist_okning = fra.ms;
+    } else {
+      t.fall = null;                                    // tilbake på eller over nullpunktet: et hikk
+    }
+
+    const delta = Math.max(0, kwh - fra.kwh);
+    // Et stort sprang er bare forbruk hvis måleren kan ha levert det på tiden som er gått:
+    // 150 kWh etter et døgn uten kontakt er forbruk, 150 kWh på ett minutt er det ikke.
+    const timer = (ms - (t.sist_okning || fra.ms)) / TIME_MS;
+    const sprang = delta > MAKS_DELTA_KWH && delta > MAKS_SNITTEFFEKT_KW * timer;
+    if (sprang) this.maler.m.reset = ms / 1000;       // timen spranget ligger i får ingen topp
+    this.maler.prove(ms / 1000, kwh);
+    t.sist_prove_ms = ms;
+    if (!sprang && delta > 0) this._bokfor(fra.ms, ms, delta, spot);
+    if (sprang || delta > 0) t.sist_okning = ms;
+    t.sist = { ms, kwh };
     return this.tikk(ms);
   }
 
@@ -225,6 +298,7 @@ class Stromkalkulator {
 
   /** Klokka går uten ny måling: månedsskifte og timer som kan lukkes. Returnerer lukkede timer. */
   tikk(ms) {
+    this.idag = kal.osloDato(ms);
     if (this.t.maaned === null) return [];
     this._maanedsskifte(ms);
     const lukket = this.maler.oppdater(ms / 1000);
@@ -262,7 +336,7 @@ class Stromkalkulator {
     if (maaned <= t.maaned) return;
     t.forrige = {
       maaned: t.maaned, kroner: t.kroner, kwh_dag: t.kwh_dag, kwh_natt: t.kwh_natt,
-      har_norgespris: Boolean(this.i.harNorgespris), fastledd: this._fastledd(t.maaned),
+      har_norgespris: np.harNorgesprisVed(this.i, ms - 1), fastledd: this._fastledd(t.maaned),
     };
     t.maaned = maaned;
     t.kroner = kost.ingenKroner();
@@ -313,23 +387,35 @@ class Stromkalkulator {
 
   /** Fastleddet for en måned med dagens tariff: grunnlag, trinn, pris og margin. */
   _fastledd(maaned = this.t.maaned) {
-    const tariff = this.fastleddtariff();
     const topper = this.topper(maaned);
-    const grunnlag = fl.fastleddGrunnlag(tariff, topper.map((x) => x.kw), Object.values(this.t.ukestopper));
-    const trinn = fl.fastleddForGrunnlag(tariff, grunnlag);
-    const ukjent = fl.fastleddBelopUkjent(tariff, grunnlag);
-    const neste = fl.nesteTrinn(tariff, grunnlag, trinn.pris);
+    // Før første måling finnes ingen fakturamåned: da gjelder måneden vi er i.
+    const segmenter = this.fastleddsegmenter(maaned || (this.idag || kal.osloDato(Date.now())).slice(0, 7));
+    const dagerIAlt = segmenter.reduce((sum, seg) => sum + seg.dager, 0);
+    const regn = (tariff) => {
+      const grunnlag = fl.fastleddGrunnlag(tariff, topper.map((x) => x.kw), Object.values(this.t.ukestopper));
+      const trinn = fl.fastleddForGrunnlag(tariff, grunnlag);
+      const ukjent = fl.fastleddBelopUkjent(tariff, grunnlag);
+      return { tariff, grunnlag, trinn, pris: ukjent ? null : trinn.pris };
+    };
+    const deler = segmenter.map((seg) => ({ ...seg, ...regn(seg.tariff) }));
+    // Det som vises (trinn, margin, neste trinn) er tariffen som gjelder i dag, eller månedens siste.
+    const idag = this.idag || kal.osloDato(Date.now());
+    const vist = deler.find((d) => idag >= d.fra && idag < d.til) || deler[deler.length - 1];
+    const neste = fl.nesteTrinn(vist.tariff, vist.grunnlag, vist.trinn.pris);
+    // Månedens beløp: hver tariff for sine dager.
+    const pris = deler.some((d) => d.pris === null) ? null : deler.reduce((sum, d) => sum + d.pris * (d.dager / dagerIAlt), 0);
     return {
-      metode: tariff.metode,
-      grunnlag_kw: grunnlag,
+      metode: vist.tariff.metode,
+      grunnlag_kw: vist.grunnlag,
       topp3: topper.slice(0, 3),
-      pris: ukjent ? null : trinn.pris,
-      trinn_nr: trinn.nummer,
-      trinn_tekst: trinn.tekst,
+      pris: pris === null ? null : Math.round(pris * 100) / 100,
+      trinn_nr: vist.trinn.nummer,
+      trinn_tekst: vist.trinn.tekst,
       margin_kw: neste.marginKw,
       neste_terskel_kw: neste.terskel,
       neste_pris: neste.nestePris,
-      har_neste: !(neste.marginKw === 0 && neste.nestePris === trinn.pris),
+      har_neste: !(neste.marginKw === 0 && neste.nestePris === vist.trinn.pris),
+      delt: deler.length > 1 ? deler.map((d) => ({ fra: d.fra, til: d.til, dager: d.dager, pris: d.pris })) : null,
     };
   }
 
@@ -339,6 +425,7 @@ class Stromkalkulator {
    * Brukes av effektmotoren (trinn 2).
    */
   takForIdag(ms, maalKw = null) {
+    this.idag = kal.osloDato(ms);
     const tariff = this.fastleddtariff();
     if (!fl.TRINNBASERTE.has(tariff.metode) || !tariff.trinn.length) return null;
     const idag = kal.osloDato(ms);
@@ -367,7 +454,7 @@ class Stromkalkulator {
     const mnd = this.t.kroner.kwh;
     const eks = spot ? spot.snitt(kal.timestart(ms), kal.timestart(ms) + TIME_MS) : null;
     let kraft;
-    if (satser.harNorgespris && mnd < satser.norgesprisMaksKwh) kraft = satser.norgesprisInklMva;
+    if (satser.harNorgespris && satser.norgesprisInklMva !== null && mnd < satser.norgesprisMaksKwh) kraft = satser.norgesprisInklMva;
     else if (eks === null) kraft = reserve;
     else {
       const inkl = eks * (1 + satser.mvaSats);
@@ -379,9 +466,17 @@ class Stromkalkulator {
 
   /** Alt appen viser: priser nå, kapasitetstrinn, månedstall og forrige måned. */
   snapshot(ms, spot, naaKwh = null) {
+    this.idag = kal.osloDato(ms);
     const t = this.t;
     const i = this.i;
     const satser = this.satser(ms);
+    const harNp = satser.harNorgespris;
+    const dato = this.idag;
+    const dsoNaa = this.dso(dato);
+    const oppforing = this.tariffer.nettselskap[i.nettselskap];
+    const neste = oppforing ? tar.nesteVersjon(oppforing, dato) : null;
+    const dagperiode = (dso) => `${dso.helg_som_natt === false ? 'alle dager' : 'hverdager'} ${String(dso.dag_start_time ?? 6).padStart(2, '0')}–${String(dso.dag_slutt_time ?? 22).padStart(2, '0')}`;
+    const o = avg.satserVed(this.avgiftssone(), dato);
     const sone = this.avgiftssone();
     const eks = this.energileddEksMva(ms);
     const f = this._fastledd();
@@ -391,7 +486,7 @@ class Stromkalkulator {
     const spotEks = spot ? spot.prisVed(ms) : null;
     const spotInkl = spotEks === null ? null : spotEks * (1 + satser.mvaSats);
     const stotteGjenstaar = Math.max(0, satser.stromstotteMaksKwh - mndKwh);
-    const stotte = spotInkl === null || i.harNorgespris || stotteGjenstaar <= 0 ? 0 : avg.stromstottePerKwh(spotInkl, satser.stromstotteTerskel);
+    const stotte = spotInkl === null || harNp || stotteGjenstaar <= 0 ? 0 : avg.stromstottePerKwh(spotInkl, satser.stromstotteTerskel);
     const norgesprisOverTak = mndKwh >= satser.norgesprisMaksKwh;
     const fastleddPerKwh = (f.pris || 0) / kal.dagerIMaaned(ms) / 24;
     const energiledd = satser.energileddInklMva;
@@ -400,9 +495,13 @@ class Stromkalkulator {
     const stotteUtenNorgespris = spotInkl === null || stotteGjenstaar <= 0 ? 0 : avg.stromstottePerKwh(spotInkl, satser.stromstotteTerskel);
     const kraftNorgespris = norgesprisOverTak ? spotInkl : satser.norgesprisInklMva;
     const kraftSpot = spotInkl === null ? null : spotInkl - stotteUtenNorgespris;
-    const kraft = i.harNorgespris ? kraftNorgespris : kraftSpot;
-    const alternativ = i.harNorgespris ? kraftSpot : kraftNorgespris;
-    const total = kraft === null ? null : kraft + energiledd + fastleddPerKwh;
+    const kraft = harNp ? kraftNorgespris : kraftSpot;
+    const alternativ = harNp ? kraftSpot : kraftNorgespris;
+    const total = kraft === null || kraft === undefined ? null : kraft + energiledd + fastleddPerKwh;
+    // Forløpt del av måneden i timer, til estimatet. De første seks timene regnes som seks,
+    // så én times forbruk like etter midnatt den 1. ikke ganges opp til en hel måned.
+    const [mndFra, mndTil] = kal.maanedsvindu(ms);
+    const andelTimer = Math.max(ms - mndFra, 6 * TIME_MS) / (mndTil - mndFra);
 
     const andel = kal.forloptAndelAvMaaned(ms);
     const fastleddHittil = kost.fastleddBelop(f.pris, andel);
@@ -431,21 +530,37 @@ class Stromkalkulator {
     if (delAvMaaned && !harStart && fl.TRINNBASERTE.has(f.metode)) {
       merknader.push(`kapasitetstrinnet bygger bare på målinger fra ${maaltFra.slice(8)}.${maaltFra.slice(5, 7)}. — legg inn månedens topper fra nettselskapet under Strøm`);
     }
+    if (harNp && satser.norgesprisInklMva === null) problemer.push(`Norgespris-satsen for ${dato.slice(0, 4)} er ikke lagt inn ennå — beløpene er ukjente til den er vedtatt`);
+    if (!satser.avgifterKjent) merknader.push(`avgiftene for ${dato.slice(0, 4)} er ikke lagt inn ennå — regner med fjorårets satser`);
+    if (!harNp && !satser.stromstotteKjent) merknader.push(`strømstøtteterskelen for ${dato.slice(0, 4)} er ikke lagt inn ennå — regner med fjorårets`);
+    if (!harNp && i.harNorgespris === true && np.avtaleaar(ms) > np.FOERSTE_AAR) {
+      merknader.push(`Norgespris må bestilles på nytt for ${np.avtaleaar(ms)}. Registrer avtalens startdato under Strøm; til da regnes det strømstøtte`);
+    }
+    if (f.delt) merknader.push(`nettselskapet bytter tariff denne måneden — fastleddet er delt etter antall dager med hver`);
     if (kroner.kwh_uten_pris > 0.01) problemer.push(`${rund(kroner.kwh_uten_pris, 1)} kWh uten spotpris denne måneden`);
 
     const forrige = t.forrige ? this._forrigeSnapshot() : null;
 
     return {
       tid: new Date(ms).toISOString(),
-      nettselskap: this.dso().name,
+      nettselskap: dsoNaa.name,
       prisomraade: this.prisomraade(),
       avgiftssone: sone,
       boligtype: i.boligtype,
       nettleie: {
         tariff: satser.dag ? 'dag' : 'natt',
         energiledd: rund(energiledd, 4),
-        energiledd_dag: rund(avg.energileddInklMva(eks.dag, sone), 4),
-        energiledd_natt: rund(avg.energileddInklMva(eks.natt, sone), 4),
+        energiledd_dag: rund(o.energileddInklMva(eks.dag), 4),
+        energiledd_natt: rund(o.energileddInklMva(eks.natt), 4),
+        dag_periode: dagperiode(dsoNaa),
+        tariff_gjelder_fra: dsoNaa.gyldig_fra || null,
+        neste_tariff: neste ? {
+          gyldig_fra: neste.gyldig_fra,
+          energiledd_dag_eks_mva: neste.energiledd_dag_eks_mva,
+          energiledd_natt_eks_mva: neste.energiledd_natt_eks_mva,
+          dag_periode: dagperiode(neste),
+        } : null,
+        fastledd_delt: f.delt,
         sesongperiode: eks.periode ? `${eks.periode.fra}–${eks.periode.til}` : null,
         offentlige_avgifter: rund(satser.avgifterInklMva, 4),
         fastledd_metode: f.metode,
@@ -471,13 +586,16 @@ class Stromkalkulator {
         spot_etter_stotte: rund(spotInkl === null ? null : spotInkl - stotte, 4),
         stromstotte_gjenstaaende_kwh: rund(stotteGjenstaar, 1),
         norgespris: satser.norgesprisInklMva,
-        har_norgespris: Boolean(i.harNorgespris),
-        norgespris_aktiv: Boolean(i.harNorgespris) && !norgesprisOverTak,
+        har_norgespris: harNp,
+        norgespris_aktiv: harNp && !norgesprisOverTak,
+        avgifter_sats_kjent: satser.avgifterKjent,
+        stromstotte_sats_kjent: satser.stromstotteKjent,
+        norgespris_sats_kjent: satser.norgesprisKjent,
         kraft: rund(kraft, 4),
-        strompris: rund(kraft === null ? null : kraft + energiledd, 4),
+        strompris: rund(kraft === null || kraft === undefined ? null : kraft + energiledd, 4),
         total: rund(total, 4),
-        total_uten_stotte: rund(spotInkl === null ? null : (i.harNorgespris ? kraftNorgespris : spotInkl) + energiledd + fastleddPerKwh, 4),
-        prisforskjell_norgespris: rund(alternativ === null || kraft === null ? null : alternativ - kraft, 4),
+        total_uten_stotte: rund(spotInkl === null || (harNp && kraftNorgespris === null) ? null : (harNp ? kraftNorgespris : spotInkl) + energiledd + fastleddPerKwh, 4),
+        prisforskjell_norgespris: rund(alternativ === null || alternativ === undefined || kraft === null || kraft === undefined ? null : alternativ - kraft, 4),
       },
       maaned: {
         maaned: t.maaned,
@@ -492,7 +610,7 @@ class Stromkalkulator {
         nettleie_kr: rund(energileddKr + fastleddHittil),
         nettleie_total_kr: rund(energileddKr + fastleddHittil - kroner.stromstotte_kr),
         kostnad_kr: rund(energiKr + fastleddHittil),
-        estimert_kr: andel > 0.01 ? rund(energiKr / andel + (f.pris || 0)) : null,
+        estimert_kr: rund(energiKr / andelTimer + (f.pris || 0)),
         norgespris_besparelse_kr: rund(kroner.norgespris_differanse_kr),
         norgespris_kompensasjon_kr: rund(kroner.norgespris_kompensasjon_kr),
         kwh_uten_pris: rund(kroner.kwh_uten_pris, 3),
