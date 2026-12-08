@@ -58,6 +58,9 @@ function kronerForIntervall(intervall, satser, kwhFor = 0) {
     kwh,
   };
   const kwhMedNorgespris = underTak(kwh, kwhFor, satser.norgesprisMaksKwh);
+  // Norgespris-satsen for året er ikke vedtatt ennå: da finnes det ingen pris å regne med.
+  const npKjent = satser.norgesprisInklMva !== null && satser.norgesprisInklMva !== undefined;
+  if (satser.harNorgespris && !npKjent) return { ...grunn, kwh_uten_pris: kwh };
   if (intervall.prisEksMva === null || intervall.prisEksMva === undefined) {
     // Uten spotpris: kjent Norgespris under taket bokføres, resten står synlig som «uten pris».
     return { ...grunn, strom_kr: satser.harNorgespris ? satser.norgesprisInklMva * kwhMedNorgespris : 0, kwh_uten_pris: kwh };
@@ -66,6 +69,8 @@ function kronerForIntervall(intervall, satser, kwhFor = 0) {
   const stotteSats = stromstottePerKwh(spot, satser.stromstotteTerskel);
   const kwhMedStotte = underTak(kwh, kwhFor, satser.stromstotteMaksKwh);
   const spotEtterStotte = spot * kwh - stotteSats * kwhMedStotte;
+  // Uten Norgespris-avtale og uten kjent sats kan heller ikke alternativet regnes ut.
+  if (!npKjent) return { ...grunn, strom_kr: spotEtterStotte, stromstotte_kr: stotteSats * kwhMedStotte };
   const norgesprisLinje = satser.norgesprisInklMva * kwhMedNorgespris + spot * (kwh - kwhMedNorgespris);
   const stromKr = satser.harNorgespris ? norgesprisLinje : spotEtterStotte;
   const alternativ = satser.harNorgespris ? spotEtterStotte : norgesprisLinje;

@@ -10,7 +10,7 @@
 const { osloMaaned } = require('./lib/kalender');
 
 const NOKLER = ['nettselskap', 'boligtype', 'harNorgespris', 'avgiftssone', 'sikringstrinn', 'varselTerskelKw',
-  'energileddDagEksMva', 'energileddNattEksMva', 'egneTrinn', 'prisomraade',
+  'energileddDagEksMva', 'energileddNattEksMva', 'egneTrinn', 'prisomraade', 'norgesprisAvtaler',
   'maalerEnhet', 'effektKapabilitet', 'energiKapabilitet'];
 
 module.exports = {

@@ -120,8 +120,14 @@
       <label class="homey-form-checkbox">
         <input class="homey-form-checkbox-input" type="checkbox" id="harNorgespris" />
         <span class="homey-form-checkbox-checkmark"></span>
-        <span class="homey-form-checkbox-text">Jeg har Norgespris</span>
+        <span class="homey-form-checkbox-text">Jeg har Norgespris (2026)</span>
       </label>
+      <p class="hjelp">Gjelder ut 2026. Fra 2027 bestilles Norgespris for ett år om gangen på Elhub Min side.</p>
+    </div>
+    <div class="homey-form-group rad">
+      <label class="homey-form-label" for="norgespris2027">Norgespris 2027 — avtalen gjelder fra</label>
+      <input class="homey-form-input" id="norgespris2027" type="date" min="2027-01-01" max="2027-12-31" />
+      <p class="hjelp">La stå tomt til du har bestilt. Uten avtale regnes det strømstøtte fra 1. januar 2027. Bestiller du 5.–14. januar, gjelder avtalen fra 1. januar. Satsen for 2027 legges inn i appen når den er vedtatt; til da vises beløpene som ukjente.</p>
     </div>
     <div class="homey-form-group rad">
       <label class="homey-form-label">Månedens tre høyeste topper før appen begynte å måle (kW)</label>
@@ -507,7 +513,8 @@
       Homey.api('GET', '/status', null, (feil, s) => {
         if (feil || !s) return;
         const linjer = [
-          `${s.nettselskap} · ${s.prisomraade} · tariff ${s.nettleie.tariff}`,
+          `${s.nettselskap} · ${s.prisomraade} · tariff ${s.nettleie.tariff} (dag er ${s.nettleie.dag_periode})`,
+          ...(s.nettleie.neste_tariff ? [`Ny nettleie fra ${s.nettleie.neste_tariff.gyldig_fra.split('-').reverse().join('.')}: dag ${s.nettleie.neste_tariff.dag_periode}`] : []),
           `Kapasitetstrinn: ${s.nettleie.kapasitetstrinn} (${s.nettleie.kapasitetsledd ?? '?'} kr/mnd), snitt ${s.nettleie.snitt_topp_kw} kW`,
           ...(s.maaler ? [`Måler: ${s.maaler.effekt_w ?? '–'} W nå · register ${s.maaler.register_kwh ?? '–'} kWh${s.maaler.register_endret ? ` (sist endret ${new Date(s.maaler.register_endret).toLocaleTimeString('no', { hour: '2-digit', minute: '2-digit' })})` : ''} · regner fra ${s.maaler.kilde === 'register' ? 'registeret' : s.maaler.kilde === 'effekt' ? 'effekten' : 'ingenting — ingen verdier'}`] : []),
           `Topper: ${s.nettleie.topper.length ? s.nettleie.topper.map((x) => `${x.kw} kW${x.start ? ' (lagt inn)' : ''}`).join(' · ') : 'ingen ennå'}`,
@@ -944,6 +951,7 @@
         });
         el('boligtype').value = innst.boligtype || 'bolig';
         el('harNorgespris').checked = Boolean(innst.harNorgespris);
+        el('norgespris2027').value = String((innst.norgesprisAvtaler || {})['2027'] || '').slice(0, 10);
         for (const f of ['varselTerskelKw', 'energileddDagEksMva', 'energileddNattEksMva', 'egneTrinn']) el(f).value = innst[f] ?? '';
         [1, 2, 3].forEach((n) => { el(`startTopp${n}`).value = (innst.startTopper || [])[n - 1] ?? ''; });
         visStatus(Homey);
@@ -959,6 +967,7 @@
           else ny[f] = e.value === '' && f !== 'egneTrinn' ? null : e.value;
         }
         if (ny.varselTerskelKw === null) ny.varselTerskelKw = 2;
+        ny.norgesprisAvtaler = el('norgespris2027').value ? { 2027: el('norgespris2027').value } : {};
         ny.startTopper = [1, 2, 3].map((n) => Number(el(`startTopp${n}`).value)).filter((x) => x > 0);
         Homey.api('PUT', '/innstillinger', ny, (feil) => {
           if (feil) return Homey.alert(feil.message || String(feil));
