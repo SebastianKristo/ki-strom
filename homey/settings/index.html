@@ -87,6 +87,7 @@
     </div>
     <div class="kort"><h2>Strøm</h2><div class="tekst" id="status">Henter …</div></div>
     <div class="kort"><h2>Varme</h2><div class="tekst" id="motorstatus">Ingen data ennå. Legg til enheten Energimotor og sett opp rommene.</div></div>
+    <div class="kort"><h2>Spart</h2><div class="tekst" id="spart">Ingen data ennå.</div></div>
     <div class="kort"><h2>Huset</h2><div class="tekst" id="husstatus">Ingen data ennå.</div></div>
     <div class="kort"><h2>Det appen har lært om rommene</h2><div class="tekst" id="laert">Ingen data ennå.</div></div>
     <div class="kort"><h2>Siste hendelser i læringen</h2><div class="tekst" id="logg">Ingen hendelser ennå.</div></div>
@@ -675,6 +676,20 @@
         for (const p of m.soner) linjer.push(`${p.navn}: ${p.temp ?? '–'} °C → ${p.settpunkt ?? '–'} °C. ${p.forklaring}${p.laert ? '' : ' (lærer rommet)'}`);
         if (m.prognose_treff && m.prognose_treff.feil_kw !== null) linjer.push(`Forbruksprognosen bommer vanligvis med ${m.prognose_treff.feil_kw} kW et kvarter fram; holder av ${m.reserve_kw} kW i reserve.`);
         el('motorstatus').textContent = linjer.join('\n');
+        if (m.spart) {
+          const kr = (v) => `${Math.round(v)} kr`.replace('-', '−');
+          const mnd = (id) => new Date(`${id}-15T12:00:00Z`).toLocaleString('no', { month: 'long' });
+          const sp = m.spart;
+          const linjerSpart = [];
+          if (!sp.dager) linjerSpart.push('Ingenting å vise ennå. Regnskapet føres fra motoren styrer selv (ikke i skyggemodus).');
+          else {
+            linjerSpart.push(`${kr(sp.kr)} i ${mnd(sp.maaned)} så langt (${String(sp.dager).replace('.', ',')} døgn målt): ${kr(sp.rom_kr)} på romvarmen og ${kr(sp.bereder_kr)} på berederen.`);
+            linjerSpart.push(`Romvarmen brukte ${String(sp.rom_kwh).replace('.', ',')} kWh, ${String(Math.abs(sp.rom_kwh_spart)).replace('.', ',')} kWh ${sp.rom_kwh_spart >= 0 ? 'mindre' : 'mer'} enn om rommene hadde stått på dagtemperaturen hele døgnet.`);
+          }
+          if (sp.forrige) linjerSpart.push(`${mnd(sp.forrige.maaned)[0].toUpperCase()}${mnd(sp.forrige.maaned).slice(1)}: ${kr(sp.forrige.kr)}.`);
+          if (sp.rom_totalt !== null) linjerSpart.push(`${sp.rom_med} av ${sp.rom_totalt} rom er med akkurat nå — bare rom som er lært og har effektmåling kan regnes. Berederen regnes mot døgnets snittpris. Kapasitetsleddet er ikke med.`);
+          el('spart').textContent = linjerSpart.join('\n');
+        }
         el('laert').textContent = m.soner.map((p) => `${p.navn}: ${p.modell ? p.modell.tekst : ''}`).join('\n\n') || 'Ingen rom ennå.';
         el('logg').textContent = (m.logg || []).map((h) => `${new Date(h.tid).toLocaleString('no', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}  ${h.tekst}`).join('\n') || 'Ingen hendelser ennå.';
         if (forste && !document.querySelector('#rom details[open]')) tegnRom();

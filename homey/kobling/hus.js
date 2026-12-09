@@ -117,6 +117,7 @@ class HusKobling {
     // --- Bereder ---
     let reservertKw = 0;
     let annetStyrtW = 0;
+    let berederW = null;
     let berederbilde = null;
     if (this.bereder.konfigurert()) {
       const raa = HusKobling.verdi(enheter, innst.vvb.bryter);
@@ -128,7 +129,7 @@ class HusKobling {
       berederbilde = r.bilde;
       if (r.paa !== null) await this._bryter(enheter, innst.vvb.bryter, r.paa, 'vvb', naa);
       reservertKw = this.bereder.reservasjon(naa, r.paa ?? bryter, effektW, kontekst).kw;
-      if (effektW !== null) { annetStyrtW += effektW; reservertKw = Math.max(0, reservertKw - effektW / 1000); }
+      if (effektW !== null) { berederW = effektW; annetStyrtW += effektW; reservertKw = Math.max(0, reservertKw - effektW / 1000); }
     }
 
     // --- Håndklevarmer ---
@@ -167,7 +168,7 @@ class HusKobling {
       vaner: this.vaner.bilde(),
       forslag: this.vaner.forslag({ dagStart: this.app.motor.innstillinger().dagStart, hjemkomstUkedag: innst.hjemkomstUkedag, hjemkomstTid: innst.hjemkomstTid }),
     };
-    return { kontekst, reservertKw, annetStyrtW, vaner: this.vaner };
+    return { kontekst, reservertKw, annetStyrtW, berederW, vaner: this.vaner };
   }
 
   _ladermaalinger(enheter, l) {

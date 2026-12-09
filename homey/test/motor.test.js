@@ -263,6 +263,33 @@ test('læringen mates fra målingene og lagres i tilstanden', () => {
   assert.ok(Object.keys(tilstand.profil).length >= 6);
 });
 
+test('sparerapporten føres for lærte rom med effektmåling når motoren styrer', () => {
+  const tilstand = { modeller: { rom: { stue: ferdigLaert({ r: 2.0, k: 0.05 }) } } };
+  const m = new Motor(tilstand, { soner: [SONER[0]], skygge: false });
+  const kalk = { marginalpris: () => 2, takForIdag: () => null };
+  let ms = oslo(2026, 12, 9, 2);
+  let b;
+  // Natt: rommet er senket og ovnen står. Komforttemperaturen (22 °C ved 0 ute) ville krevd 0,55 av 2 kW.
+  for (let n = 0; n <= 60; n++) { b = tick(m, ms, { stue: maaling(20, 0) }, { uteMaalt: 0, vaer: flattVaer(ms - TIME, 0), kalk }); ms += 60000; }
+  naer(b.spart.rom_kr, 0.55 * 2 * 2, 0.05);
+  assert.deepEqual([b.spart.maaned, b.spart.rom_med, b.spart.rom_totalt], ['2026-12', 1, 1]);
+  // I skyggemodus styrer ikke appen, og da er det ingenting å ta æren for
+  const skygge = new Motor({ modeller: { rom: { stue: ferdigLaert({ r: 2.0, k: 0.05 }) } } }, { soner: [SONER[0]], skygge: true });
+  for (let n = 0; n <= 10; n++) b = tick(skygge, ms + n * 60000, { stue: maaling(20, 0) }, { uteMaalt: 0, vaer: flattVaer(ms - TIME, 0), kalk });
+  assert.equal(b.spart.kr, 0);
+});
+
+test('planen regner med varme fra naborom og døgnprofilen', () => {
+  const m = new Motor({}, { soner: [SONER[0]] });
+  const modell = { k: 0.03, kv: 0, g: 0, kn: 0.1, blokk: [0, 0, 0, 0.4], sol: { ost: 0, sor: 0, vest: 0 } };
+  const kveld = oslo(2026, 12, 9, 20);
+  const v = m.vilkaar(modell, null, { ms: kveld, nabo: 22, ute: 0 });
+  naer(v.k, 0.13, 1e-9);
+  naer(v.gevinst, 0.4 + 0.1 * 22, 1e-9);
+  // Uten kjent nabotemperatur brukes bare rommets egne tall
+  assert.deepEqual(m.vilkaar(modell, null, { ms: oslo(2026, 12, 9, 3) }), { k: 0.03, gevinst: 0 });
+});
+
 test('bytte av temperaturføler er ikke et temperaturfall: målevinduet starter på nytt', () => {
   const kjor = (bytt) => {
     const tilstand = {};

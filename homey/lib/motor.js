@@ -17,8 +17,9 @@
  */
 
 const kal = require('./kalender');
-const { forvarmingMinutter } = require('./termisk');
-const { Rommodeller, innsikt, innsiktTekst } = require('./rommodell');
+const { forvarmingMinutter, holdepaadrag } = require('./termisk');
+const { Sparing } = require('./sparing');
+const { Rommodeller, innsikt, innsiktTekst, blokkVed } = require('./rommodell');
 const { planlegg, settpunktNaa } = require('./varmeplan');
 const { kravVed, erDag } = require('./program');
 const { Lastprofil } = require('./profil');
@@ -96,6 +97,8 @@ class Motor {
     this.t.senket = this.t.senket || {};
     // Det forrige læringssystemet (t.laering) er utgangspunkt for rom som alt var lært.
     this.modeller = new Rommodeller(this.t.modeller, this.t.laering);
+    this.t.sparing = this.t.sparing || {};
+    this.sparing = new Sparing(this.t.sparing);
     this.synket = new Set();                       // rom der termostatens settpunkt er lest siden oppstart (lagres ikke)
     this.profil = new Lastprofil(this.t.profil);
     this.settInnstillinger(innstillinger);
@@ -148,13 +151,16 @@ class Motor {
   }
 
   /** Timens varmetap og gratisvarme for et rom: vinden øker tapet, sola gir varme (forsiktig regnet). */
-  vilkaar(modell, forhold) {
+  vilkaar(modell, forhold, ekstra = {}) {
     const f = forhold || {};
     const sol = f.sol || INGEN_SOL;
     const s = modell.sol || INGEN_SOL;
+    // Naborommene: −kn·(T − Tnabo) = −kn·(T − ute) + kn·(Tnabo − ute), delt på tap og gevinst.
+    const kn = Number.isFinite(ekstra.nabo) && Number.isFinite(ekstra.ute) ? modell.kn || 0 : 0;
+    const dogn = Number.isFinite(ekstra.ms) && modell.blokk ? modell.blokk[blokkVed(ekstra.ms)] || 0 : 0;
     return {
-      k: Math.max(0.005, modell.k + (modell.kv || 0) * Math.max(0, f.vind || 0)),
-      gevinst: (modell.g || 0) + Number(this.i.solandel) * (s.ost * sol.ost + s.sor * sol.sor + s.vest * sol.vest),
+      k: Math.max(0.005, modell.k + (modell.kv || 0) * Math.max(0, f.vind || 0) + kn),
+      gevinst: (modell.g || 0) + dogn + Number(this.i.solandel) * (s.ost * sol.ost + s.sor * sol.sor + s.vest * sol.vest) + (kn ? kn * (ekstra.nabo - ekstra.ute) : 0),
     };
   }
 
@@ -327,7 +333,7 @@ class Motor {
    * Hva rommet skal ha nå: krav fra programmet, og mål fra varmeplanen når rommet er lært.
    * Returnerer {krav, mal, grunn, plan, modell}.
    */
-  maal(sone, ms, maaling, { kalk, spot, uteTimer, forhold = null, grenseKwh = null, andreKw = 0, kontekst = {} }) {
+  maal(sone, ms, maaling, { kalk, spot, uteTimer, forhold = null, grenseKwh = null, andreKw = 0, kontekst = {}, nabo = null }) {
     const i = { ...this.i, ...(kontekst.husinnst || {}) };
     const o = this._overstyring(sone.key, ms);
     const modell = this.planmodell(sone.key);
@@ -338,7 +344,12 @@ class Motor {
     const ut = { krav: krav.min, mal: krav.min, grunn: krav.grunn, plan: null, laert: modell.laert, overstyrt: Boolean(krav.fast), kx };
     if (krav.fast || temp === null || temp === undefined) return ut;
     const effektKw = modell.pmaks || Number(sone.nominell) || 1;
-    const vilkaarVed = (h) => (forhold && forhold[h] ? this.vilkaar(modell, forhold[h]) : null);
+    // Timens tap og gratisvarme: vind og sol fra varselet, døgnprofilen og varmen fra naborommene.
+    const timen = kal.timestart(ms);
+    const harEkstra = Boolean(modell.kn) || (modell.blokk || []).some((v) => v !== 0);
+    const vilkaarVed = (h) => ((forhold && forhold[h]) || harEkstra
+      ? this.vilkaar(modell, forhold && forhold[h], { ms: timen + (h + 0.5) * TIME_MS, nabo: nabo ? nabo[Math.min(h, nabo.length - 1)] : null, ute: uteTimer ? uteTimer[Math.min(h, uteTimer.length - 1)] : null })
+      : null);
 
     if (i.planAktiv && modell.laert && uteTimer && uteTimer.length) {
       const start = kal.timestart(ms);
@@ -547,7 +558,27 @@ class Motor {
     const styrer = Boolean(i.aktiv) && !i.skygge;
     const nominellAlle = soner.reduce((sum, x) => sum + (Number(x.nominell) || 1), 0);
 
+    // Varmen fra resten av huset: snittet av de andre rommene nå (til læringen), og et forsiktig
+    // anslag framover (til planen) — de andre rommene holder minst kravet sitt, og neppe mer enn nå.
+    const romtemp = {};
+    for (const s of soner) { const t = (inn.maalinger[s.key] || {}).temp; if (Number.isFinite(t)) romtemp[s.key] = t; }
+    const snitt = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
+    const naboNaa = (key) => snitt(Object.entries(romtemp).filter(([k]) => k !== key).map(([, t]) => t));
+    const husinnst = { ...i, ...(kontekst.husinnst || {}) };
+    const kravTimer = {};
+    for (const s of soner) {
+      if (!(s.key in romtemp)) continue;
+      const o = this._overstyring(s.key, ms);
+      kravTimer[s.key] = Array.from({ length: antallTimer }, (_, h) => Math.min(romtemp[s.key], this.krav(s, start + (h + 1) * TIME_MS, husinnst, o, kontekst).min + 0.5));
+    }
+    const naboTimer = (key) => {
+      const andre = Object.keys(kravTimer).filter((k) => k !== key);
+      if (!andre.length) return null;
+      return Array.from({ length: antallTimer }, (_, h) => (h === 0 ? naboNaa(key) : snitt(andre.map((k) => kravTimer[k][h]))));
+    };
+
     const laster = [];
+    const spareRom = [];
     let spart = 0;
     for (const s of soner) {
       const m = { temp: null, settpunkt: null, effektW: null, levende: false, aapen: null, ...(inn.maalinger[s.key] || {}) };
@@ -583,9 +614,14 @@ class Motor {
       // snittet), er spranget ikke noe rommet gjorde: målevinduet starter på nytt.
       if (m.tempKilde && this.t.tempKilde[s.key] && this.t.tempKilde[s.key] !== m.tempKilde) this.modeller.brytVindu(s.key);
       if (m.tempKilde) this.t.tempKilde[s.key] = m.tempKilde;
+      // Sparerapporten: det ovnen bruker nå, mot å holde komforttemperaturen i dette været.
+      if (raa.laert && Number.isFinite(m.effektW) && ute !== null && s.styrt !== false) {
+        const v = this.vilkaar(raa, forhold && forhold[0], { ms, nabo: naboNaa(s.key), ute });
+        spareRom.push({ faktiskKw: m.effektW / 1000, refKw: Math.min(1, holdepaadrag(Number(s.dag) || 21, ute, raa, v)) * effektKw });
+      }
       if (ute !== null && m.temp !== null) {
         const foer = raa.omlaeringer;
-        this.modeller.observer(s.key, { ms, temp: m.temp, ute, u, vind: vindNaa, sol: solNaa, aapen: Boolean(m.aapen) && !sensorHenger, effektKw: Number.isFinite(m.effektW) ? m.effektW / 1000 : null });
+        this.modeller.observer(s.key, { ms, temp: m.temp, ute, u, vind: vindNaa, sol: solNaa, aapen: Boolean(m.aapen) && !sensorHenger, nabo: naboNaa(s.key), effektKw: Number.isFinite(m.effektW) ? m.effektW / 1000 : null });
         if (this.modeller.modell(s.key).omlaeringer > foer) hendelser.push({ type: 'laerer_om', rom: s.key, tekst: `${s.navn || s.key}: modellen bommet mer enn den pleier og lærer rommet på nytt.` });
       }
 
@@ -637,7 +673,7 @@ class Motor {
       }
 
       const andreKw = 0.4 * (nominellAlle - (Number(s.nominell) || 1));
-      const maal = this.maal(s, ms, m, { kalk, spot, uteTimer, forhold, grenseKwh: budsjett.grense, andreKw, kontekst });
+      const maal = this.maal(s, ms, m, { kalk, spot, uteTimer, forhold, grenseKwh: budsjett.grense, andreKw, kontekst, nabo: naboTimer(s.key) });
       const treff = this._treff(s, ms, maal, m.temp, { ...i, ...(kontekst.husinnst || {}) }, maal.kx, Object.prototype.hasOwnProperty.call(this.t.senket, s.key), ute);
       if (treff) hendelser.push(treff);
       if (maal.plan) spart += maal.plan.spart;
@@ -661,6 +697,20 @@ class Motor {
       });
     }
 
+    // Sparerapporten føres bare når motoren faktisk styrer.
+    const maaned = kal.osloMaaned(ms);
+    if (styrer && kalk) {
+      const dato = kal.osloDato(ms);
+      if (!this.dagpris || this.dagpris.dato !== dato) {
+        const [aar, mnd, dag] = dato.split('-').map(Number);
+        const midnatt = kal.osloTilUtc(aar, mnd, dag, 0);
+        let sum = 0;
+        for (let h = 0; h < 24; h++) sum += kalk.marginalpris(midnatt + h * TIME_MS, spot);
+        this.dagpris = { dato, snitt: sum / 24 };
+      }
+      this.sparing.tick({ ms, maaned, pris: kalk.marginalpris(ms, spot), dagsnitt: this.dagpris.snitt, rom: spareRom, berederKw: Number.isFinite(inn.berederW) ? inn.berederW / 1000 : null });
+    }
+    const forrigeMaaned = new Date(Date.UTC(Number(maaned.slice(0, 4)), Number(maaned.slice(5)) - 2, 1)).toISOString().slice(0, 7);
     const { plan, ledig } = this.fordel(laster, budsjett, prognose, ms, reservertKw);
     // Det vi ber termostatene om, huskes — så en endring vi ikke har bedt om kan kjennes igjen.
     for (const p of plan) {
@@ -705,6 +755,7 @@ class Motor {
       ute: rund(ute, 1),
       vaervarsel: Boolean(vaer && vaer.punkter.length && !vaer.utdatert(ms)),
       plan_spart_kr: rund(spart),
+      spart: this.sparing.bilde(maaned, forrigeMaaned, { med: spareRom.length, totalt: soner.length }),
       reservert_kw: rund(reservertKw),
       reserve_kw: this.profil.reserve(Number(i.reserveUregulertKw)),
       prognose_treff: this.profil.treffsikkerhet(),

@@ -1,7 +1,7 @@
 {
   "_comment": "Bygget av scripts/lag-app-json.js — ikke rediger for hånd.",
   "id": "no.kristo.kienergi",
-  "version": "0.6.16",
+  "version": "0.7.0",
   "compatibility": ">=12.3.0",
   "sdk": 3,
   "platforms": [
@@ -897,6 +897,23 @@
       "decimals": 2,
       "insights": true
     },
+    "ki_spart_maaned": {
+      "type": "number",
+      "title": {
+        "no": "Spart denne måneden",
+        "en": "Saved this month"
+      },
+      "getable": true,
+      "setable": false,
+      "uiComponent": "sensor",
+      "icon": "/assets/ikoner/kostnad.svg",
+      "units": {
+        "no": "kr",
+        "en": "kr"
+      },
+      "decimals": 0,
+      "insights": true
+    },
     "ki_modus": {
       "type": "string",
       "title": {
@@ -1196,6 +1213,7 @@
         "ki_styrt_effekt",
         "ki_senkede_rom",
         "ki_plan_spart",
+        "ki_spart_maaned",
         "ki_modus",
         "ki_hjemkomst",
         "ki_bereder_status",

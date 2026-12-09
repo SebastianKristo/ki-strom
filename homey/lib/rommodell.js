@@ -28,20 +28,39 @@
  */
 
 const TIME_MS = 3600000;
-const VERSJON = 2;
+// Norsk tid uten å spørre Intl hvert minutt: forskyvningen regnes én gang per time.
+const forskyvninger = new Map();
+function osloForskyvning(ms) {
+  const time = Math.floor(ms / TIME_MS);
+  let f = forskyvninger.get(time);
+  if (f === undefined) {
+    const t = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Oslo', hour: '2-digit', hourCycle: 'h23' }).format(new Date(time * TIME_MS)));
+    f = ((t - new Date(time * TIME_MS).getUTCHours() + 36) % 24 - 12) * TIME_MS;
+    if (forskyvninger.size > 200) forskyvninger.clear();
+    forskyvninger.set(time, f);
+  }
+  return f;
+}
+const VERSJON = 3;
 const TREGHETER = [0, 0.75, 2.5];           // timer: tidskonstanten på pådraget for hver kandidat
-const N = 8;                                // r, k, kv, øst, sør, vest, g, d
+const N = 12;                               // r, k, kv, øst, sør, vest, g, d, kn, morgen, dag, kveld
+const N_V2 = 8;
+// Døgnet deles i fire: natta (00–06) er grunnlinja `g`, og de tre andre lærer hvor mye mer
+// eller mindre gratisvarme rommet får da (folk, matlaging, lys, lav sol modellen ikke ser).
+const blokkVed = (ms) => Math.floor((((ms + osloForskyvning(ms)) / TIME_MS) % 24 + 24) % 24 / 6);
+const HORISONT_T = 3;                       // modellen dømmes på hvor godt den treffer så langt fram
+const FEIL3_GRENSE = 1.0;                   // °C etter tre timer
 const GLEMSEL = 0.995;                      // ~200 vinduer i minnet (omtrent en uke)
 const VINDU_MIN_T = 0.5;
 const VINDU_MAKS_T = 2;
 const HULL_MS = 10 * 60000;                 // lengre opphold mellom målinger bryter vinduet
 
 // Skalering: modellen regner med tall i samme størrelsesorden, og regnes om når den leses.
-const SKALA = [1, 10, 100, 1, 1, 1, 1, 10];
-const START = [2.8, 0.8, 0.0, 0.0, 0.0, 0.0, 0.0, 3.0];      // skalert: r=2.8, k=0.08, d=0.3
-const P0 = [4, 0.64, 0.25, 1, 1, 1, 0.09, 4];                // startusikkerhet (varians) per parameter
-const NEDRE = [0.05, 0.03, 0, 0, 0, 0, -0.5, 0];
-const OVRE = [15, 6, 3, 6, 6, 6, 1.5, 30];
+const SKALA = [1, 10, 100, 1, 1, 1, 1, 10, 10, 1, 1, 1];
+const START = [2.8, 0.8, 0.0, 0.0, 0.0, 0.0, 0.0, 3.0, 0, 0, 0, 0];      // skalert: r=2.8, k=0.08, d=0.3
+const P0 = [4, 0.64, 0.25, 1, 1, 1, 0.09, 4, 1, 0.04, 0.04, 0.04];                // startusikkerhet (varians) per parameter
+const NEDRE = [0.05, 0.03, 0, 0, 0, 0, -0.5, 0, 0, -1, -1, -1];
+const OVRE = [15, 6, 3, 6, 6, 6, 1.5, 30, 5, 1.5, 1.5, 1.5];
 
 const rund = (v, n = 4) => Math.round(v * 10 ** n) / 10 ** n;
 const klem = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -61,8 +80,8 @@ function nyttRom(start) {
 }
 
 /** Forklaringsvariablene for ett vindu (skalert). */
-function trekk({ u, diff, vind, sol, aapen }) {
-  return [u, -diff / 10, -(vind * diff) / 100, sol.ost, sol.sor, sol.vest, 1, -(aapen * diff) / 10];
+function trekk({ u, diff, vind, sol, aapen, nabo = 0, blokk = 0 }) {
+  return [u, -diff / 10, -(vind * diff) / 100, sol.ost, sol.sor, sol.vest, 1, -(aapen * diff) / 10, nabo / 10, blokk === 1 ? 1 : 0, blokk === 2 ? 1 : 0, blokk === 3 ? 1 : 0];
 }
 
 class Rommodeller {
@@ -76,6 +95,17 @@ class Rommodeller {
 
   _rom(key) {
     let rom = this.m.rom[key];
+    if (rom && rom.v === 2 && Array.isArray(rom.kand) && rom.kand.every((k) => k.th && k.th.length === N_V2)) {
+      // Modellen har fått flere ledd (naborom og døgnprofil). Det rommet alt har lært, beholdes.
+      for (const k of rom.kand) {
+        const P = new Array(N * N).fill(0);
+        for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) P[i * N + j] = i < N_V2 && j < N_V2 ? k.P[i * N_V2 + j] : (i === j ? P0[i] : 0);
+        k.P = P;
+        k.th = k.th.concat(START.slice(N_V2));
+      }
+      rom.v = VERSJON;
+      delete this.m.vindu[key];
+    }
     if (!rom || rom.v !== VERSJON) {
       // Det forrige læringssystemet visste noe om rommet: bruk det som utgangspunkt.
       const g = this.gammel[key];
@@ -114,6 +144,8 @@ class Rommodeller {
     const naa = {
       u, diff: temp - ute, vind: Number.isFinite(o.vind) ? Math.max(0, o.vind) : 0,
       sol: o.sol || { ost: 0, sor: 0, vest: 0 }, aapen: o.aapen ? 1 : 0,
+      // Varme fra resten av huset: hvor mye varmere (eller kaldere) de andre rommene er.
+      nd: Number.isFinite(o.nabo) ? o.nabo - temp : 0, blokk: blokkVed(ms),
     };
     let w = this.m.vindu[key];
     if (u === null) { delete this.m.vindu[key]; return false; }
@@ -129,6 +161,8 @@ class Rommodeller {
     w.sum.vd += f.vind * f.diff * dt;
     w.sum.ost += f.sol.ost * dt; w.sum.sor += f.sol.sor * dt; w.sum.vest += f.sol.vest * dt;
     w.sum.ad += f.aapen * f.diff * dt;
+    w.sum.nd += (f.nd || 0) * dt;
+    if (f.blokk > 0) w.sum.b[f.blokk - 1] += dt;
     rom.kand.forEach((k, n) => {
       const tau = TREGHETER[n];
       if (k.ueff === null) k.ueff = f.u;
@@ -160,7 +194,7 @@ class Rommodeller {
     this.m.vindu[key] = this._nyttVindu(ms, temp, naa, endret, kantT);
     if (!brukbar) return false;
     const y = (kantT - w.t0) / timer;
-    const felles = { diff: w.sum.diff / timer, vd: w.sum.vd / timer, sol: { ost: w.sum.ost / timer, sor: w.sum.sor / timer, vest: w.sum.vest / timer }, ad: w.sum.ad / timer };
+    const felles = { diff: w.sum.diff / timer, vd: w.sum.vd / timer, sol: { ost: w.sum.ost / timer, sor: w.sum.sor / timer, vest: w.sum.vest / timer }, ad: w.sum.ad / timer, nd: w.sum.nd / timer, b: w.sum.b.map((v) => v / timer) };
     this._laer(rom, y, felles, w.sum.u.map((s) => s / timer), { ms, timer });
     return true;
   }
@@ -169,7 +203,7 @@ class Rommodeller {
   brytVindu(key) { delete this.m.vindu[key]; }
 
   _nyttVindu(ms, temp, naa, kant, t0 = temp) {
-    return { ms0: ms, t0, sistMs: ms, sistT: temp, kant, forrige: naa, sum: { diff: 0, vd: 0, ost: 0, sor: 0, vest: 0, ad: 0, u: TREGHETER.map(() => 0) } };
+    return { ms0: ms, t0, sistMs: ms, sistT: temp, kant, forrige: naa, sum: { diff: 0, vd: 0, ost: 0, sor: 0, vest: 0, ad: 0, nd: 0, b: [0, 0, 0], u: TREGHETER.map(() => 0) } };
   }
 
   /** Oppdater alle kandidatene med ett vindu. */
@@ -177,7 +211,7 @@ class Rommodeller {
     const sigma = Math.sqrt(rom.s2 ?? 0.25);
     let feilBest = null;
     rom.kand.forEach((k, n) => {
-      const x = [uSnitt[n], -f.diff / 10, -f.vd / 100, f.sol.ost, f.sol.sor, f.sol.vest, 1, -f.ad / 10];
+      const x = [uSnitt[n], -f.diff / 10, -f.vd / 100, f.sol.ost, f.sol.sor, f.sol.vest, 1, -f.ad / 10, (f.nd || 0) / 10, ...(f.b || [0, 0, 0])];
       let e = y;
       for (let i = 0; i < N; i++) e -= k.th[i] * x[i];
       if (n === rom.best) feilBest = e;
@@ -211,8 +245,21 @@ class Rommodeller {
     if (uSnitt[0] < 0.1) rom.nKald += 1;
     // Vinduer med åpen dør eller åpent vindu oppdaterer modellen, men teller ikke i hvor godt
     // den treffer: lufting er uforutsigbar, og skal ikke få rommet til å «lære på nytt».
-    if (f.ad !== 0) return;
+    if (f.ad !== 0) { rom.hor = []; return; }
     const a = Math.abs(feilBest);
+    // Treffer modellen tre timer fram? Bommene i grader legges sammen over vinduene som dekker
+    // de siste tre timene. Avrundingen i termostaten går da i null (det ett vindu får for mye,
+    // får det neste for lite), så dette er et ærligere mål enn bommen i hvert korte vindu —
+    // og det er så langt fram planen faktisk bruker modellen.
+    if (meta) {
+      rom.hor = (rom.hor || []).filter((v) => meta.ms - v.ms <= (HORISONT_T + 0.25) * TIME_MS && meta.ms > v.ms).concat([{ ms: meta.ms, t: rund(meta.timer, 3), et: rund(feilBest * meta.timer, 3) }]);
+      if (rom.hor.reduce((sum, v) => sum + v.t, 0) >= HORISONT_T - 0.5) {
+        const h = rom.hor.reduce((sum, v) => sum + v.et, 0);
+        const h2 = Math.min(h * h, 9 * (rom.f3 ?? h * h) + 1);
+        rom.f3 = rund(rom.f3 === null || rom.f3 === undefined ? h2 : rom.f3 * 0.92 + h2 * 0.08, 5);
+        rom.n3 = (rom.n3 || 0) + 1;
+      }
+    }
     rom.s2 = rund(rom.s2 === null ? Math.max(feilBest * feilBest, 0.04) : rom.s2 * 0.95 + Math.min(feilBest * feilBest, 9 * rom.s2 + 0.04) * 0.05, 5);
     rom.feilKort = rund(rom.feilKort === null ? a : rom.feilKort * 0.75 + a * 0.25);
     rom.feilLang = rund(rom.feilLang === null ? a : rom.feilLang * 0.97 + a * 0.03);
@@ -243,10 +290,10 @@ class Rommodeller {
   diagnose(key) {
     const rom = this._rom(key);
     const s2 = rom.s2 ?? 0.25;
-    const navn = ['r', 'k', 'kv', 'sol_ost', 'sol_sor', 'sol_vest', 'g', 'd'];
+    const navn = ['r', 'k', 'kv', 'sol_ost', 'sol_sor', 'sol_vest', 'g', 'd', 'kn', 'g_morgen', 'g_dag', 'g_kveld'];
     return {
       vinduer: rom.n, varme: rom.nVarm, kalde: rom.nKald, feil_naa: rom.feilKort, feil_vanlig: rom.feilLang, omlaeringer: rom.omlaeringer,
-      pmaks_kw: rom.pmaks, valgt_treghet_t: TREGHETER[rom.best],
+      pmaks_kw: rom.pmaks, valgt_treghet_t: TREGHETER[rom.best], feil3: rom.n3 >= 6 ? rund(Math.sqrt(rom.f3), 2) : null,
       kandidater: rom.kand.map((k, n) => ({
         treghet_t: TREGHETER[n], bom: k.mse === null ? null : rund(Math.sqrt(k.mse), 3),
         ...Object.fromEntries(navn.map((id, i) => [id, rund(k.th[i] / SKALA[i], 4)])),
@@ -272,6 +319,8 @@ class Rommodeller {
     const s2 = rom.s2 ?? 0.25;
     const std = (i) => Math.sqrt(Math.max(0, s2 * k.P[i * N + i])) / SKALA[i];
     const feil = Math.sqrt(s2);
+    // Bommen etter tre timer, når det er nok å dømme etter; ellers gjelder bommen per vindu.
+    const feil3 = rom.n3 >= 6 ? Math.sqrt(rom.f3) : null;
     const relR = std(0) / Math.max(th[0], 0.05);
     const relK = std(1) / Math.max(th[1], 0.003);
     // Tall som står på en grense er ikke lært, de er klemt: da har modellen ikke funnet rommet.
@@ -281,16 +330,16 @@ class Rommodeller {
     let mangler = null;
     if (rom.n < 12) mangler = 'faa';
     else if (rom.nVarm < 3 || rom.nKald < 3) mangler = 'ensidig';
-    else if (feil >= 0.8) mangler = 'bommer';
+    else if (feil3 !== null ? feil3 >= FEIL3_GRENSE : feil >= 0.8) mangler = 'bommer';
     else if (paaGrense || th[0] <= 0.2 || tillit < 0.4) mangler = 'usikker';
     const laert = mangler === null;
     const sikkerhet = klem(tillit * Math.min(1, rom.n / 12) * (laert ? 1 : 0.5), 0, 1);
     return {
       laert, mangler, n: rom.n, nVarm: rom.nVarm, nKald: rom.nKald,
-      r: th[0], k: th[1], kv: th[2], sol: { ost: th[3], sor: th[4], vest: th[5] }, g: th[6], d: th[7],
+      r: th[0], k: th[1], kv: th[2], sol: { ost: th[3], sor: th[4], vest: th[5] }, g: th[6], d: th[7], kn: th[8], blokk: [0, th[9], th[10], th[11]],
       treghet: TREGHETER[rom.best], ueff: k.ueff ?? 0,
       rSikker: Math.max(th[0] - std(0), th[0] * 0.6), kSikker: Math.min(th[1] + std(1), th[1] * 1.5),
-      feil: rund(feil, 3), sikkerhet: rund(sikkerhet, 2), omlaeringer: rom.omlaeringer, pmaks: rom.pmaks,
+      feil: rund(feil, 3), feil3: feil3 === null ? null : rund(feil3, 2), sikkerhet: rund(sikkerhet, 2), omlaeringer: rom.omlaeringer, pmaks: rom.pmaks,
     };
   }
 }
@@ -299,11 +348,14 @@ class Rommodeller {
  * Tapet og gratisvarmen i en gitt time: {k, gevinst}. `forsiktig` bruker den sikre utgaven
  * og regner ikke med sol (den kan utebli).
  */
-function vilkaar(modell, { vind = 0, sol = null, aapen = false } = {}, forsiktig = false) {
-  const k = (forsiktig ? modell.kSikker ?? modell.k : modell.k) + (modell.kv || 0) * Math.max(0, vind || 0) + (aapen ? modell.d || 0 : 0);
+function vilkaar(modell, { vind = 0, sol = null, aapen = false, nabo = null, ute = null, ms = null } = {}, forsiktig = false) {
+  // Naborommene: −kn·(T − Tnabo) = −kn·(T − ute) + kn·(Tnabo − ute), så leddet deles på tap og gevinst.
+  const kn = Number.isFinite(nabo) && Number.isFinite(ute) ? modell.kn || 0 : 0;
+  const k = (forsiktig ? modell.kSikker ?? modell.k : modell.k) + (modell.kv || 0) * Math.max(0, vind || 0) + (aapen ? modell.d || 0 : 0) + kn;
   const s = modell.sol || { ost: 0, sor: 0, vest: 0 };
   const solvarme = sol && !forsiktig ? s.ost * sol.ost + s.sor * sol.sor + s.vest * sol.vest : 0;
-  return { k: Math.max(0.005, k), gevinst: (modell.g || 0) + solvarme };
+  const dognvarme = ms !== null && modell.blokk ? modell.blokk[blokkVed(ms)] || 0 : 0;
+  return { k: Math.max(0.005, k), gevinst: (modell.g || 0) + solvarme + dognvarme + (kn ? kn * (nabo - ute) : 0) };
 }
 
 /** Det modellen sier om rommet, i tall folk kan bruke. `effektKw` er ovnens effekt. */
@@ -331,7 +383,7 @@ function innsikt(modell, effektKw) {
  */
 function ferdigLaert(p) {
   const sol = p.sol || {};
-  const th = [p.r, p.k, p.kv || 0, sol.ost || 0, sol.sor || 0, sol.vest || 0, p.g || 0, p.d ?? 0.3].map((v, i) => v * SKALA[i]);
+  const th = [p.r, p.k, p.kv || 0, sol.ost || 0, sol.sor || 0, sol.vest || 0, p.g || 0, p.d ?? 0.3, p.kn || 0, ...(p.blokk || [0, 0, 0])].map((v, i) => v * SKALA[i]);
   const rom = nyttRom(th);
   for (const k of rom.kand) { for (let i = 0; i < N; i++) k.P[i * N + i] = 0.002; k.mse = 0.01; }
   const best = TREGHETER.indexOf(p.treghet || 0);
@@ -346,7 +398,7 @@ function innsiktTekst(modell, effektKw) {
     const hvorfor = {
       faa: `har ${modell.n} av 12 målevinduer`,
       ensidig: `har ${modell.n} målevinduer, men har ${modell.nVarm < 3 ? 'nesten ikke sett ovnen varme' : 'nesten ikke sett rommet kjøle seg ned med ovnen av'}. Uten effektmåling på ovnen ser appen bare når termostaten tydelig varmer eller står. Står ovnen i en stikkontakt med effektmåling, kan du velge den under rommet`,
-      bommer: `har ${modell.n} målevinduer, men treffer for dårlig (bommer ${Number(modell.feil).toFixed(1).replace('.', ',')} °C i timen). Det tyder på varme appen ikke ser: en annen varmekilde i rommet, åpne dører til naborom, eller sol`,
+      bommer: `har ${modell.n} målevinduer, men treffer for dårlig (${Number.isFinite(modell.feil3) ? `bommer ${Number(modell.feil3).toFixed(1).replace('.', ',')} °C tre timer fram` : `bommer ${Number(modell.feil).toFixed(1).replace('.', ',')} °C i timen`}). Det tyder på varme appen ikke ser: en annen varmekilde i rommet, åpne dører til naborom, eller sol`,
       usikker: `har ${modell.n} målevinduer, men tallene er for usikre til å planlegge etter. Det skjer når rommet får varme appen ikke måler, for eksempel en ovn uten effektmåling`,
     }[modell.mangler] || `har ${modell.n} målevinduer`;
     return `Lærer rommet: ${hvorfor}. Følger programmet imens.`;
@@ -355,9 +407,10 @@ function innsiktTekst(modell, effektKw) {
   deler.push(`Ovnen løfter rommet ${String(i.oppvarming_c_per_t).replace('.', ',')} °C i timen.`);
   if (i.treghet_t > 0) deler.push(`Varmen bruker rundt ${String(i.treghet_t).replace('.', ',')} timer på å nå rommet.`);
   if (i.vind_pst_ved_5ms >= 8) deler.push(`Vind på 5 m/s øker tapet med ${i.vind_pst_ved_5ms} %.`);
+  if (modell.kn > 0.02) deler.push('Får merkbar varme fra resten av huset.');
   if (i.sol_fra) deler.push(`Får mest solvarme fra ${i.sol_fra}.`);
   if (modell.omlaeringer > 0) deler.push(`Har lært rommet på nytt ${modell.omlaeringer} gang${modell.omlaeringer > 1 ? 'er' : ''} etter at det endret seg.`);
   return deler.join(' ');
 }
 
-module.exports = { Rommodeller, ferdigLaert, innsiktTekst, vilkaar, innsikt, trekk, TREGHETER, VERSJON };
+module.exports = { Rommodeller, ferdigLaert, innsiktTekst, vilkaar, innsikt, trekk, blokkVed, TREGHETER, VERSJON, FEIL3_GRENSE };
