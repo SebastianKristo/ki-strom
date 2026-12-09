@@ -46,6 +46,22 @@ test('måler som ikke måler ovnen, måler for mye, eller bare en del av varmen'
   assert.match(tekster(begge), /Bare 1 av 2 varmekilder i rommet måles \(Panel måles ikke\)/);
 });
 
+test('termostater som er uenige, måler som henger, og termostater som er borte', () => {
+  const fyr = termostat('Stue Oljefyr', { measure_temperature: { verdi: 23.4, oppdatert: NAA } });
+  const panel = termostat('Stue Panelovn', { measure_temperature: { verdi: 20.4, oppdatert: NAA } });
+  const t = tekster(rom({ termostater: [fyr, panel], tempkilde: { enhet: fyr, kap: 'measure_temperature' } }));
+  assert.match(t, /måler forskjellig: Stue Oljefyr 23,4 °C, Stue Panelovn 20,4 °C\. Appen bruker Stue Oljefyr/);
+  const adax = { ...termostat('Panelovn', { measure_power: { verdi: 800, oppdatert: Date.UTC(2026, 2, 25) } }), henger: true };
+  const h = tekster(rom({ termostater: [adax], maalere: [adax], tempkilde: { enhet: adax, kap: 'measure_temperature' } }));
+  assert.match(h, /Panelovn viser 800 W, men verdien har ikke endret seg siden 25\. mar/);
+  assert.match(h, /appen ser bort fra den/);
+  const av = { ...termostat('Fyr', { measure_power: { verdi: 0, oppdatert: NAA - 48 * 3600000 } }), henger: false };
+  assert.doesNotMatch(tekster(rom({ termostater: [av], maalere: [av] })), /ikke meldt|ikke endret/);
+  const borte = funn(rom({ termostater: [], tempkilde: null }), NAA);
+  assert.equal(borte.length, 1);
+  assert.match(borte[0].tekst, /Hent rom fra Homey-sonene/);
+});
+
 test('modellen: bommer, tall på grensen, og ovn som ikke ser ut til å virke', () => {
   assert.match(tekster(rom({ modell: { laert: false, mangler: 'bommer', n: 553, nVarm: 50, nKald: 50, feil: 1.096 } })), /bommer 1,1 °C i timen/);
   const raa = { valgt_treghet_t: 0, kandidater: [{ treghet_t: 0, paa_grense: ['r'], usikkerhet: { r: 0.4 } }], omlaeringer: 4,

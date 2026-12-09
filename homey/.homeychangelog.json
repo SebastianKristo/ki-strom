@@ -14,5 +14,9 @@
   "0.6.6": {
     "en": "New diagnosis box in the settings: explains why a room is not learned, with a report you can copy.",
     "no": "Ny diagnoseboks i innstillingene: forklarer hvorfor et rom ikke læres, med en rapport du kan kopiere."
+  },
+  "0.6.8": {
+    "en": "Power readings that have stopped updating are ignored, and you can choose where each room's temperature is read from. The diagnosis points out thermostats that disagree.",
+    "no": "Effektmålinger som har sluttet å oppdatere seg, ses bort fra, og du kan velge hvor temperaturen i hvert rom leses fra. Diagnosen sier fra når termostatene i et rom er uenige."
   }
 }

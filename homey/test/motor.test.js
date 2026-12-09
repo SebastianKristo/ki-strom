@@ -553,6 +553,35 @@ test('effekten i et rom kan måles av en egen måler, for eksempel stikkontakten
   assert.equal(les({ termostater: ['ovn'], effektmaalere: [{ enhet: 'finnesikke' }] }), null);
 });
 
+test('effektmåling som har hengt seg opp ses bort fra, og romtemperaturen kan velges', () => {
+  const { MotorKobling } = require('../kobling/motor');
+  const naa = oslo(2026, 12, 9, 10);
+  const siden = (timer) => new Date(naa - timer * 3600000).toISOString();
+  const enheter = {
+    // Ovnen melder 800 W, men verdien er ni måneder gammel
+    adax: { id: 'adax', available: true, capabilitiesObj: { target_temperature: { value: 22 }, measure_temperature: { value: 21.4 }, measure_power: { value: 800, lastUpdated: siden(6200) } } },
+    plugg: { id: 'plugg', available: true, capabilitiesObj: { measure_power: { value: 0.5, lastUpdated: siden(0.01) } } },
+    // En ovn som står av, melder heller ikke noe nytt: 0 W er fortsatt en måling
+    fyr: { id: 'fyr', available: true, capabilitiesObj: { target_temperature: { value: 22 }, measure_temperature: { value: 23.4 }, measure_power: { value: 0, lastUpdated: siden(48) } } },
+    panel: { id: 'panel', available: true, capabilitiesObj: { target_temperature: { value: 22 }, measure_temperature: { value: 20.4 }, measure_power: { value: 1024, lastUpdated: siden(0.01) } } },
+    foler: { id: 'foler', available: true, capabilitiesObj: { measure_temperature: { value: 21.2 } } },
+  };
+  const lager = { motor: { soner: [], skygge: false } };
+  const k = new MotorKobling({ homey: { settings: { get: (n) => lager[n], set: (n, v) => { lager[n] = v; } } }, log() {} });
+  const les = (sone) => { k.settInnstillinger({ soner: [{ key: 'rom', navn: 'Rom', type: 'panel', prio: 3, nominell: 1, profil: 'fellesrom', dag: 22, natt: 19, ...sone }] }); return k.maalinger(enheter, naa).rom; };
+  const egen = [{ enhet: 'adax', kap: 'measure_power' }];
+  assert.equal(les({ termostater: ['adax'], effekt: egen }).effektW, null, 'bare en måling som henger: ingen måling');
+  assert.equal(les({ termostater: ['adax'], effekt: egen, effektmaalere: [{ enhet: 'plugg', kap: 'measure_power' }] }).effektW, 0.5);
+  const stue = { termostater: ['fyr', 'panel'], effekt: [{ enhet: 'fyr', kap: 'measure_power' }, { enhet: 'panel', kap: 'measure_power' }] };
+  assert.equal(les(stue).effektW, 1024);
+  // Temperaturen: første termostat hvis ikke annet er valgt, ellers valget
+  assert.equal(les(stue).temp, 23.4);
+  assert.equal(les({ ...stue, temp: { enhet: 'panel', kap: 'measure_temperature' } }).temp, 20.4);
+  assert.equal(les({ ...stue, temp: { enhet: 'snitt', kap: 'measure_temperature' } }).temp, 21.9);
+  assert.equal(les({ ...stue, temp: { enhet: 'foler', kap: 'measure_temperature' } }).temp, 21.2);
+  assert.equal(les({ ...stue, temp: { enhet: 'borte', kap: 'measure_temperature' } }).temp, 23.4, 'føleren finnes ikke: første termostat');
+});
+
 test('termostat som faller tilbake til en gammel verdi: ikke en justering — vår verdi settes igjen', () => {
   const sone = { key: 'soverom', navn: 'Soverom', type: 'panel', prio: 3, nominell: 1, profil: 'fellesrom', dag: 22, natt: 17, kjoligNatt: false };
   const m = new Motor({}, { soner: [sone], skygge: false });

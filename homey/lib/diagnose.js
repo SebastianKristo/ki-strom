@@ -30,7 +30,7 @@ function funn(rom, naa) {
   const kap = (e, id) => (e && e.kap && e.kap[id]) || null;
 
   if (sone.aktiv === false) legg('info', 'Rommet er ikke med i motoren.');
-  if (!termostater.length) legg('feil', 'Ingen av termostatene i rommet finnes i Homey lenger. Hent rommene på nytt under Varme.');
+  if (!termostater.length) return [{ alvor: 'feil', tekst: 'Ingen av termostatene i rommet finnes i Homey lenger — de er trolig lagt til på nytt og har fått ny ID. Trykk «Hent rom fra Homey-sonene» under Varme og lagre.' }];
   for (const t of termostater) {
     if (t.tilgjengelig === false) legg('feil', `${t.navn} svarer ikke i Homey${t.utilgjengelig ? ` («${t.utilgjengelig}»)` : ''}. Appen rører den ikke, og lærer ingenting mens den er borte.`);
   }
@@ -41,7 +41,17 @@ function funn(rom, naa) {
   if (!tk || !tkap) legg('feil', 'Rommet har ingen temperaturmåling. Uten den kan ingenting læres.');
   else {
     const alder = tkap.oppdatert ? (naa - tkap.oppdatert) / TIME_MS : null;
-    if (alder !== null && alder > 3) legg('advarsel', `Temperaturen fra ${tk.enhet.navn} er ikke oppdatert på ${tall(alder, 0)} timer. Står målingen stille, ser appen ikke at rommet varmes eller kjøles.`);
+    // Termostatene i rommet er uenige: da avgjør valget av kilde hva appen tror om rommet.
+    const temper = termostater.filter((t) => t.tilgjengelig !== false && kap(t, 'measure_temperature') && Number.isFinite(kap(t, 'measure_temperature').verdi));
+    if (temper.length > 1) {
+      const v = temper.map((t) => kap(t, 'measure_temperature').verdi);
+      if (Math.max(...v) - Math.min(...v) >= 1.5) {
+        legg('advarsel', `Termostatene i rommet måler forskjellig: ${temper.map((t) => `${t.navn} ${tall(kap(t, 'measure_temperature').verdi)} °C`).join(', ')}. Appen bruker ${tk.snitt ? 'snittet' : tk.enhet.navn}. Velg under rommet («Temperaturen leses fra») den som best viser hvordan rommet kjennes — eller snittet.`);
+      }
+      const finere = !tk.snitt && Number.isInteger(tkap.verdi) && temper.find((t) => t.id !== tk.enhet.id && !Number.isInteger(kap(t, 'measure_temperature').verdi));
+      if (finere) legg('info', `${tk.enhet.navn} melder temperaturen i hele grader, mens ${finere.navn} melder tideler. En finere måling lærer raskere.`);
+    }
+    if (alder !== null && alder > 6) legg('advarsel', `Temperaturen fra ${tk.enhet.navn} er ikke oppdatert på ${tall(alder, 0)} timer. Står målingen stille, ser appen ikke at rommet varmes eller kjøles.`);
     if (!modell.laert && modell.n >= 12 && /gulv|floor/i.test(`${tk.enhet.navn} ${sone.type === 'gulv' ? 'gulv' : ''}`) && termostater.some((t) => t.id === tk.enhet.id)) {
       legg('info', `Temperaturen leses fra ${tk.enhet.navn}. Måler den gulvet og ikke lufta, stemmer ikke tallene med rommet. Velg en romføler hvis rommet har en.`);
     }
@@ -51,18 +61,18 @@ function funn(rom, naa) {
 
   // --- Effekten ---
   const d = dekning(tid);
-  const harMaaler = maalere.length > 0;
+  const harMaaler = maalere.some((m) => !m.henger);
+  for (const m of maalere) {
+    const p = kap(m, 'measure_power');
+    if (m.tilgjengelig === false) legg('feil', `Effektmåleren ${m.navn} svarer ikke.`);
+    else if (m.henger) legg('advarsel', `${m.navn} viser ${tall(p.verdi, 0)} W, men verdien har ikke endret seg siden ${kl(p.oppdatert)}. Den har sluttet å melde effekt, og appen ser bort fra den.${maalere.filter((x) => !x.henger).length ? '' : ' Rommet står dermed uten effektmåling — velg en stikkontakt med måling under rommet hvis ovnen står i en.'}`);
+  }
   if (!harMaaler) {
     legg('advarsel', `Ovnen har ingen effektmåling. Appen gjetter på om den varmer ut fra settpunkt og temperatur${d ? `, og vet det bare ${tall((d.antatt) * 100, 0)} % av tiden` : ''}. Står ovnen i en stikkontakt med måling, velg den som «Effektmåler for ovnen» under rommet.`);
   } else {
     const umaalte = termostater.filter((t) => !maalere.some((m) => m.id === t.id));
     if (termostater.length > 1 && umaalte.length && maalere.every((m) => termostater.some((t) => t.id === m.id))) {
       legg('advarsel', `Bare ${termostater.length - umaalte.length} av ${termostater.length} varmekilder i rommet måles (${umaalte.map((t) => t.navn).join(', ')} måles ikke). Da ser appen bare en del av varmen, og modellen bommer.`);
-    }
-    for (const m of maalere) {
-      const p = kap(m, 'measure_power');
-      if (m.tilgjengelig === false) legg('feil', `Effektmåleren ${m.navn} svarer ikke.`);
-      else if (p && p.oppdatert && (naa - p.oppdatert) / TIME_MS > 12) legg('advarsel', `Effektmåleren ${m.navn} har ikke meldt ny verdi på ${tall((naa - p.oppdatert) / TIME_MS, 0)} timer.`);
     }
     if (Number.isFinite(maaling.effektW) && maaling.effektW < 15 && Number.isFinite(maaling.settpunkt) && Number.isFinite(maaling.temp) && maaling.settpunkt - maaling.temp >= 1.5) {
       legg('advarsel', `Termostaten ber om ${tall(maaling.settpunkt)} °C og rommet er ${tall(maaling.temp)} °C, men måleren viser ${tall(maaling.effektW, 0)} W. Enten måler den ikke ovnen, eller så varmer ikke ovnen.`);

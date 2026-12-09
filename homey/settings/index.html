@@ -574,6 +574,7 @@
     let motorbilde = null;       // det motoren sist regnet ut: brukes til å vise hva som er lært per rom
     let kontaktsensorer = [];
     let effektmaalere = [];
+    let tempfolere = [];
     const M_TEKST = ['dagStart', 'nattStart'];
     const TYPER = [['panel', 'Panelovn'], ['gulv', 'Gulvvarme'], ['vannbaaren', 'Vannbåren / oljefyr'], ['varmepumpe', 'Varmepumpe']];
     const PROFILER = [['fellesrom', 'Dag og natt'], ['konstant', 'Samme hele døgnet'], ['sjelden', 'Sjelden brukt']];
@@ -581,6 +582,16 @@
 
     const valg = (liste, valgt) => liste.map(([id, navn]) => `<option value="${id}"${id === valgt ? ' selected' : ''}>${navn}</option>`).join('');
     const tekst = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+    /** Hvor rommets temperatur kan leses fra: termostatene i rommet, snittet av dem, eller en annen føler. */
+    function tempvalg(r) {
+      const ider = r.termostater || [];
+      const ut = ider.map((id, n) => [id, tekst((r.termostatnavn || [])[n] || `Termostat ${n + 1}`)]);
+      if (ider.length > 1) ut.push(['snitt', 'Snittet av termostatene']);
+      for (const f of tempfolere) if (!ider.includes(f.id)) ut.push([f.id, `${tekst(f.navn)}${Number.isFinite(f.verdi) ? ` (${f.verdi} °C)` : ''}`]);
+      if (r.temp && r.temp.enhet && !ut.some(([id]) => id === r.temp.enhet)) ut.push([r.temp.enhet, 'Valgt føler (finnes ikke lenger)']);
+      return ut;
+    }
 
     /** Avkrysningsliste i en boks som ruller. De valgte står øverst. (Flervalgs-<select> tegnes feil i Homey-appen.) */
     function flervalg(felt, kap, liste, valgte) {
@@ -607,7 +618,10 @@
             <div><label><input type="checkbox" data-f="styrt"${r.styrt !== false ? ' checked' : ''} /> KI styrer termostaten</label></div>
             <div style="grid-column: 1 / 3"><label><input type="checkbox" data-f="kjoligNatt"${(r.kjoligNatt ?? /sov|bedroom/i.test(`${r.key} ${r.navn || ''}`)) ? ' checked' : ''} /> Kjølig hele natten — varm opp først en time før dagen begynner</label></div>
             ${(r.termostater || []).length > 1 ? `<div style="grid-column: 1 / 3"><label>Juster hver termostat mot rommets temperatur (°C) — f.eks. gulvvarmen litt høyere</label></div>` + (r.termostater || []).map((id, t) => `<div><label>${tekst((r.termostatnavn || [])[t] || `Termostat ${t + 1}`)}</label><input class="homey-form-input" data-forskyv="${id}" type="number" step="0.5" min="-5" max="5" value="${Number((r.forskyvning || {})[id]) || 0}" /></div>`).join('') : ''}
-            <div style="grid-column: 1 / 3"><label>Vindu- og dørsensorer mot ute </label>
+            <div style="grid-column: 1 / 3"><label>Temperaturen leses fra</label>
+              <select class="homey-form-select" data-temp>${valg(tempvalg(r), (r.temp && r.temp.enhet) || (r.termostater || [])[0] || '')}</select>
+              ${(r.termostater || []).length > 1 ? '<p class="hjelp">Måler termostatene forskjellig, avgjør dette valget hva appen tror om rommet. Velg den som best viser hvordan rommet kjennes, eller snittet.</p>' : ''}</div>
+            <div style="grid-column: 1 / 3"><label>Vindu- og dørsensorer mot ute</label>
               ${flervalg('aapning', 'alarm_contact', kontaktsensorer, r.aapning)}</div>
             <div style="grid-column: 1 / 3"><label>Effektmåler for ovnen — f.eks. stikkontakten den står i</label>
               ${flervalg('effektmaalere', 'measure_power', effektmaalere.map((k) => ({ id: k.id, navn: `${k.navn}${Number.isFinite(k.verdi) ? ` (${Math.round(k.verdi)} W)` : ''}` })), r.effektmaalere)}
@@ -642,6 +656,8 @@
         boks.querySelectorAll('[data-flervalg]').forEach((liste) => {
           r[liste.dataset.flervalg] = Array.from(liste.querySelectorAll('input:checked')).map((o) => ({ enhet: o.value, kap: liste.dataset.kap }));
         });
+        const tempkilde = boks.querySelector('[data-temp]');
+        if (tempkilde && tempkilde.value) r.temp = { enhet: tempkilde.value, kap: 'measure_temperature' };
         const forskyv = boks.querySelectorAll('[data-forskyv]');
         if (forskyv.length) {
           r.forskyvning = {};
@@ -678,6 +694,8 @@
           fyll(el('m_vind'), enheter3.filter((e) => e.kap.some((k) => k.id === 'measure_wind_strength')).map((e) => ({ id: e.id, navn: e.navn })), m.vind && m.vind.enhet, 'Værvarsel fra Yr');
           effektmaalere = enheter3.filter((e) => e.kap.some((k) => k.id === 'measure_power') && !e.kap.some((k) => k.id === 'target_temperature'))
             .map((e) => ({ id: e.id, navn: e.navn, verdi: (e.kap.find((k) => k.id === 'measure_power') || {}).verdi }));
+          tempfolere = enheter3.filter((e) => e.kap.some((k) => k.id === 'measure_temperature') && !e.kap.some((k) => k.id === 'target_temperature'))
+            .map((e) => ({ id: e.id, navn: e.navn, verdi: (e.kap.find((k) => k.id === 'measure_temperature') || {}).verdi }));
           kontaktsensorer = enheter3.filter((e) => e.kap.some((k) => k.id === 'alarm_contact')).map((e) => ({ id: e.id, navn: e.navn }));
           if (!document.querySelector('#rom details[open]')) tegnRom();
         });
