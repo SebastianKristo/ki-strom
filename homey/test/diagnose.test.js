@@ -62,15 +62,18 @@ test('termostater som er uenige, måler som henger, og termostater som er borte'
   assert.match(borte[0].tekst, /Hent rom fra Homey-sonene/);
 });
 
-test('effekt fra telleren, stikkontakt som ikke måler ovnen, og dørsensor som står som åpen', () => {
+test('effekt fra telleren, valgt måler foran en som henger, og dørsensor som står som åpen', () => {
   const adax = { ...termostat('Panelovn', { measure_power: { verdi: 800, oppdatert: Date.UTC(2026, 2, 25) }, meter_power: { verdi: 4.7, oppdatert: NAA } }), henger: true, fra_teller_w: 230 };
-  const plugg = { id: 'p', navn: 'Stikkontakt', tilgjengelig: true, henger: false, kap: { measure_power: { verdi: 0.6, oppdatert: NAA } } };
   const dor = { id: 'd', navn: 'Verandadør', kontakt: 'alarm_contact', tilgjengelig: true, kap: { alarm_contact: { verdi: true, oppdatert: NAA - 23 * 3600000 } } };
-  const t = tekster(rom({ termostater: [adax], maalere: [adax, plugg], kontakter: [dor], tempkilde: { enhet: adax, kap: 'measure_temperature' }, tid: { i: { maalt: 10 } } }));
+  const t = tekster(rom({ termostater: [adax], maalere: [adax], kontakter: [dor], tempkilde: { enhet: adax, kap: 'measure_temperature' }, tid: { i: { maalt: 10 } } }));
   assert.match(t, /regner effekten fra ovnens kWh-teller i stedet \(230 W nå\)/);
-  assert.match(t, /Stikkontakt viser 0,6 W mens Panelovn etter sin egen teller trekker 230 W/);
   assert.match(t, /Verandadør har stått som åpen siden 8\. des/);
   assert.doesNotMatch(t, /ingen effektmåling/);
+  // Med en valgt stikkontakt brukes den, og det sies ikke at den måler feil selv om den viser null akkurat nå
+  const plugg = { id: 'p', navn: 'Stikkontakt', tilgjengelig: true, henger: false, kap: { measure_power: { verdi: 0.6, oppdatert: NAA } } };
+  const v = tekster(rom({ termostater: [{ ...adax, erstattet: true, fra_teller_w: null }], maalere: [{ ...adax, erstattet: true, fra_teller_w: null }, plugg], tid: { i: { maalt: 10 } } }));
+  assert.match(v, /bruker måleren du har valgt for rommet/);
+  assert.doesNotMatch(v, /neppe|ingen effektmåling|kWh-teller/);
 });
 
 test('modellen: bommer, tall på grensen, og ovn som ikke ser ut til å virke', () => {

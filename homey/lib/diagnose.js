@@ -65,6 +65,7 @@ function funn(rom, naa) {
   for (const m of maalere) {
     const p = kap(m, 'measure_power');
     if (m.tilgjengelig === false) legg('feil', `Effektmåleren ${m.navn} svarer ikke.`);
+    else if (m.henger && m.erstattet) legg('info', `${m.navn} viser ${tall(p.verdi, 0)} W, men verdien har ikke endret seg siden ${kl(p.oppdatert)}. Appen ser bort fra den og bruker måleren du har valgt for rommet.`);
     else if (m.henger && Number.isFinite(m.fra_teller_w)) legg('info', `${m.navn} viser ${tall(p.verdi, 0)} W, men verdien har ikke endret seg siden ${kl(p.oppdatert)}. Appen regner effekten fra ovnens kWh-teller i stedet (${tall(m.fra_teller_w, 0)} W nå). Det er et snitt mellom hver gang telleren oppdateres, så læringen går litt saktere enn med en ekte effektmåling.`);
     else if (m.henger && kap(m, 'meter_power') && Number.isFinite(kap(m, 'meter_power').verdi)) legg('info', `${m.navn} viser ${tall(p.verdi, 0)} W, men verdien har ikke endret seg siden ${kl(p.oppdatert)}. Appen regner effekten fra ovnens kWh-teller i stedet, og venter på at telleren skal endre seg to ganger.`);
     else if (m.henger) legg('advarsel', `${m.navn} viser ${tall(p.verdi, 0)} W, men verdien har ikke endret seg siden ${kl(p.oppdatert)}. Den har sluttet å melde effekt, og appen ser bort fra den.${maalere.filter((x) => !x.henger).length ? '' : ' Rommet står dermed uten effektmåling — velg en stikkontakt med måling under rommet hvis ovnen står i en.'}`);
@@ -82,14 +83,6 @@ function funn(rom, naa) {
     const nominell = Number(sone.nominell) || 0;
     if (raa.pmaks_kw && nominell && raa.pmaks_kw > nominell * 2.5) legg('advarsel', `Måleren har vist opptil ${tall(raa.pmaks_kw, 2)} kW, men ovnen er satt til ${tall(nominell)} kW. Måler den mer enn ovnen, lærer appen feil. Rett effekten under rommet hvis ovnen virkelig er så stor.`);
     if (raa.pmaks_kw && nominell && raa.pmaks_kw < nominell * 0.3) legg('info', `Måleren har aldri vist mer enn ${tall(raa.pmaks_kw, 2)} kW, mot ${tall(nominell)} kW som er satt for rommet. Appen regner med det målte.`);
-  }
-  // En måler brukeren har valgt, som viser null mens ovnens egen teller viser forbruk: den måler ikke ovnen.
-  const teller = maalere.find((m) => Number.isFinite(m.fra_teller_w) && m.fra_teller_w > 100);
-  for (const m of maalere) {
-    const p = kap(m, 'measure_power');
-    if (teller && m.id !== teller.id && !m.henger && !termostater.some((t) => t.id === m.id) && p && Number.isFinite(p.verdi) && p.verdi < 15) {
-      legg('advarsel', `${m.navn} viser ${tall(p.verdi)} W mens ${teller.navn} etter sin egen teller trekker ${tall(teller.fra_teller_w, 0)} W. Ovnen står neppe i den stikkontakten — fjern den som effektmåler for rommet.`);
-    }
   }
   // Vindu- eller dørsensor som har stått som åpen i timevis: enten står det åpent, eller sensoren henger.
   for (const s of kontakter) {

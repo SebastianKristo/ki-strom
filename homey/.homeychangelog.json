@@ -22,5 +22,9 @@
   "0.6.10": {
     "en": "When a heater's power reading is stuck, the power is calculated from its energy counter instead. The diagnosis points out door sensors stuck open and meters that do not measure the heater.",
     "no": "Når effektmålingen til en ovn har hengt seg opp, regnes effekten fra ovnens kWh-teller i stedet. Diagnosen sier fra om dørsensorer som står som åpne, og målere som ikke måler ovnen."
+  },
+  "0.6.11": {
+    "en": "A power meter you have chosen for a room takes precedence over a heater's stuck power reading.",
+    "no": "En effektmåler du har valgt for et rom, går foran en ovn der effektmålingen har hengt seg opp."
   }
 }
