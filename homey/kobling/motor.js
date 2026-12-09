@@ -73,7 +73,11 @@ class MotorKobling {
       const tt = forste && forste.capabilitiesObj && forste.capabilitiesObj.target_temperature;
       const grenser = tt ? { min: Number.isFinite(Number(tt.min)) ? Number(tt.min) : 5, maks: Number.isFinite(Number(tt.max)) ? Number(tt.max) : 35 } : {};
       const steg = forste && forste.capabilitiesObj && forste.capabilitiesObj.target_temperature ? Number(forste.capabilitiesObj.target_temperature.step) || 0.5 : 0.5;
-      const effekter = (s.effekt || []).map((k) => MotorKobling.verdi(enheter, k)).filter((v) => v !== null);
+      // Effekt: termostatenes egen måling, pluss målere brukeren har valgt (for eksempel en
+      // stikkontakt med effektmåling som panelovnen står i). Samme enhet telles bare én gang.
+      const maalere = new Map();
+      for (const k of (s.effekt || []).concat(s.effektmaalere || [])) if (k && k.enhet && !maalere.has(k.enhet)) maalere.set(k.enhet, k);
+      const effekter = Array.from(maalere.values()).map((k) => MotorKobling.verdi(enheter, { enhet: k.enhet, kap: k.kap || 'measure_power' })).filter((v) => v !== null);
       // Vindu- og dørsensorer mot ute: åpen hvis minst én er det. Uten sensorer vet vi ikke (null).
       const kontakter = (s.aapning || []).map((k) => {
         const e = enheter[k.enhet];

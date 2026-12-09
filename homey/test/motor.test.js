@@ -534,6 +534,25 @@ test('termostatene i et rom kan ligge på hvert sitt nivå, og det regnes ikke s
   assert.deepEqual(skrevet.slice(2), [['panel', 29.5], ['gulv', 30]]);
 });
 
+test('effekten i et rom kan måles av en egen måler, for eksempel stikkontakten ovnen står i', () => {
+  const { MotorKobling } = require('../kobling/motor');
+  const enheter = {
+    ovn: { id: 'ovn', available: true, capabilities: ['target_temperature', 'measure_temperature'], capabilitiesObj: { target_temperature: { value: 21 }, measure_temperature: { value: 20 } } },
+    gulv: { id: 'gulv', available: true, capabilities: ['target_temperature', 'measure_power'], capabilitiesObj: { target_temperature: { value: 21 }, measure_power: { value: 300 } } },
+    plugg: { id: 'plugg', available: true, capabilities: ['onoff', 'measure_power'], capabilitiesObj: { measure_power: { value: 950 } } },
+  };
+  const lager = { motor: { soner: [], skygge: false } };
+  const k = new MotorKobling({ homey: { settings: { get: (n) => lager[n], set: (n, v) => { lager[n] = v; } } }, log() {} });
+  const les = (sone) => { k.settInnstillinger({ soner: [{ key: 'stue', navn: 'Stue', type: 'panel', prio: 3, nominell: 1, profil: 'fellesrom', dag: 22, natt: 19, ...sone }] }); return k.maalinger(enheter).stue.effektW; };
+  assert.equal(les({ termostater: ['ovn'] }), null, 'uten måler vet vi ikke');
+  assert.equal(les({ termostater: ['ovn'], effektmaalere: [{ enhet: 'plugg', kap: 'measure_power' }] }), 950);
+  // Sammen med en termostat som måler selv: summen, og samme enhet telles bare én gang
+  const begge = { termostater: ['ovn', 'gulv'], effekt: [{ enhet: 'gulv', kap: 'measure_power' }] };
+  assert.equal(les({ ...begge, effektmaalere: [{ enhet: 'plugg' }, { enhet: 'gulv' }] }), 1250);
+  // En måler som er borte, teller ikke
+  assert.equal(les({ termostater: ['ovn'], effektmaalere: [{ enhet: 'finnesikke' }] }), null);
+});
+
 test('termostat som faller tilbake til en gammel verdi: ikke en justering — vår verdi settes igjen', () => {
   const sone = { key: 'soverom', navn: 'Soverom', type: 'panel', prio: 3, nominell: 1, profil: 'fellesrom', dag: 22, natt: 17, kjoligNatt: false };
   const m = new Motor({}, { soner: [sone], skygge: false });
