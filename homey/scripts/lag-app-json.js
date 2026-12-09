@@ -79,14 +79,21 @@ const app = {
   platforms: ['local'],
   name: { no: 'KI Energi', en: 'KI Energi' },
   description: {
-    no: 'Strømkalkulator og smart energistyring: nettleie, kapasitetstrinn, strømstøtte og Norgespris.',
-    en: 'Electricity calculator and smart energy control for Norway: grid rent, capacity steps and subsidies.',
+    no: 'Lavere strømregning, helt av seg selv',
+    en: 'A lower power bill, all by itself',
+  },
+  tags: {
+    no: ['strøm', 'strømpris', 'spotpris', 'nettleie', 'kapasitetstrinn', 'effekttariff', 'norgespris', 'strømstøtte', 'energistyring', 'varme', 'varmtvannsbereder', 'elbillading'],
+    en: ['electricity', 'power price', 'spot price', 'grid tariff', 'capacity step', 'peak shaving', 'norgespris', 'energy management', 'heating', 'water heater', 'ev charging', 'norway'],
   },
   category: ['energy'],
   brandColor: '#1565C0',
   permissions: ['homey:manager:api', 'homey:manager:geolocation'],
   images: { small: '/assets/images/small.png', large: '/assets/images/large.png', xlarge: '/assets/images/xlarge.png' },
   author: { name: 'Sebastian Kristo' },
+  source: 'https://github.com/SebastianKristo/ki-strom',
+  bugs: { url: 'https://github.com/SebastianKristo/ki-strom/issues' },
+  support: 'https://github.com/SebastianKristo/ki-strom/issues',
   api: {
     status: { method: 'GET', path: '/status' },
     priser: { method: 'GET', path: '/priser' },

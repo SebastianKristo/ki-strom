@@ -1,6 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="KI Energi">
-<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1E88E5"/><stop offset="1" stop-color="#0D47A1"/></linearGradient></defs>
-<rect width="512" height="512" rx="112" fill="url(#g)"/>
-<g transform="translate(96 88) scale(5)"><path fill="#fff" fill-rule="evenodd" d="M32 5.5a3 3 0 0 1 1.95.72l25 21.5A3 3 0 0 1 57 33h-3v22a4 4 0 0 1-4 4H14a4 4 0 0 1-4-4V33H7a3 3 0 0 1-1.95-5.28l25-21.5A3 3 0 0 1 32 5.5ZM34.9 23L21.85 40.4L30.55 40.4L29.1 52L42.15 34.6L33.45 34.6Z"/></g>
-<g transform="translate(96 88) scale(5)"><path fill="#FFC107" d="M34.9 23L21.85 40.4L30.55 40.4L29.1 52L42.15 34.6L33.45 34.6Z"/></g>
+<defs>
+<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1F6FE5"/><stop offset=".55" stop-color="#1250B8"/><stop offset="1" stop-color="#0A2E7A"/></linearGradient>
+<radialGradient id="glod" cx=".5" cy=".58" r=".42"><stop offset="0" stop-color="#FFD54F" stop-opacity=".55"/><stop offset="1" stop-color="#FFD54F" stop-opacity="0"/></radialGradient>
+<linearGradient id="lyn" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFE57A"/><stop offset="1" stop-color="#FFB300"/></linearGradient>
+</defs>
+<rect width="512" height="512" rx="116" fill="url(#bg)"/>
+<path d="M0 372c70-58 142-64 214-30s150 44 298-34v88a116 116 0 0 1-116 116H116A116 116 0 0 1 0 396Z" fill="#fff" opacity=".07"/>
+<rect width="512" height="512" rx="116" fill="url(#glod)"/>
+<g transform="translate(76 72) scale(5.625)">
+<path fill="#fff" fill-rule="evenodd" d="M32 5.5a3 3 0 0 1 1.95.72l25 21.5A3 3 0 0 1 57 33h-3v22a4 4 0 0 1-4 4H14a4 4 0 0 1-4-4V33H7a3 3 0 0 1-1.95-5.28l25-21.5A3 3 0 0 1 32 5.5ZM32 13.2L48.6 27.5V52a1.6 1.6 0 0 1-1.6 1.6H17a1.6 1.6 0 0 1-1.6-1.6V27.5Z"/>
+<path fill="url(#lyn)" d="M35.2 20.5L22.4 37.9H30.3L28.8 50.5L41.6 33.1H33.7Z"/>
+</g>
 </svg>

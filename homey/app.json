@@ -1,7 +1,7 @@
 {
   "_comment": "Bygget av scripts/lag-app-json.js — ikke rediger for hånd.",
   "id": "no.kristo.kienergi",
-  "version": "0.6.3",
+  "version": "0.6.4",
   "compatibility": ">=12.3.0",
   "sdk": 3,
   "platforms": [
@@ -12,8 +12,38 @@
     "en": "KI Energi"
   },
   "description": {
-    "no": "Strømkalkulator og smart energistyring: nettleie, kapasitetstrinn, strømstøtte og Norgespris.",
-    "en": "Electricity calculator and smart energy control for Norway: grid rent, capacity steps and subsidies."
+    "no": "Lavere strømregning, helt av seg selv",
+    "en": "A lower power bill, all by itself"
+  },
+  "tags": {
+    "no": [
+      "strøm",
+      "strømpris",
+      "spotpris",
+      "nettleie",
+      "kapasitetstrinn",
+      "effekttariff",
+      "norgespris",
+      "strømstøtte",
+      "energistyring",
+      "varme",
+      "varmtvannsbereder",
+      "elbillading"
+    ],
+    "en": [
+      "electricity",
+      "power price",
+      "spot price",
+      "grid tariff",
+      "capacity step",
+      "peak shaving",
+      "norgespris",
+      "energy management",
+      "heating",
+      "water heater",
+      "ev charging",
+      "norway"
+    ]
   },
   "category": [
     "energy"
@@ -31,6 +61,11 @@
   "author": {
     "name": "Sebastian Kristo"
   },
+  "source": "https://github.com/SebastianKristo/ki-strom",
+  "bugs": {
+    "url": "https://github.com/SebastianKristo/ki-strom/issues"
+  },
+  "support": "https://github.com/SebastianKristo/ki-strom/issues",
   "api": {
     "status": {
       "method": "GET",
