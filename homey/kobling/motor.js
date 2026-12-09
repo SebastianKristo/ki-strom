@@ -144,10 +144,16 @@ class MotorKobling {
       const kontakter = (s.aapning || []).map((k) => {
         const e = enheter[k.enhet];
         const kap = e && e.capabilitiesObj && e.capabilitiesObj[k.kap || 'alarm_contact'];
-        return kap && e.available !== false && typeof kap.value === 'boolean' ? kap.value : null;
+        if (!kap || e.available === false || typeof kap.value !== 'boolean') return null;
+        const siden = kap.lastUpdated ? Date.parse(kap.lastUpdated) : NaN;
+        return { aapen: kap.value, siden: Number.isFinite(siden) ? siden : null };
       }).filter((v) => v !== null);
-      const aapen = kontakter.length ? kontakter.some(Boolean) : null;
-      ut[s.key] = { temp, settpunkt, effektW: effekter.length ? effekter.reduce((a, b) => a + b, 0) : null, levende, aapen, steg, ...grenser };
+      const aapne = kontakter.filter((v) => v.aapen);
+      const aapen = kontakter.length ? aapne.length > 0 : null;
+      // Rommet har vært åpent siden den som har stått kortest åpen, ble åpnet — er én av dem
+      // nettopp åpnet, luftes det nå, selv om en annen henger.
+      const aapenSiden = aapne.length && aapne.every((v) => v.siden !== null) ? Math.max(...aapne.map((v) => v.siden)) : null;
+      ut[s.key] = { temp, settpunkt, effektW: effekter.length ? effekter.reduce((a, b) => a + b, 0) : null, levende, aapen, aapenSiden, steg, ...grenser };
     }
     return ut;
   }

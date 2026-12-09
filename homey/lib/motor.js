@@ -554,7 +554,12 @@ class Motor {
       const effektKw = raa.pmaks || Number(s.nominell) || 1;
 
       // Åpent vindu eller dør mot ute: varmen pauses etter noen minutter.
-      if (m.aapen) { if (!this.t.aapent[s.key]) this.t.aapent[s.key] = ms; } else delete this.t.aapent[s.key];
+      // Sensoren vet selv når den ble åpnet. Det brukes, så en sensor som har stått som åpen i
+      // timevis (henger, eller nettopp lagt til rommet) ikke først slår av varmen i halvannen time.
+      if (m.aapen) {
+        const siden = Number.isFinite(m.aapenSiden) && m.aapenSiden < ms ? m.aapenSiden : ms;
+        if (!this.t.aapent[s.key] || siden < this.t.aapent[s.key]) this.t.aapent[s.key] = siden;
+      } else delete this.t.aapent[s.key];
       const aapenMin = this.t.aapent[s.key] ? (ms - this.t.aapent[s.key]) / MIN_MS : 0;
       // En sensor som henger på «åpen» skal ikke få la rommet stå kaldt: etter en stund varmes det igjen.
       const lufter = aapenMin >= Number(i.vinduPauseMin) && aapenMin < Number(i.vinduMaksMin);
@@ -575,7 +580,7 @@ class Motor {
       }
       if (ute !== null && m.temp !== null) {
         const foer = raa.omlaeringer;
-        this.modeller.observer(s.key, { ms, temp: m.temp, ute, u, vind: vindNaa, sol: solNaa, aapen: Boolean(m.aapen), effektKw: Number.isFinite(m.effektW) ? m.effektW / 1000 : null });
+        this.modeller.observer(s.key, { ms, temp: m.temp, ute, u, vind: vindNaa, sol: solNaa, aapen: Boolean(m.aapen) && !sensorHenger, effektKw: Number.isFinite(m.effektW) ? m.effektW / 1000 : null });
         if (this.modeller.modell(s.key).omlaeringer > foer) hendelser.push({ type: 'laerer_om', rom: s.key, tekst: `${s.navn || s.key}: modellen bommet mer enn den pleier og lærer rommet på nytt.` });
       }
 

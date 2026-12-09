@@ -26,5 +26,9 @@
   "0.6.11": {
     "en": "A power meter you have chosen for a room takes precedence over a heater's stuck power reading.",
     "no": "En effektmåler du har valgt for et rom, går foran en ovn der effektmålingen har hengt seg opp."
+  },
+  "0.6.13": {
+    "en": "A door or window sensor that has been stuck open for hours no longer turns the heating off.",
+    "no": "En vindu- eller dørsensor som har stått som åpen i timevis, slår ikke lenger av varmen."
   }
 }
