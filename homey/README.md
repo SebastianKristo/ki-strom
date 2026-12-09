@@ -313,6 +313,7 @@ bortemodus. Svarer ikke Homey, blir entitetene utilgjengelige og kommer tilbake 
 | GET | `/termostater`, `/temperatursensorer`, `/romforslag` | Til oppsettet |
 | POST | `/overstyr`, `/fjernoverstyring` | `{rom, temp, minutter}` / `{rom}` |
 | POST | `/glem` | `{hva: "laering" eller "justering", rom}` — glem det som er lært |
+| GET | `/diagnose` | Funn per rom, enhetsdata og en rapport i klartekst |
 | GET | `/hus` | Modus, personer, hjemkomst, bereder, håndklevarmer og vaner |
 | GET / PUT | `/husinnstillinger` | Personer, bortemodus, bereder og håndklevarmer |
 | GET | `/personkilder`, `/brytere`, `/alleenheter` | Til oppsettet |
@@ -328,6 +329,7 @@ bortemodus. Svarer ikke Homey, blir entitetene utilgjengelige og kommer tilbake 
 | Kapasitetstrinnet er for lavt, eller toppene mangler | Appen kjenner bare forbruket fra den ble installert. Legg inn månedens tre høyeste topper fra nettselskapet under *Strøm*. Trinnet vises som «(usikkert)» til det er gjort eller en ny måned har startet. Den første målte toppen kommer når en hel klokketime er målt. |
 | Berederen står på hele natta uten å trekke strøm | Vannet var alt varmt, eller releet måler ikke berederens effekt (vanlig når berederen går via en kontaktor). Uten målt strømtrekk kan ikke appen bekrefte at vannet er varmt; etter to netter får du et varsel. Oversikten viser når releet ble slått av og på, og hvorfor. |
 | Ingenting styres | Skyggemodus står på, eller Energimotor-enheten er slått av. |
+| Et rom blir ikke lært | Kjør **Diagnose** nederst på Oversikt. Den leser termostatene, ovnene og målerne i Homey og sier hva som mangler: ingen effektmåling, en måler som ikke måler ovnen, en termostat som ikke svarer, eller varme appen ikke ser. Rapporten kan kopieres. |
 | Et rom følger bare programmet | Rommet er ikke lært ennå; det tar vanligvis et døgn. Uten effektmåling (W) på ovnene går det saktere. Oversikten viser hvor langt den er kommet. |
 | Appen holder en temperatur du ikke har bedt om («Manuell overstyring») | Settpunktet på termostaten ble endret av noe annet enn appen, og det holdes i tre timer. Faller termostaten tilbake til en verdi appen selv har brukt det siste døgnet, regnes det ikke som deg, og appen setter sin verdi igjen. Endrer termostatene seg ofte av seg selv (eget ukeprogram, en annen app eller automasjon), slå av programmet der — eller slå av «Hold det jeg setter på termostaten selv» under *Varme*. Lærte justeringer glemmes under rommet. |
 | Forbruket står på 0 kWh og toppene oppdateres ikke | Strømmåleren gir ikke verdier, eller feil kWh-register er valgt (velg importert energi, ikke eksport). «Strøm»-kortet på oversikten viser effekten nå, registerverdien, når den sist endret seg og hva appen regner fra. Står registeret stille i to timer mens huset bruker strøm, regner appen fra effekten i stedet og sier fra. |

@@ -161,7 +161,7 @@ class Rommodeller {
     if (!brukbar) return false;
     const y = (kantT - w.t0) / timer;
     const felles = { diff: w.sum.diff / timer, vd: w.sum.vd / timer, sol: { ost: w.sum.ost / timer, sor: w.sum.sor / timer, vest: w.sum.vest / timer }, ad: w.sum.ad / timer };
-    this._laer(rom, y, felles, w.sum.u.map((s) => s / timer));
+    this._laer(rom, y, felles, w.sum.u.map((s) => s / timer), { ms, timer });
     return true;
   }
 
@@ -170,7 +170,7 @@ class Rommodeller {
   }
 
   /** Oppdater alle kandidatene med ett vindu. */
-  _laer(rom, y, f, uSnitt) {
+  _laer(rom, y, f, uSnitt, meta = null) {
     const sigma = Math.sqrt(rom.s2 ?? 0.25);
     let feilBest = null;
     rom.kand.forEach((k, n) => {
@@ -199,6 +199,10 @@ class Rommodeller {
       k.th = k.th.map((v) => rund(v, 5));
       k.P = k.P.map((v) => Number(v.toPrecision(7)));
     });
+    // De siste vinduene tas vare på til diagnosen: hva rommet gjorde, og hvor mye modellen bommet.
+    if (meta) {
+      rom.siste = (rom.siste || []).concat([{ ms: meta.ms, t: rund(meta.timer, 2), y: rund(y, 2), u: rund(uSnitt[0], 2), diff: rund(f.diff, 1), e: rund(feilBest, 2) }]).slice(-16);
+    }
     rom.n += 1;
     if (uSnitt[0] > 0.3) rom.nVarm += 1;
     if (uSnitt[0] < 0.1) rom.nKald += 1;
@@ -227,6 +231,25 @@ class Rommodeller {
       rom.omlaeringer += 1;
       rom.feilLang = rom.feilKort;
     }
+  }
+
+  /** Rådata til diagnosen: alle kandidatene, usikkerheten og de siste vinduene. */
+  diagnose(key) {
+    const rom = this._rom(key);
+    const s2 = rom.s2 ?? 0.25;
+    const navn = ['r', 'k', 'kv', 'sol_ost', 'sol_sor', 'sol_vest', 'g', 'd'];
+    return {
+      vinduer: rom.n, varme: rom.nVarm, kalde: rom.nKald, feil_naa: rom.feilKort, feil_vanlig: rom.feilLang, omlaeringer: rom.omlaeringer,
+      pmaks_kw: rom.pmaks, valgt_treghet_t: TREGHETER[rom.best],
+      kandidater: rom.kand.map((k, n) => ({
+        treghet_t: TREGHETER[n], bom: k.mse === null ? null : rund(Math.sqrt(k.mse), 3),
+        ...Object.fromEntries(navn.map((id, i) => [id, rund(k.th[i] / SKALA[i], 4)])),
+        usikkerhet: Object.fromEntries(navn.slice(0, 2).map((id, i) => [id, rund(Math.sqrt(Math.max(0, s2 * k.P[i * N + i])) / SKALA[i], 4)])),
+        paa_grense: navn.filter((id, i) => i < 2 && (k.th[i] <= NEDRE[i] * 1.05 || k.th[i] >= OVRE[i] * 0.98)),
+      })),
+      siste: (rom.siste || []).map((v) => ({ ...v })),
+      aapent_vindu: this.m.vindu[key] ? { startet: this.m.vindu[key].ms0, start_temp: this.m.vindu[key].t0, sist_temp: this.m.vindu[key].sistT } : null,
+    };
   }
 
   // ------------------------------------------------------------------

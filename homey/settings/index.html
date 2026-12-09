@@ -38,6 +38,16 @@
     .fane > .intro { font-size: 13px; opacity: .75; margin: 0 0 14px; }
     .kort { border: 1px solid rgba(128,128,128,.35); border-radius: 10px; padding: 12px; margin-bottom: 12px; }
     .kort h2 { margin: 0 0 6px; font-size: 14px; }
+    #d_funn details { border-top: 1px solid rgba(128,128,128,.25); padding: 8px 0; font-size: 13px; }
+    #d_funn summary { cursor: pointer; font-weight: 600; }
+    #d_funn summary span { font-weight: 400; opacity: .75; }
+    #d_funn ul { margin: 6px 0 0; padding-left: 0; list-style: none; }
+    #d_funn li { padding: 3px 0 3px 22px; position: relative; opacity: .9; }
+    #d_funn li::before { position: absolute; left: 0; }
+    #d_funn li.feil::before { content: '✖'; color: #D32F2F; }
+    #d_funn li.advarsel::before { content: '⚠'; color: #EF6C00; }
+    #d_funn li.info::before { content: '·'; font-weight: 700; left: 5px; }
+    #d_tekst { width: 100%; box-sizing: border-box; margin-top: 10px; font: 11px/1.4 ui-monospace, Menlo, Consolas, monospace; white-space: pre; background: transparent; color: inherit; border: 1px solid rgba(128,128,128,.4); border-radius: 8px; padding: 8px; }
     .kort .tekst { font-size: 13px; white-space: pre-line; opacity: .85; }
     .varsel { background: rgba(255,193,7,.16); border-color: rgba(255,193,7,.7); }
     .sjekk { list-style: none; margin: 0; padding: 0; }
@@ -80,6 +90,16 @@
     <div class="kort"><h2>Huset</h2><div class="tekst" id="husstatus">Ingen data ennå.</div></div>
     <div class="kort"><h2>Det appen har lært om rommene</h2><div class="tekst" id="laert">Ingen data ennå.</div></div>
     <div class="kort"><h2>Siste hendelser i læringen</h2><div class="tekst" id="logg">Ingen hendelser ennå.</div></div>
+    <div class="kort">
+      <h2>Diagnose</h2>
+      <div class="tekst">Finner ut hvorfor et rom ikke læres: leser termostatene, ovnene og målerne i Homey, og går gjennom det appen har sett. Rapporten kan kopieres og sendes videre når du trenger hjelp.</div>
+      <div class="rutenett" style="margin-top:8px">
+        <button class="homey-button-secondary-small" id="d_kjor">Kjør diagnose</button>
+        <button class="homey-button-secondary-small skjult" id="d_kopier">Kopier rapporten</button>
+      </div>
+      <div id="d_funn"></div>
+      <textarea id="d_tekst" class="skjult" readonly rows="14" spellcheck="false"></textarea>
+    </div>
   </section>
 
   <section class="fane skjult" id="fane-strom">
@@ -985,6 +1005,30 @@
     function onHomeyReady(Homey) {
       el('faner').addEventListener('click', (h) => { const b = h.target.closest('button'); if (b) visFane(b.dataset.fane); });
       el('sjekkliste').addEventListener('click', (h) => { const li = h.target.closest('li'); if (li) visFane(li.dataset.fane); });
+      el('d_kjor').addEventListener('click', (hend) => {
+        hend.preventDefault();
+        el('d_kjor').textContent = 'Leser enhetene …';
+        Homey.api('GET', '/diagnose', null, (feil, d) => {
+          el('d_kjor').textContent = 'Kjør diagnose på nytt';
+          if (feil || !d) return Homey.alert((feil && feil.message) || 'Fikk ikke kjørt diagnosen.');
+          el('d_funn').innerHTML = (d.rom || []).map((r) => {
+            const alvorlige = r.funn.filter((f) => f.alvor !== 'info').length;
+            return `<details${(!r.modell.laert && alvorlige) || r.funn.some((f) => f.alvor === 'feil') ? ' open' : ''}><summary>${r.modell.laert ? '✓' : r.modell.mangler === 'faa' ? '…' : '✖'} ${tekst(r.navn)} <span>— ${r.modell.laert ? 'lært' : 'ikke lært'}${alvorlige ? `, ${alvorlige} funn` : ''}</span></summary>
+              <ul>${r.funn.map((f) => `<li class="${f.alvor}">${tekst(f.tekst)}</li>`).join('')}</ul></details>`;
+          }).join('') || '<p class="hjelp">Ingen rom er satt opp ennå.</p>';
+          el('d_tekst').value = d.tekst || '';
+          el('d_tekst').classList.remove('skjult');
+          el('d_kopier').classList.remove('skjult');
+        });
+      });
+      el('d_kopier').addEventListener('click', (hend) => {
+        hend.preventDefault();
+        const felt = el('d_tekst');
+        felt.focus(); felt.select(); felt.setSelectionRange(0, felt.value.length);
+        const ferdig = (ok) => meld(ok ? 'Rapporten er kopiert ✓' : 'Rapporten er markert — velg «Kopier»');
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(felt.value).then(() => ferdig(true), () => { let ok = false; try { ok = document.execCommand('copy'); } catch (e) { /* markert */ } ferdig(ok); });
+        else { let ok = false; try { ok = document.execCommand('copy'); } catch (e) { /* markert */ } ferdig(ok); }
+      });
       let sist = 'oversikt';
       try { sist = localStorage.getItem('ki_fane') || 'oversikt'; } catch (e) { /* åpner Oversikt */ }
       visFane(sist);

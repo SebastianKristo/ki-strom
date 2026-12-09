@@ -234,6 +234,13 @@ test('appen starter, leser måleren, fyller enheten og svarer på API-et', async
   await app._motorTick(Date.now());
   assert.equal(homey.skrevet.length, 2, 'samme settpunkt skrives ikke på nytt');
 
+  // Diagnosen leser enhetene og forklarer hvert rom
+  const diagnose = await api.diagnose({ homey });
+  if (process.env.KI_DUMP) require('fs').writeFileSync(process.env.KI_DUMP, JSON.stringify(diagnose));
+  assert.deepEqual(diagnose.rom.map((r) => r.key).sort(), app.motor.innstillinger().soner.map((s) => s.key).sort());
+  assert.ok(diagnose.rom.every((r) => r.funn.length > 0 && r.enheter.length > 0));
+  assert.match(diagnose.tekst, /== Sammendrag ==/);
+  assert.match(diagnose.tekst, /Enhet \[termostat\]/);
   // Overstyring fra flow-kort og API
   assert.deepEqual(await homey.autofullfor.overstyr_rom('st'), [{ name: 'Stue', id: 'stue' }]);
   await homey.handlinger.overstyr_rom({ rom: { id: 'stue' }, temp: 24, minutter: 30 });

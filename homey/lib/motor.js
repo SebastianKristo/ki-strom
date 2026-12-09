@@ -89,6 +89,7 @@ class Motor {
     this.t.justering = this.t.justering || {};     // key → {dag, natt, logg: [{ms, delta, periode}]}
     this.t.sp = this.t.sp || {};                   // key → {onsket, onsketMs, sett, settMs}
     this.t.aapent = this.t.aapent || {};
+    this.t.diag = this.t.diag || {};               // key → {dag, i: {maalt, varmer, staar, ukjent}, forrige}
     this.t.logg = this.t.logg || [];               // de siste hendelsene: [{ms, type, tekst}]           // key → ms da vinduet ble åpnet
     this.t.overstyringer = this.t.overstyringer || {};
     this.t.senket = this.t.senket || {};
@@ -564,6 +565,14 @@ class Motor {
       let u = null;
       if (Number.isFinite(m.effektW)) u = Math.max(0, m.effektW) / 1000 / effektKw;
       else if (Number.isFinite(m.settpunkt) && m.temp !== null) u = m.settpunkt - m.temp >= 0.6 ? 1 : m.settpunkt - m.temp <= -0.6 ? 0 : null;
+      // Til diagnosen: hvor mye av tiden vet vi hva ovnen gjør? Telles per døgn.
+      {
+        const dag = Math.floor(ms / 86400000);
+        let dg = this.t.diag[s.key];
+        if (!dg || dg.dag !== dag) dg = this.t.diag[s.key] = { dag, i: { maalt: 0, varmer: 0, staar: 0, ukjent: 0, uten_temp: 0 }, forrige: dg && dg.dag === dag - 1 ? dg.i : null };
+        const hva = m.temp === null || ute === null ? 'uten_temp' : Number.isFinite(m.effektW) ? 'maalt' : u === null ? 'ukjent' : u > 0 ? 'varmer' : 'staar';
+        dg.i[hva] = (dg.i[hva] || 0) + 1;
+      }
       if (ute !== null && m.temp !== null) {
         const foer = raa.omlaeringer;
         this.modeller.observer(s.key, { ms, temp: m.temp, ute, u, vind: vindNaa, sol: solNaa, aapen: Boolean(m.aapen), effektKw: Number.isFinite(m.effektW) ? m.effektW / 1000 : null });

@@ -38,6 +38,11 @@ module.exports = {
     return homey.app.motor.bilde || { status: 'starter', soner: [] };
   },
 
+  /** Alt som trengs for å finne ut hvorfor et rom ikke læres: funn, enhetsdata og en rapport i klartekst. */
+  async diagnose({ homey }) {
+    return homey.app.motor.diagnose();
+  },
+
   async hentMotorinnstillinger({ homey }) {
     return homey.app.motor.innstillinger();
   },
