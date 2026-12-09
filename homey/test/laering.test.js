@@ -304,6 +304,15 @@ test('det rommet har lært i forrige versjon av modellen, beholdes', () => {
   naer(etter.k, ny.modell('rom').k, 0.0001);
   assert.equal(etter.n, ny.modell('rom').n);
   assert.deepEqual([etter.kn, etter.blokk], [0, [0, 0, 0, 0]]);
+  // Et fast tap som lå i «annet» med varmetapet på nedre grense, flyttes til varmetapet
+  const klemt = JSON.parse(JSON.stringify(gammel));
+  klemt.v = 3;
+  for (const k of klemt.kand) { k.th[1] = 0.03; k.th[6] = -0.5; }
+  klemt.siste = [{ diff: 22 }, { diff: 22 }];
+  const flyttet = new Rommodeller({ rom: { rom: klemt } }).modell('rom');
+  naer(flyttet.g, -0.1, 1e-9);
+  naer(flyttet.k, 0.003 + 0.4 / 22, 0.0002);
+  naer(flyttet.k * 22 - flyttet.g, 0.003 * 22 + 0.5, 0.001, 'samme tap ved 22 °C forskjell');
   // … og den lærer videre uten å snuble
   m.observer('rom', { ms: 1e12, temp: 20, ute: 0, u: 0, nabo: 21 });
   m.observer('rom', { ms: 1e12 + 60000, temp: 20, ute: 0, u: 0, nabo: 21 });

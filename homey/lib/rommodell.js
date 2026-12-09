@@ -41,7 +41,7 @@ function osloForskyvning(ms) {
   }
   return f;
 }
-const VERSJON = 3;
+const VERSJON = 4;
 const TREGHETER = [0, 0.75, 2.5];           // timer: tidskonstanten på pådraget for hver kandidat
 const N = 12;                               // r, k, kv, øst, sør, vest, g, d, kn, morgen, dag, kveld
 const N_V2 = 8;
@@ -59,7 +59,10 @@ const HULL_MS = 10 * 60000;                 // lengre opphold mellom målinger b
 const SKALA = [1, 10, 100, 1, 1, 1, 1, 10, 10, 1, 1, 1];
 const START = [2.8, 0.8, 0.0, 0.0, 0.0, 0.0, 0.0, 3.0, 0, 0, 0, 0];      // skalert: r=2.8, k=0.08, d=0.3
 const P0 = [4, 0.64, 0.25, 1, 1, 1, 0.09, 4, 1, 0.04, 0.04, 0.04];                // startusikkerhet (varians) per parameter
-const NEDRE = [0.05, 0.03, 0, 0, 0, 0, -0.5, 0, 0, -1, -1, -1];
+// «Annet» (g) er gratisvarme og får nesten ikke være negativ: når ute- og innetemperaturen
+// ligger stille, kan ikke læringen skille et fast tap fra varmetapet mot ute, og la det før i g.
+// Da sto varmetapet igjen på nedre grense, og rommet ble aldri regnet som lært.
+const NEDRE = [0.05, 0.03, 0, 0, 0, 0, -0.1, 0, 0, -1, -1, -1];
 const OVRE = [15, 6, 3, 6, 6, 6, 1.5, 30, 5, 1.5, 1.5, 1.5];
 
 const rund = (v, n = 4) => Math.round(v * 10 ** n) / 10 ** n;
@@ -103,8 +106,21 @@ class Rommodeller {
         k.P = P;
         k.th = k.th.concat(START.slice(N_V2));
       }
-      rom.v = VERSJON;
+      rom.v = 3;
       delete this.m.vindu[key];
+    }
+    if (rom && rom.v === 3 && Array.isArray(rom.kand) && rom.kand.every((k) => k.th && k.th.length === N)) {
+      // Et fast tap som lå i «annet», flyttes til varmetapet mot ute, regnet ved den
+      // temperaturforskjellen rommet har hatt i det siste. Modellen spår da det samme som før.
+      const diffs = (rom.siste || []).map((v) => v.diff).filter((d) => Number.isFinite(d) && d > 5);
+      const diff = diffs.length ? diffs.reduce((a, b) => a + b, 0) / diffs.length : 20;
+      for (const k of rom.kand) {
+        if (k.th[6] < NEDRE[6]) {
+          k.th[1] = rund(klem(k.th[1] + ((NEDRE[6] - k.th[6]) / diff) * SKALA[1], NEDRE[1], OVRE[1]), 5);
+          k.th[6] = NEDRE[6];
+        }
+      }
+      rom.v = VERSJON;
     }
     if (!rom || rom.v !== VERSJON) {
       // Det forrige læringssystemet visste noe om rommet: bruk det som utgangspunkt.
