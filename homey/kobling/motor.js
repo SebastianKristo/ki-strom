@@ -58,15 +58,42 @@ class MotorKobling {
     return Number.isFinite(v) ? v : null;
   }
 
+  /**
+   * En effektmåling som viser noe annet enn null, men ikke har endret seg på mange timer, er
+   * ikke en måling: enheten har sluttet å melde. (En ovn som står av, melder heller ikke noe
+   * nytt — derfor gjelder dette bare verdier over noen watt.)
+   */
+  static effektHenger(enheter, kilde, naa) {
+    const e = kilde && enheter[kilde.enhet];
+    const k = e && e.capabilitiesObj && e.capabilitiesObj[kilde.kap || 'measure_power'];
+    const sist = k && k.lastUpdated ? Date.parse(k.lastUpdated) : NaN;
+    return Boolean(k) && Number(k.value) > 5 && Number.isFinite(sist) && naa - sist > 6 * 3600000;
+  }
+
+  /** Rommets temperatur: den valgte kilden, snittet av termostatene, eller den første termostaten. */
+  static romtemp(enheter, sone, termostater) {
+    if (sone.temp && sone.temp.enhet === 'snitt') {
+      const alle = termostater.filter((e) => e.available !== false).map((e) => MotorKobling.verdi(enheter, { enhet: e.id, kap: 'measure_temperature' })).filter((v) => v !== null);
+      if (alle.length) return Math.round((alle.reduce((a, b) => a + b, 0) / alle.length) * 10) / 10;
+    } else {
+      const valgt = MotorKobling.verdi(enheter, sone.temp);
+      if (valgt !== null) return valgt;
+    }
+    for (const e of termostater) {
+      const v = MotorKobling.verdi(enheter, { enhet: e.id, kap: 'measure_temperature' });
+      if (v !== null) return v;
+    }
+    return null;
+  }
+
   /** Målingene motoren trenger for hvert rom: {key: {temp, settpunkt, effektW, levende}}. */
-  maalinger(enheter) {
+  maalinger(enheter, naa = Date.now()) {
     const ut = {};
     for (const s of this.motor.soner()) {
       const termostater = (s.termostater || []).map((id) => enheter[id]).filter(Boolean);
       const levende = termostater.length > 0 && termostater.some((e) => e.available !== false);
       const forste = termostater[0];
-      let temp = MotorKobling.verdi(enheter, s.temp);
-      if (temp === null && forste) temp = MotorKobling.verdi(enheter, { enhet: forste.id, kap: 'measure_temperature' });
+      const temp = MotorKobling.romtemp(enheter, s, termostater);
       // Rommets settpunkt leses fra den første termostaten, uten dens egen forskyvning.
       const raattSettpunkt = forste ? MotorKobling.verdi(enheter, { enhet: forste.id, kap: 'target_temperature' }) : null;
       const settpunkt = raattSettpunkt === null ? null : raattSettpunkt - (Number((s.forskyvning || {})[forste.id]) || 0);
@@ -77,7 +104,7 @@ class MotorKobling {
       // stikkontakt med effektmåling som panelovnen står i). Samme enhet telles bare én gang.
       const maalere = new Map();
       for (const k of (s.effekt || []).concat(s.effektmaalere || [])) if (k && k.enhet && !maalere.has(k.enhet)) maalere.set(k.enhet, k);
-      const effekter = Array.from(maalere.values()).map((k) => MotorKobling.verdi(enheter, { enhet: k.enhet, kap: k.kap || 'measure_power' })).filter((v) => v !== null);
+      const effekter = Array.from(maalere.values()).filter((k) => !MotorKobling.effektHenger(enheter, k, naa)).map((k) => MotorKobling.verdi(enheter, { enhet: k.enhet, kap: k.kap || 'measure_power' })).filter((v) => v !== null);
       // Vindu- og dørsensorer mot ute: åpen hvis minst én er det. Uten sensorer vet vi ikke (null).
       const kontakter = (s.aapning || []).map((k) => {
         const e = enheter[k.enhet];
@@ -260,7 +287,7 @@ class MotorKobling {
     const { funn, somTekst } = require('../lib/diagnose');
     const api = await this.app.api();
     const enheter = await api.devices.getDevices();
-    const maalinger = this.maalinger(enheter);
+    const maalinger = this.maalinger(enheter, naa);
     const beskriv = (id, rolle) => {
       const e = enheter[id];
       if (!e) return { id, rolle, navn: `(finnes ikke: ${id})`, tilgjengelig: false, mangler: true, kap: {} };
@@ -276,8 +303,10 @@ class MotorKobling {
     const rom = this.motor.soner().map((s) => {
       const termostater = (s.termostater || []).map((id) => beskriv(id, 'termostat')).filter((e) => !e.mangler);
       const maalerId = Array.from(new Set((s.effekt || []).concat(s.effektmaalere || []).map((k) => k && k.enhet).filter(Boolean)));
-      const maalere = maalerId.map((id) => (termostater.find((t) => t.id === id) || beskriv(id, 'effektmåler'))).filter((e) => !e.mangler && e.kap.measure_power);
-      const tempId = (s.temp && s.temp.enhet) || (termostater[0] && termostater[0].id) || null;
+      const maalere = maalerId.map((id) => (termostater.find((t) => t.id === id) || beskriv(id, 'effektmåler'))).filter((e) => !e.mangler && e.kap.measure_power)
+        .map((e) => ({ ...e, henger: MotorKobling.effektHenger(enheter, { enhet: e.id }, naa) }));
+      const snitt = Boolean(s.temp && s.temp.enhet === 'snitt');
+      const tempId = (!snitt && s.temp && s.temp.enhet && enheter[s.temp.enhet] ? s.temp.enhet : null) || (termostater[0] && termostater[0].id) || null;
       const tempEnhet = tempId ? (termostater.find((t) => t.id === tempId) || beskriv(tempId, 'temperatur')) : null;
       const kontakter = (s.aapning || []).map((k) => beskriv(k.enhet, 'vindu/dør'));
       const liste = new Map();
@@ -285,7 +314,7 @@ class MotorKobling {
       const r = {
         key: s.key, navn: s.navn || s.key, sone: s,
         termostater, maalere,
-        tempkilde: tempEnhet && !tempEnhet.mangler ? { enhet: tempEnhet, kap: (s.temp && s.temp.kap) || 'measure_temperature' } : null,
+        tempkilde: tempEnhet && !tempEnhet.mangler ? { enhet: tempEnhet, kap: (!snitt && s.temp && s.temp.kap) || 'measure_temperature', snitt } : null,
         maaling: maalinger[s.key] || {},
         modell: this.motor.modeller.modell(s.key),
         raa: this.motor.modeller.diagnose(s.key),
