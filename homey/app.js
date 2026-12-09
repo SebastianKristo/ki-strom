@@ -6,6 +6,7 @@ const { Stromkalkulator, STANDARD_INNSTILLINGER } = require('./lib/stromkalkulat
 const { Spotpriser, hentManglende } = require('./lib/spotpris');
 const { velgKilde, velgRegister, rangerRegister } = require('./lib/maalerkilde');
 const { osloTilUtc } = require('./lib/kalender');
+const { Timeforbruk } = require('./lib/timeforbruk');
 const { MotorKobling } = require('./kobling/motor');
 const { HusKobling } = require('./kobling/hus');
 
@@ -30,6 +31,7 @@ module.exports = class KiEnergiApp extends Homey.App {
     this.kalkulator = new Stromkalkulator(this.tilstand, this.innstillinger(), tariffer);
     this.siste = { effekt: null, energi: null, energiMs: null, energiEndretMs: null };
     this.kilde = null;          // 'register' | 'effekt' | 'ingen'
+    this.timeforbruk = new Timeforbruk();
     this.forrige = {};          // forrige verdier, for å oppdage endringer til flow-kortene
     this.instanser = [];
     this.bilde = null;
@@ -211,6 +213,12 @@ module.exports = class KiEnergiApp extends Homey.App {
       }
       this.bilde = this.kalkulator.snapshot(naa, this.spot);
       this.bilde.effekt_w = this.siste.effekt;
+      // Et register som bare oppdateres hver time, viser null forbruk helt til timen er over.
+      // Effekten summert hittil i timen brukes når den viser mer enn registeret.
+      const fraEffekt = this.timeforbruk.oppdater(naa, this.siste.effekt);
+      if (fraEffekt !== null && fraEffekt > (this.bilde.time.kwh ?? 0) + 0.01) {
+        this.bilde.time = { kwh: Math.round(fraEffekt * 1000) / 1000, kvalitet: 'fra effekten' };
+      }
       this.bilde.maaler = {
         kilde: valg.kilde,
         effekt_w: this.siste.effekt,

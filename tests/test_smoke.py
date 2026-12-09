@@ -433,7 +433,7 @@ async def test_prognoselaering_i_motoren_og_gradvis_gjenoppvarming(hass):
     assert sum(1 for v in handlinger.values() if v) == 1, handlinger                 # én venter, én slippes
 
 
-async def test_lysregler(hass):
+async def test_lysregler(hass, freezer):
     """Glemt lys: med sensor slås av etter fravær, ikke mens noen er der; uten sensor etter maks på-tid.
     Demping: settes ved overgang, manuell endring respekteres. Bryter per regel."""
     from custom_components.ki_energi.const import CONF_LYSREGLER
@@ -459,15 +459,18 @@ async def test_lysregler(hass):
     for k in ("soverom", "vaskerom", "inngang"):
         assert hass.states.get(f"switch.ki_lys_{k}") is not None
     dag = dt_util.now().replace(hour=14, minute=0)
+    # Klokka fryses på testens tidspunkt. Før fikk sensoren «sist endret» fra den virkelige klokka,
+    # og testen gikk bare gjennom når den tilfeldigvis var tidligere på døgnet enn kl. 14 i testen.
+    freezer.move_to(dag)
     with patch("homeassistant.util.dt.now", return_value=dag):
         await hub.lys.tick(); await hass.async_block_till_done()
         st = {r["key"]: r for r in hass.states.get("sensor.ki_lys").attributes["regler"]}
         assert st["soverom"]["status"] == "i_bruk" and st["vaskerom"]["status"] == "venter"
         assert ("turn_off", "light.sov", None) not in kall
-        # noen forlot rommet for 10 min siden
+        # noen forlater rommet nå (kl. 14:00); ti minutter senere skal lyset være slått av
         hass.states.async_set("binary_sensor.sov_bev", "off")
-        hass.states.get("binary_sensor.sov_bev")  # last_changed = nå
         hub.lys.m["pa_siden"]["vaskerom"] = (dag - timedelta(minutes=45)).isoformat()
+    freezer.move_to(dag + timedelta(minutes=10))
     with patch("homeassistant.util.dt.now", return_value=dag + timedelta(minutes=10)):
         await hub.lys.tick(); await hass.async_block_till_done()
     assert ("turn_off", "light.sov", None) in kall and ("turn_off", "light.vask", None) in kall

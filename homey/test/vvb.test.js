@@ -68,8 +68,11 @@ test('utenfor vinduet uten strømtrekk slås releet av etter en stund', () => {
 
 test('noen slår den på midt på dagen: den får varme ferdig', () => {
   const s = oppsett(oslo(2026, 11, 23, 12));
+  s.minutter(2);
   s.bryter = true; s.effekt = 2000;
-  s.minutter(90);
+  const r0 = s.minutter(90);
+  // Loggen sier at det ikke var appen som slo den på
+  assert.deepEqual(r0.bilde.logg.map((h) => [h.paa, h.grunn]), [[true, 'slått på av noe annet enn appen — får varme ferdig']]);
   assert.deepEqual(s.kall, []);
   s.effekt = 3; s.minutter(9);
   assert.deepEqual(s.kall, ['av']);
