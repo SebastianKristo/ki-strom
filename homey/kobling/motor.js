@@ -26,6 +26,35 @@ class MotorKobling {
     this.vaer = new Vaer(...(this.homey.settings.get('vaer') || [[], 0]));
     this.bilde = null;
     this.sistSkrevet = {};      // key → {verdi, ms}
+    this.tellere = {};          // enhet → {kwh, ms, w, steg} — effekt regnet fra kWh-telleren
+  }
+
+  /**
+   * Effekt (W) regnet fra enhetens kWh-teller, for ovner der effektmålingen har hengt seg opp
+   * mens telleren fortsatt går. Snittet siden forrige gang telleren endret seg; null til den
+   * har endret seg to ganger. Står telleren stille lenge nok, trekker ovnen ingenting.
+   */
+  effektFraTeller(enheter, id, naa) {
+    const e = enheter[id];
+    const k = e && e.capabilitiesObj && e.capabilitiesObj.meter_power;
+    const kwh = k ? Number(k.value) : NaN;
+    if (!Number.isFinite(kwh)) return null;
+    const meldt = k.lastUpdated ? Date.parse(k.lastUpdated) : NaN;
+    const ms = Number.isFinite(meldt) && meldt <= naa ? meldt : naa;
+    const t = this.tellere[id];
+    if (!t || kwh < t.kwh) { this.tellere[id] = { kwh, ms, w: null, steg: null, sett: naa }; return null; }
+    if (kwh > t.kwh && ms > t.ms) {
+      const steg = ms - t.ms;
+      this.tellere[id] = { kwh, ms, w: Math.round(((kwh - t.kwh) * 3.6e9) / steg), steg, sett: naa };
+    } else if (kwh === t.kwh && ms > t.ms) {
+      // Telleren meldte samme verdi på nytt: ingenting brukt siden sist.
+      this.tellere[id] = { ...t, ms, w: t.w === null ? null : 0, sett: naa };
+    }
+    const naaT = this.tellere[id];
+    if (naaT.w === null) return naa - naaT.sett > 45 * 60000 ? 0 : null;
+    // Ingen endring på lenge (minst 20 minutter, og godt over det vanlige steget): ovnen står.
+    if (naa - naaT.ms > Math.max(20 * 60000, 2.5 * (naaT.steg || 0))) return 0;
+    return naaT.w;
   }
 
   innstillinger() {
@@ -104,7 +133,10 @@ class MotorKobling {
       // stikkontakt med effektmåling som panelovnen står i). Samme enhet telles bare én gang.
       const maalere = new Map();
       for (const k of (s.effekt || []).concat(s.effektmaalere || [])) if (k && k.enhet && !maalere.has(k.enhet)) maalere.set(k.enhet, k);
-      const effekter = Array.from(maalere.values()).filter((k) => !MotorKobling.effektHenger(enheter, k, naa)).map((k) => MotorKobling.verdi(enheter, { enhet: k.enhet, kap: k.kap || 'measure_power' })).filter((v) => v !== null);
+      // Henger effektmålingen, regnes effekten fra kWh-telleren hvis enheten har en som går.
+      const effekter = Array.from(maalere.values()).map((k) => (MotorKobling.effektHenger(enheter, k, naa)
+        ? this.effektFraTeller(enheter, k.enhet, naa)
+        : MotorKobling.verdi(enheter, { enhet: k.enhet, kap: k.kap || 'measure_power' }))).filter((v) => v !== null);
       // Vindu- og dørsensorer mot ute: åpen hvis minst én er det. Uten sensorer vet vi ikke (null).
       const kontakter = (s.aapning || []).map((k) => {
         const e = enheter[k.enhet];
@@ -304,16 +336,19 @@ class MotorKobling {
       const termostater = (s.termostater || []).map((id) => beskriv(id, 'termostat')).filter((e) => !e.mangler);
       const maalerId = Array.from(new Set((s.effekt || []).concat(s.effektmaalere || []).map((k) => k && k.enhet).filter(Boolean)));
       const maalere = maalerId.map((id) => (termostater.find((t) => t.id === id) || beskriv(id, 'effektmåler'))).filter((e) => !e.mangler && e.kap.measure_power)
-        .map((e) => ({ ...e, henger: MotorKobling.effektHenger(enheter, { enhet: e.id }, naa) }));
+        .map((e) => {
+          const henger = MotorKobling.effektHenger(enheter, { enhet: e.id }, naa);
+          return { ...e, henger, fra_teller_w: henger ? this.effektFraTeller(enheter, e.id, naa) : null };
+        });
       const snitt = Boolean(s.temp && s.temp.enhet === 'snitt');
       const tempId = (!snitt && s.temp && s.temp.enhet && enheter[s.temp.enhet] ? s.temp.enhet : null) || (termostater[0] && termostater[0].id) || null;
       const tempEnhet = tempId ? (termostater.find((t) => t.id === tempId) || beskriv(tempId, 'temperatur')) : null;
-      const kontakter = (s.aapning || []).map((k) => beskriv(k.enhet, 'vindu/dør'));
+      const kontakter = (s.aapning || []).map((k) => ({ ...beskriv(k.enhet, 'vindu/dør'), kontakt: k.kap || 'alarm_contact' }));
       const liste = new Map();
       for (const e of [...termostater, ...maalere, ...(tempEnhet ? [tempEnhet] : []), ...kontakter]) if (!liste.has(e.id)) liste.set(e.id, e);
       const r = {
         key: s.key, navn: s.navn || s.key, sone: s,
-        termostater, maalere,
+        termostater, maalere, kontakter,
         tempkilde: tempEnhet && !tempEnhet.mangler ? { enhet: tempEnhet, kap: (!snitt && s.temp && s.temp.kap) || 'measure_temperature', snitt } : null,
         maaling: maalinger[s.key] || {},
         modell: this.motor.modeller.modell(s.key),
@@ -330,7 +365,7 @@ class MotorKobling {
     const i = this.innstillinger();
     const d = {
       versjon: this.app.manifest.version, ms: naa,
-      rom: rom.map(({ termostater, maalere, tempkilde, ...resten }) => resten),
+      rom: rom.map(({ termostater, maalere, kontakter, tempkilde, ...resten }) => resten),
       motor: {
         aktiv: b.aktiv, skygge: b.skygge, status: b.status, forklaring: b.forklaring, ute: b.ute, vind: b.vind,
         utekilde: i.ute ? 'egen sensor' : 'værvarsel', vindkilde: i.vind ? 'egen måler' : 'værvarsel',
