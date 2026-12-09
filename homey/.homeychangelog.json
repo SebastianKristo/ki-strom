@@ -8,7 +8,7 @@
     "no": "Nytt appikon og ny presentasjon i App Store."
   },
   "0.6.5": {
-    "en": "Choose a separate power meter for a room's heater, for example the smart plug it is connected to.",
-    "no": "Velg en egen effektmåler for ovnen i et rom, for eksempel stikkontakten den står i."
+    "en": "Choose a separate power meter for a room's heater, for example the smart plug it is connected to. Fixed the sensor list in the room settings.",
+    "no": "Velg en egen effektmåler for ovnen i et rom, for eksempel stikkontakten den står i. Rettet sensorlista i rominnstillingene."
   }
 }

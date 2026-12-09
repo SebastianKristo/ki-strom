@@ -19,6 +19,9 @@
     .rutenett { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
     .rutenett label { font-size: 12px; opacity: .8; display: block; }
     .rutenett input, .rutenett select { width: 100%; box-sizing: border-box; }
+    .flervalg { max-height: 190px; overflow-y: auto; border: 1px solid rgba(128,128,128,.4); border-radius: 8px; padding: 4px 10px; margin-top: 4px; }
+    .rutenett .flervalg label { display: flex; align-items: center; gap: 10px; font-size: 14px; opacity: 1; padding: 7px 0; }
+    .rutenett .flervalg input { width: 18px; height: 18px; flex: none; margin: 0; }
     .rutenett input[type=checkbox] { width: auto; margin-right: 6px; }
     .rutenett label:has(input[type=checkbox]) { font-size: 13px; opacity: 1; display: flex; align-items: center; padding-top: 14px; }
     .avansert { margin: 6px 0 16px; border-top: 1px solid rgba(128,128,128,.25); padding-top: 10px; }
@@ -559,6 +562,14 @@
     const valg = (liste, valgt) => liste.map(([id, navn]) => `<option value="${id}"${id === valgt ? ' selected' : ''}>${navn}</option>`).join('');
     const tekst = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
+    /** Avkrysningsliste i en boks som ruller. De valgte står øverst. (Flervalgs-<select> tegnes feil i Homey-appen.) */
+    function flervalg(felt, kap, liste, valgte) {
+      const erValgt = (id) => (valgte || []).some((a) => a.enhet === id);
+      if (!liste.length) return '<p class="hjelp">Ingen slike enheter funnet i Homey.</p>';
+      const sortert = liste.slice().sort((a, b) => Number(erValgt(b.id)) - Number(erValgt(a.id)));
+      return `<div class="flervalg" data-flervalg="${felt}" data-kap="${kap}">${sortert.map((k) => `<label><input type="checkbox" value="${k.id}"${erValgt(k.id) ? ' checked' : ''} /> ${tekst(k.navn)}</label>`).join('')}</div>`;
+    }
+
     function tegnRom() {
       tilstand.rom = rom.length; visSjekkliste();
       el('rom').innerHTML = rom.map((r, n) => `
@@ -576,10 +587,10 @@
             <div><label><input type="checkbox" data-f="styrt"${r.styrt !== false ? ' checked' : ''} /> KI styrer termostaten</label></div>
             <div style="grid-column: 1 / 3"><label><input type="checkbox" data-f="kjoligNatt"${(r.kjoligNatt ?? /sov|bedroom/i.test(`${r.key} ${r.navn || ''}`)) ? ' checked' : ''} /> Kjølig hele natten — varm opp først en time før dagen begynner</label></div>
             ${(r.termostater || []).length > 1 ? `<div style="grid-column: 1 / 3"><label>Juster hver termostat mot rommets temperatur (°C) — f.eks. gulvvarmen litt høyere</label></div>` + (r.termostater || []).map((id, t) => `<div><label>${tekst((r.termostatnavn || [])[t] || `Termostat ${t + 1}`)}</label><input class="homey-form-input" data-forskyv="${id}" type="number" step="0.5" min="-5" max="5" value="${Number((r.forskyvning || {})[id]) || 0}" /></div>`).join('') : ''}
-            <div style="grid-column: 1 / 3"><label>Vindu- og dørsensorer mot ute (hold inne for å velge flere)</label>
-              <select class="homey-form-select" data-f="aapning" data-kap="alarm_contact" multiple size="${Math.min(4, Math.max(2, kontaktsensorer.length))}">${kontaktsensorer.map((k) => `<option value="${k.id}"${(r.aapning || []).some((a) => a.enhet === k.id) ? ' selected' : ''}>${tekst(k.navn)}</option>`).join('')}</select></div>
-            <div style="grid-column: 1 / 3"><label>Effektmåler for ovnen — f.eks. stikkontakten den står i (hold inne for å velge flere)</label>
-              <select class="homey-form-select" data-f="effektmaalere" data-kap="measure_power" multiple size="${Math.min(4, Math.max(2, effektmaalere.length))}">${effektmaalere.map((k) => `<option value="${k.id}"${(r.effektmaalere || []).some((a) => a.enhet === k.id) ? ' selected' : ''}>${tekst(k.navn)}${Number.isFinite(k.verdi) ? ` (${Math.round(k.verdi)} W)` : ''}</option>`).join('')}</select>
+            <div style="grid-column: 1 / 3"><label>Vindu- og dørsensorer mot ute </label>
+              ${flervalg('aapning', 'alarm_contact', kontaktsensorer, r.aapning)}</div>
+            <div style="grid-column: 1 / 3"><label>Effektmåler for ovnen — f.eks. stikkontakten den står i</label>
+              ${flervalg('effektmaalere', 'measure_power', effektmaalere.map((k) => ({ id: k.id, navn: `${k.navn}${Number.isFinite(k.verdi) ? ` (${Math.round(k.verdi)} W)` : ''}` })), r.effektmaalere)}
               <p class="hjelp">${(r.effekt || []).length ? 'Termostaten måler effekt selv. Velg bare en måler i tillegg hvis rommet har en ovn til som står i en stikkontakt med måling.' : 'Termostaten måler ikke effekt. Står ovnen i en stikkontakt med effektmåling, velg den her — da lærer appen rommet mye raskere.'} Måleren bør bare måle ovnen, ikke andre ting.</p></div>
           </div>
           ${laertHtml(r.key)}
@@ -604,10 +615,12 @@
       document.querySelectorAll('#rom .rom').forEach((boks) => {
         const r = rom[Number(boks.dataset.n)];
         boks.querySelectorAll('[data-f]').forEach((e) => {
-          if (e.multiple) r[e.dataset.f] = Array.from(e.selectedOptions).map((o) => ({ enhet: o.value, kap: e.dataset.kap }));
-          else if (e.type === 'checkbox') r[e.dataset.f] = e.checked;
+          if (e.type === 'checkbox') r[e.dataset.f] = e.checked;
           else if (e.type === 'number') r[e.dataset.f] = Number(e.value);
           else r[e.dataset.f] = e.value;
+        });
+        boks.querySelectorAll('[data-flervalg]').forEach((liste) => {
+          r[liste.dataset.flervalg] = Array.from(liste.querySelectorAll('input:checked')).map((o) => ({ enhet: o.value, kap: liste.dataset.kap }));
         });
         const forskyv = boks.querySelectorAll('[data-forskyv]');
         if (forskyv.length) {
