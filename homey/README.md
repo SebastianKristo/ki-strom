@@ -218,6 +218,12 @@ så du kan sende den som push til en bestemt person eller lese den opp på en h�
   til dere kommer. Den bruker da bare strøm til å dekke varmetapet. Du kan i stedet velge «som ellers» eller «slå av».
   På ferie hviler den, og varmer igjen tre timer før dere er ventet hjem og uansett før legionellafristen.
 
+- **Overstyring.** Brukt opp varmtvannet? Overstyr berederen så den slås på med en gang og står på i et antall
+  timer (for eksempel 10 eller 12) eller til et klokkeslett (for eksempel kl. 06:00). Da gjelder verken pris,
+  effekt, vindu eller bortemodus — berederens egen termostat styrer. Etterpå tar automatikken over igjen, og en
+  oppvarming som pågår, får gå ferdig. Du finner den i innstillingene under «Bereder, bil og lys», som velger på
+  Energimotor-enheten, som flow-kort og som knapper i Home Assistant.
+
 - **Varmer alltid ferdig.** Pris, effekt og klokka bestemmer når en oppvarming *starter* — aldri når den slutter.
   Releet slås først av når elementet har trukket strøm og deretter stått uten i tolv minutter, altså når berederens
   egen termostat har koblet ut. Det gjelder også etter fristen: kobler termostaten ut kl. 05:11, slås releet av
@@ -273,7 +279,7 @@ Tallsensorene logges i Homey Insights.
 | --- | --- |
 | **Når** | Kapasitetsvarsel · kapasitetstrinnet endret seg · en time er ferdig · tariffen skiftet · strømprisen endret seg · energimotorens status endret seg · et rom ble senket · bortemodus ble slått av eller på · noen kom hjem · KI Energi har et varsel · KI Energi spør om dere skal bort i helgen · berederen er varm · berederen ble ikke varm til fristen |
 | **Og** | Tariffen er dagtariff · Norgespris er aktiv · kapasitetsvarsel er på · totalprisen er over … · energimotorens status er … · bortemodus er på · alle er borte |
-| **Så** | Overstyr temperaturen i et rom · fjern overstyringen · slå skyggemodus eller bortemodus av eller på · «vi kommer hjem kl. …» · «vi blir borte lenger» · svar på helgespørsmålet · ferie til dato · ferie uten dato · varm opp berederen nå · kjør en full oppvarming av berederen · slå automatisk elbillading av eller på |
+| **Så** | Overstyr temperaturen i et rom · fjern overstyringen · slå skyggemodus eller bortemodus av eller på · «vi kommer hjem kl. …» · «vi blir borte lenger» · svar på helgespørsmålet · ferie til dato · ferie uten dato · varm opp berederen nå · la berederen stå på i … timer · la berederen stå på til kl. … · avbryt overstyringen av berederen · kjør en full oppvarming av berederen · slå automatisk elbillading av eller på |
 
 ## Home Assistant
 
@@ -308,7 +314,7 @@ bortemodus. Svarer ikke Homey, blir entitetene utilgjengelige og kommer tilbake 
 | GET | `/hus` | Modus, personer, hjemkomst, bereder, håndklevarmer og vaner |
 | GET / PUT | `/husinnstillinger` | Personer, bortemodus, bereder og håndklevarmer |
 | GET | `/personkilder`, `/brytere`, `/alleenheter` | Til oppsettet |
-| POST | `/bortemodus`, `/hjemkomst`, `/forleng`, `/bereder` | `{paa}` / `{tid}` / – / `{handling, minutter}` |
+| POST | `/bortemodus`, `/hjemkomst`, `/forleng`, `/bereder` | `{paa}` / `{tid}` / – / `{handling, minutter}` — `handling` er `boost`, `paa` (med `timer` eller `til: "06:00"`), `avbryt` eller `tving` |
 | POST | `/helg`, `/ferie` | `{svar: "bort" eller "hjemme"}` / `{til}` (tidspunkt, eller tomt) |
 
 ## Feilsøking

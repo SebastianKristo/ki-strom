@@ -146,7 +146,7 @@ module.exports = {
 
   /** body: { handling: 'boost' | 'avbryt' | 'tving', minutter } */
   async bereder({ homey, body }) {
-    homey.app.hus.berederHandling(body.handling, body.minutter);
+    homey.app.hus.berederHandling(body.handling, { minutter: body.minutter, timer: body.timer, til: body.til });
     const svar = { ok: true };
     await homey.app.regnNaa();
     return svar;

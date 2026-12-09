@@ -1,7 +1,7 @@
 {
   "_comment": "Bygget av scripts/lag-app-json.js — ikke rediger for hånd.",
   "id": "no.kristo.kienergi",
-  "version": "0.6.2",
+  "version": "0.6.3",
   "compatibility": ">=12.3.0",
   "sdk": 3,
   "platforms": [
@@ -990,6 +990,68 @@
         "no": "Bortemodus av",
         "en": "Away mode off"
       }
+    },
+    "ki_bereder_overstyr": {
+      "type": "enum",
+      "title": {
+        "no": "Overstyr berederen",
+        "en": "Override water heater"
+      },
+      "getable": true,
+      "setable": true,
+      "uiComponent": "picker",
+      "icon": "/assets/ikoner/bereder.svg",
+      "values": [
+        {
+          "id": "av",
+          "title": {
+            "no": "Automatisk",
+            "en": "Automatic"
+          }
+        },
+        {
+          "id": "t2",
+          "title": {
+            "no": "På i 2 timer",
+            "en": "On for 2 hours"
+          }
+        },
+        {
+          "id": "t6",
+          "title": {
+            "no": "På i 6 timer",
+            "en": "On for 6 hours"
+          }
+        },
+        {
+          "id": "t10",
+          "title": {
+            "no": "På i 10 timer",
+            "en": "On for 10 hours"
+          }
+        },
+        {
+          "id": "t12",
+          "title": {
+            "no": "På i 12 timer",
+            "en": "On for 12 hours"
+          }
+        },
+        {
+          "id": "kl6",
+          "title": {
+            "no": "På til kl. 06:00",
+            "en": "On until 06:00"
+          }
+        },
+        {
+          "id": "annet",
+          "title": {
+            "no": "Overstyrt",
+            "en": "Overridden"
+          }
+        }
+      ]
     }
   },
   "widgets": {
@@ -1083,6 +1145,7 @@
         "onoff",
         "ki_skyggemodus",
         "ki_bortemodus",
+        "ki_bereder_overstyr",
         "measure_temperature",
         "ki_motor_status",
         "ki_motor_forklaring",
@@ -1826,6 +1889,66 @@
             ]
           }
         ]
+      },
+      {
+        "id": "bereder_paa_timer",
+        "title": {
+          "no": "Overstyr berederen: stå på i … timer",
+          "en": "Override the water heater: stay on for … hours"
+        },
+        "titleFormatted": {
+          "no": "La berederen stå på i [[timer]] timer",
+          "en": "Keep the water heater on for [[timer]] hours"
+        },
+        "hint": {
+          "no": "Releet står på uansett pris, effekt og bortemodus, og berederens egen termostat styrer. Etterpå tar automatikken over igjen.",
+          "en": "The relay stays on regardless of price, capacity and away mode. Afterwards the automation takes over again."
+        },
+        "args": [
+          {
+            "name": "timer",
+            "type": "number",
+            "min": 1,
+            "max": 48,
+            "step": 1,
+            "placeholder": {
+              "no": "10",
+              "en": "10"
+            }
+          }
+        ]
+      },
+      {
+        "id": "bereder_paa_til",
+        "title": {
+          "no": "Overstyr berederen: stå på til klokka …",
+          "en": "Override the water heater: stay on until …"
+        },
+        "titleFormatted": {
+          "no": "La berederen stå på til kl. [[tid]]",
+          "en": "Keep the water heater on until [[tid]]"
+        },
+        "hint": {
+          "no": "Neste gang klokka er det valgte tidspunktet. Releet står på uansett pris, effekt og bortemodus.",
+          "en": "The next time the clock shows the chosen time. The relay stays on regardless of price, capacity and away mode."
+        },
+        "args": [
+          {
+            "name": "tid",
+            "type": "time",
+            "placeholder": {
+              "no": "06:00",
+              "en": "06:00"
+            }
+          }
+        ]
+      },
+      {
+        "id": "bereder_avbryt",
+        "title": {
+          "no": "Avbryt overstyringen av berederen",
+          "en": "Cancel the water heater override"
+        }
       },
       {
         "id": "bereder_tving",

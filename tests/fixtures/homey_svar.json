@@ -254,6 +254,7 @@
    "bereder": {
     "status": "Boost",
     "forklaring": "Boost — varmer nå.",
+    "overstyrt_til": null,
     "bryter": true,
     "effekt_w": 0,
     "varmer": false,
@@ -350,6 +351,7 @@
   "bereder": {
    "status": "Boost",
    "forklaring": "Boost — varmer nå.",
+   "overstyrt_til": null,
    "bryter": true,
    "effekt_w": 0,
    "varmer": false,

@@ -325,6 +325,19 @@ test('appen starter, leser måleren, fyller enheten og svarer på API-et', async
   // --- Elbillading og lys ---
   // Berederen står i boost og holder av 2 kW; da er det ikke plass til bilen. Avbryt boosten først.
   await api.bereder({ homey, body: { handling: 'avbryt' } });
+  // Overstyring: fra API, fra velgeren på Energimotor-enheten og fra flow-kort
+  await api.bereder({ homey, body: { handling: 'paa', timer: 10 } });
+  assert.match((await api.hus({ homey })).bereder.forklaring, /Overstyrt: står på til kl\./);
+  assert.equal(mv.ki_bereder_overstyr, 'annet');
+  await lyttere.ki_bereder_overstyr('t12');
+  const til12 = Date.parse((await api.hus({ homey })).bereder.overstyrt_til);
+  assert.ok(Math.abs(til12 - Date.now() - 12 * 3600000) < 60000);
+  await homey.handlinger.bereder_paa_til({ tid: '06:00' });
+  assert.ok(Date.parse((await api.hus({ homey })).bereder.overstyrt_til) - Date.now() <= 24 * 3600000);
+  await assert.rejects(async () => api.bereder({ homey, body: { handling: 'paa' } }), /antall timer/);
+  await lyttere.ki_bereder_overstyr('av');
+  assert.equal((await api.hus({ homey })).bereder.overstyrt_til, null);
+  assert.equal(mv.ki_bereder_overstyr, 'av');
   homey.skrevet.length = 0;
   assert.ok((await api.alleEnheter({ homey })).find((e) => e.id === 'lader').kap.some((k) => k.id === 'target_current' && k.kanSettes));
   await api.settHusinnstillinger({ homey, body: {
@@ -431,7 +444,7 @@ test('måleren leses også når den ikke melder selv, og et register som står s
 test('app.json er bygget fra tabellene', () => {
   const { MOTOR_SENSORER } = require('../lib/sensorer');
   assert.deepEqual(manifest.drivers[0].capabilities, ['measure_power', ...SENSORER.map((s) => s.id)]);
-  assert.deepEqual(manifest.drivers[1].capabilities, ['onoff', 'ki_skyggemodus', 'ki_bortemodus', 'measure_temperature', ...MOTOR_SENSORER.map((s) => s.id)]);
+  assert.deepEqual(manifest.drivers[1].capabilities, ['onoff', 'ki_skyggemodus', 'ki_bortemodus', 'ki_bereder_overstyr', 'measure_temperature', ...MOTOR_SENSORER.map((s) => s.id)]);
   for (const s of [...SENSORER, ...MOTOR_SENSORER]) assert.ok(manifest.capabilities[s.id], s.id);
   const api = require('../api');
   assert.deepEqual(Object.keys(manifest.api).sort(), Object.keys(api).sort());

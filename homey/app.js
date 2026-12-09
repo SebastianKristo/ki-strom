@@ -335,6 +335,9 @@ module.exports = class KiEnergiApp extends Homey.App {
     });
     handling('ferie_uten_dato', () => this.hus.settFerie(null));
     handling('bereder_boost', (args) => this.hus.berederHandling('boost', args.minutter));
+    handling('bereder_paa_timer', (args) => this.hus.berederHandling('paa', { timer: args.timer }));
+    handling('bereder_paa_til', (args) => this.hus.berederHandling('paa', { til: args.tid }));
+    handling('bereder_avbryt', () => this.hus.berederHandling('avbryt'));
     handling('bereder_tving', () => this.hus.berederHandling('tving'));
     handling('sett_ladeautomatikk', (args) => { this.hus.settInnstillinger({ lading: { automatikk: args.modus === 'paa' } }); });
     this.homey.flow.getConditionCard('bortemodus_er_paa').registerRunListener(async () => Boolean(this.hus.hus.t.borte));

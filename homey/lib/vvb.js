@@ -23,6 +23,12 @@ const { minutter, mellom } = require('./program');
 const TIME_MS = 3600000;
 const DOGN_MS = 86400000;
 
+/** «06:00» i norsk tid. */
+function klokke(ms) {
+  const d = osloDeler(ms);
+  return `${String(d.time).padStart(2, '0')}:${String(d.minutt).padStart(2, '0')}`;
+}
+
 const STANDARD = {
   bryter: null,                 // {enhet, kap} — onoff på releet
   effekt: null,                 // {enhet, kap} — measure_power
@@ -72,6 +78,11 @@ class Bereder {
   // ------------------------------------------------------------------
   //  Avledet
   // ------------------------------------------------------------------
+  /** Overstyrt av brukeren: releet står på til dette tidspunktet, uansett pris, effekt og bortemodus. */
+  overstyrt(ms) {
+    return Boolean(this.m.paa_til) && this.m.paa_til > ms;
+  }
+
   iVindu(ms) {
     const d = osloDeler(ms);
     return mellom(minutter(this.i.vinduStart, 22 * 60), minutter(this.i.klarInnen, 5 * 60), d.time * 60 + d.minutt);
@@ -233,6 +244,8 @@ class Bereder {
     const tvang = this.forfalt(ms) || m.tvungen;
     const boost = this.boostAktiv(ms);
     if (i.alltidPa) return { paa: true, grunn: 'alltid på' };
+    // --- Overstyrt: står på til tidspunktet brukeren valgte, og termostaten i berederen styrer ---
+    if (this.overstyrt(ms)) return { paa: true, grunn: `overstyrt — står på til kl. ${klokke(m.paa_til)}` };
     if (!i.prisstyring && !tvang && !boost) return { paa: bryterPa, grunn: 'automatikken er av' };
 
     // --- Tomt hus: stå på, og la berederens egen termostat styre ---
@@ -305,6 +318,15 @@ class Bereder {
     if (!bryter) m.syklus = false;
     m.siste_bryter = bryter;
 
+    // Overstyringen er over. Med automatikken på tar de vanlige reglene over (en oppvarming som
+    // pågår, får gå ferdig). Med automatikken av er det ingen som slår av etterpå, så det gjøres
+    // her — men aldri midt i en oppvarming: da venter vi til termostaten har koblet ut.
+    let overstyringSlutt = false;
+    if (m.paa_til && ms >= m.paa_til) {
+      if (!i.prisstyring && !i.alltidPa && bryter && m.har_trukket && !m.var_mettet) m.paa_til = ms + 5 * 60000;
+      else { m.paa_til = null; overstyringSlutt = !i.prisstyring && !i.alltidPa; }
+    }
+
     const aktiv = effektW !== null && effektW > i.terskelW;
     if (effektW !== null) {
       if (aktiv) m.under_siden = null; else if (m.under_siden === null) m.under_siden = ms;
@@ -322,10 +344,10 @@ class Bereder {
       m.legionella_varslet = false;
       m.uten_effekt = 0;
       // Hvor lang tid en oppvarming tar, læres bare av oppvarminger som startet fra av.
-      if (min >= 10 && !this.staarPaaBorte(kontekst)) m.varigheter = [...m.varigheter, min].slice(-5);
+      if (min >= 10 && !this.staarPaaBorte(kontekst) && !this.overstyrt(ms)) m.varigheter = [...m.varigheter, min].slice(-5);
       if (this.boostAktiv(ms)) m.boost_til = ms;            // boosten har gjort jobben sin
       hendelser.push({ type: 'mettet', tekst: `Berederen er varm etter ${min} minutter. Legionellasikringen er bekreftet.` });
-      if (i.prisstyring && !i.alltidPa && !this.staarPaaBorte(kontekst)) paa = false;
+      if (i.prisstyring && !i.alltidPa && !this.staarPaaBorte(kontekst) && !this.overstyrt(ms)) paa = false;
     }
     m.var_mettet = Boolean(mettet);
 
@@ -353,8 +375,11 @@ class Bereder {
     if (!m.billige_ms || ms - m.billige_ms >= 15 * 60000) { m.billige = this.billigeTimer(ms, spot); m.billige_ms = ms; }
 
     const valg = this.avgjor(ms, bryter, effektW, kontekst);
-    const styrer = i.prisstyring || this.boostAktiv(ms) || m.tvungen || this.forfalt(ms);
-    if (paa === null && styrer) {
+    const styrer = i.prisstyring || this.boostAktiv(ms) || m.tvungen || this.forfalt(ms) || this.overstyrt(ms);
+    if (overstyringSlutt && bryter && !m.tvungen && !this.forfalt(ms) && !this.boostAktiv(ms)) {
+      paa = false;
+      valg.grunn = 'overstyringen er over';
+    } else if (paa === null && styrer) {
       if (valg.paa && !bryter) paa = true;
       else if (!valg.paa && bryter) {
         paa = false;
@@ -367,7 +392,7 @@ class Bereder {
       }
     }
     if (paa !== null) {
-      const grunn = mettet && !valg.paa ? `termostaten koblet ut etter ${m.startet ? Math.round((ms - m.startet) / 60000) : 0} min` : valg.grunn;
+      const grunn = overstyringSlutt ? valg.grunn : mettet && !valg.paa ? `termostaten koblet ut etter ${m.startet ? Math.round((ms - m.startet) / 60000) : 0} min` : valg.grunn;
       m.logg = m.logg.concat([{ ms, paa, grunn }]).slice(-12);
       if (paa) { m.syklus = true; m.ba_om_paa_ms = ms; }
     }
@@ -379,7 +404,9 @@ class Bereder {
     if (!this.konfigurert() || bryter === null) return { kw: 0, maa: false };
     const nominell = Number(this.i.nominellKw) || 2;
     if (this.m.var_aktiv) return { kw: Math.max((effektW || 0) / 1000, nominell * 0.9), maa: true };
-    if (this.m.var_mettet || this.borteSparing(ms, kontekst)[0]) return { kw: 0, maa: false };
+    if (this.m.var_mettet) return { kw: 0, maa: false };
+    if (this.overstyrt(ms)) return { kw: nominell, maa: true };
+    if (this.borteSparing(ms, kontekst)[0]) return { kw: 0, maa: false };
     if (this.forfalt(ms) || this.m.tvungen || this.maaRekke(ms, kontekst)) return { kw: nominell, maa: true };
     if (this.borVarme(ms, bryter, effektW, kontekst)) return { kw: nominell, maa: false };
     if (this.iVindu(ms)) return { kw: nominell * 0.5, maa: false };
@@ -395,6 +422,7 @@ class Bereder {
     if (feil) { status = 'Svarer ikke'; forklaring = feil; }
     else if (m.kritisk) { status = 'Feil'; forklaring = 'Har stått på uten å trekke strøm. Sjekk sikring og element.'; }
     else if (m.var_aktiv) { status = 'Varmer'; forklaring = 'Varmer. Slås ikke av før berederens egen termostat har koblet ut.'; }
+    else if (this.overstyrt(ms)) { status = 'Overstyrt på'; forklaring = bryter && m.var_mettet ? 'Vannet er varmt.' : 'Elementet trekker ikke strøm akkurat nå.'; }
     else if (bryter && m.syklus && m.har_trukket && !m.var_mettet) { status = 'Venter på termostaten'; forklaring = `Elementet trekker ikke strøm. Slås av når det har vart i ${this.i.metningMinutter} minutter.`; }
     else if (bryter && this.staarPaaBorte(kontekst)) { status = 'På (tomt hus)'; forklaring = 'Huset er tomt: berederen står på, og dens egen termostat holder vannet varmt til dere kommer.'; }
     else if (m.var_mettet) { status = 'Varm'; forklaring = 'Termostaten har koblet ut — vannet er på settpunkt.'; }
@@ -407,8 +435,10 @@ class Bereder {
     else if (this.ferdigIVinduet(ms)) { status = 'Ferdig for i natt'; forklaring = `Neste vindu åpner kl. ${this.i.vinduStart}.`; }
     else if (this.iVindu(ms)) { status = 'Venter på start'; forklaring = kontekst && kontekst.trangt ? 'I vinduet, men timen er for trang akkurat nå.' : 'I vinduet, venter på start.'; }
     else { status = 'Venter på vinduet'; forklaring = `Vinduet åpner kl. ${this.i.vinduStart}.`; }
+    if (this.overstyrt(ms) && !feil) forklaring = `${forklaring} Overstyrt: står på til kl. ${klokke(m.paa_til)}, og berederens egen termostat styrer.`;
     return {
       status, forklaring,
+      overstyrt_til: this.overstyrt(ms) ? new Date(m.paa_til).toISOString() : null,
       bryter, effekt_w: effektW, varmer: m.var_aktiv, mettet: m.var_mettet,
       dager_siden_varm: d === null ? null : Math.round(d * 10) / 10,
       legionella_ok: this.legionellaOk(ms), forfalt: this.forfalt(ms), tvungen: m.tvungen,
@@ -438,7 +468,27 @@ class Bereder {
 
   boost(ms, min = 60) { this.m.boost_til = ms + min * 60000; }
 
-  avbrytBoost(ms) { this.m.boost_til = ms; }
+  /** Overstyr: stå på i `timer` timer fra nå (0,25–48). */
+  staaPaa(ms, timer) {
+    const t = Number(timer);
+    if (!Number.isFinite(t) || t <= 0) throw new Error('Oppgi antall timer.');
+    this.m.paa_til = ms + Math.min(48, Math.max(0.25, t)) * TIME_MS;
+    return this.m.paa_til;
+  }
+
+  /** Overstyr: stå på til klokka er `tid` («06:00») neste gang, norsk tid. */
+  staaPaaTil(ms, tid) {
+    const treff = /^(\d{1,2})[:.](\d{2})$/.exec(String(tid || '').trim());
+    if (!treff || Number(treff[1]) > 23 || Number(treff[2]) > 59) throw new Error('Oppgi et klokkeslett, for eksempel 06:00.');
+    const d = osloDeler(ms);
+    let til = osloTilUtc(d.aar, d.mnd, d.dag, Number(treff[1]), Number(treff[2]));
+    if (til <= ms + 60000) til += DOGN_MS;
+    this.m.paa_til = til;
+    return til;
+  }
+
+  /** Avbryter boost og overstyring. En oppvarming som pågår, får likevel gå ferdig. */
+  avbrytBoost(ms) { this.m.boost_til = ms; this.m.paa_til = null; }
 
   tvingSyklus() { this.m.tvungen = true; }
 }
