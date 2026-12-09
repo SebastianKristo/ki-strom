@@ -122,6 +122,7 @@ const app = {
     ferie: { method: 'POST', path: '/ferie' },
     bereder: { method: 'POST', path: '/bereder' },
     alleEnheter: { method: 'GET', path: '/alleenheter' },
+    diagnose: { method: 'GET', path: '/diagnose' },
   },
   capabilities: kapabiliteter,
   widgets: Object.fromEntries(fs.readdirSync(path.join(__dirname, '..', 'widgets')).map((id) => [id,

@@ -10,5 +10,9 @@
   "0.6.5": {
     "en": "Choose a separate power meter for a room's heater, for example the smart plug it is connected to. Fixed the sensor list in the room settings.",
     "no": "Velg en egen effektmåler for ovnen i et rom, for eksempel stikkontakten den står i. Rettet sensorlista i rominnstillingene."
+  },
+  "0.6.6": {
+    "en": "New diagnosis box in the settings: explains why a room is not learned, with a report you can copy.",
+    "no": "Ny diagnoseboks i innstillingene: forklarer hvorfor et rom ikke læres, med en rapport du kan kopiere."
   }
 }

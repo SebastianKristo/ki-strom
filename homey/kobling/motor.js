@@ -252,6 +252,75 @@ class MotorKobling {
   }
 
   /** Glem det som er lært om et rom (eller alle): 'laering' = rommodellen, 'justering' = dine justeringer. */
+  /**
+   * Diagnose: alt appen vet om hvert rom og enhetene i det, funnene om hvorfor et rom ikke
+   * læres, og en rapport i klartekst. Leser enhetene på nytt fra Homey.
+   */
+  async diagnose(naa = Date.now()) {
+    const { funn, somTekst } = require('../lib/diagnose');
+    const api = await this.app.api();
+    const enheter = await api.devices.getDevices();
+    const maalinger = this.maalinger(enheter);
+    const beskriv = (id, rolle) => {
+      const e = enheter[id];
+      if (!e) return { id, rolle, navn: `(finnes ikke: ${id})`, tilgjengelig: false, mangler: true, kap: {} };
+      return {
+        id, rolle, navn: e.name, klasse: e.class, driver: e.driverId || e.driverUri || null,
+        tilgjengelig: e.available !== false, utilgjengelig: e.unavailableMessage || null,
+        kap: Object.fromEntries(Object.entries(e.capabilitiesObj || {}).map(([kid, k]) => [kid, {
+          verdi: k.value ?? null, enhet: k.units || null, min: k.min ?? null, maks: k.max ?? null, steg: k.step ?? null,
+          oppdatert: k.lastUpdated ? Date.parse(k.lastUpdated) || null : null,
+        }])),
+      };
+    };
+    const rom = this.motor.soner().map((s) => {
+      const termostater = (s.termostater || []).map((id) => beskriv(id, 'termostat')).filter((e) => !e.mangler);
+      const maalerId = Array.from(new Set((s.effekt || []).concat(s.effektmaalere || []).map((k) => k && k.enhet).filter(Boolean)));
+      const maalere = maalerId.map((id) => (termostater.find((t) => t.id === id) || beskriv(id, 'effektmåler'))).filter((e) => !e.mangler && e.kap.measure_power);
+      const tempId = (s.temp && s.temp.enhet) || (termostater[0] && termostater[0].id) || null;
+      const tempEnhet = tempId ? (termostater.find((t) => t.id === tempId) || beskriv(tempId, 'temperatur')) : null;
+      const kontakter = (s.aapning || []).map((k) => beskriv(k.enhet, 'vindu/dør'));
+      const liste = new Map();
+      for (const e of [...termostater, ...maalere, ...(tempEnhet ? [tempEnhet] : []), ...kontakter]) if (!liste.has(e.id)) liste.set(e.id, e);
+      const r = {
+        key: s.key, navn: s.navn || s.key, sone: s,
+        termostater, maalere,
+        tempkilde: tempEnhet && !tempEnhet.mangler ? { enhet: tempEnhet, kap: (s.temp && s.temp.kap) || 'measure_temperature' } : null,
+        maaling: maalinger[s.key] || {},
+        modell: this.motor.modeller.modell(s.key),
+        raa: this.motor.modeller.diagnose(s.key),
+        tid: this.motor.t.diag[s.key] || null,
+        styring: this.motor.t.sp[s.key] || null,
+        enheter: Array.from(liste.values()),
+      };
+      r.funn = funn(r, naa);
+      return r;
+    });
+    const b = this.bilde || {};
+    const k = this.app.bilde || {};
+    const i = this.innstillinger();
+    const d = {
+      versjon: this.app.manifest.version, ms: naa,
+      rom: rom.map(({ termostater, maalere, tempkilde, ...resten }) => resten),
+      motor: {
+        aktiv: b.aktiv, skygge: b.skygge, status: b.status, forklaring: b.forklaring, ute: b.ute, vind: b.vind,
+        utekilde: i.ute ? 'egen sensor' : 'værvarsel', vindkilde: i.vind ? 'egen måler' : 'værvarsel',
+        budsjett: b.budsjett || null, plan_spart_kr: b.plan_spart_kr ?? null,
+        valg: Object.fromEntries(['kapasitetIPlan', 'holdManuelle', 'laerAvJusteringer', 'korreksjonTimer', 'vinduPauseMin', 'kjoligNattForvarmMin'].map((n) => [n, i[n]])),
+      },
+      strom: {
+        nettselskap: k.nettselskap, prisomraade: k.prisomraade,
+        tariff: k.nettleie && k.nettleie.tariff, kapasitetstrinn: k.nettleie && k.nettleie.kapasitetstrinn,
+        snitt_topp_kw: k.nettleie && k.nettleie.snitt_topp_kw, topper: k.nettleie && k.nettleie.topper,
+        maalt_fra: k.nettleie && k.nettleie.maalt_fra,
+        time: k.time || null, maaler: k.maaler || null, problemer: k.problemer || [], merknader: k.merknader || [],
+      },
+      bereder: (this.app.hus.bilde && this.app.hus.bilde.bereder) || null,
+      logg: (this.motor.t.logg || []).slice(-15).reverse(),
+    };
+    return { ...d, tekst: somTekst(d) };
+  }
+
   glem(hva, key) {
     if (hva === 'justering') this.motor.glemJusteringer(key || null);
     else this.motor.glemLaering(key || null);
