@@ -6,6 +6,7 @@
  */
 
 const { solmot } = require('../lib/sol');
+const { blokkVed } = require('../lib/rommodell');
 
 const MIN = 60000;
 const LAT = 59.91;
@@ -29,7 +30,7 @@ class Simrom {
    * @param {object} valg {start, opplosning (°C), stoy (°C), fro}
    */
   constructor(sann, valg = {}) {
-    this.sann = { kv: 0, sol: { ost: 0, sor: 0, vest: 0 }, g: 0, d: 0, treghet: 0, effektKw: 1, ...sann };
+    this.sann = { kv: 0, sol: { ost: 0, sor: 0, vest: 0 }, g: 0, d: 0, kn: 0, blokk: [0, 0, 0, 0], treghet: 0, effektKw: 1, ...sann };
     this.T = valg.start ?? 20;
     this.ueff = 0;
     this.opplosning = valg.opplosning ?? 0.5;
@@ -50,7 +51,7 @@ class Simrom {
   }
 
   /** Ett minutt. `settpunkt` styrer termostaten (hysterese ±0,3 °C); `aapen` = vindu åpent. */
-  steg(ms, settpunkt, vaer, aapen = false) {
+  steg(ms, settpunkt, vaer, aapen = false, nabo = null) {
     const s = this.sann;
     if (this.T < settpunkt - 0.3) this.paa = true;
     else if (this.T > settpunkt + 0.3) this.paa = false;
@@ -60,7 +61,8 @@ class Simrom {
     const sol = solmot(ms, LAT, LON, vaer.sky);
     const diff = this.T - vaer.ute;
     const dT = s.r * this.ueff - (s.k + s.kv * vaer.vind + (aapen ? s.d : 0)) * diff
-      + s.sol.ost * sol.ost + s.sol.sor * sol.sor + s.sol.vest * sol.vest + s.g;
+      + s.sol.ost * sol.ost + s.sol.sor * sol.sor + s.sol.vest * sol.vest + s.g
+      + (nabo === null ? 0 : s.kn * (nabo - this.T)) + s.blokk[blokkVed(ms)];
     this.T += dT * dt;
     this.kwh += u * s.effektKw * dt;
     return { u, effektW: u * s.effektKw * 1000, sol };

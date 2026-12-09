@@ -27,10 +27,11 @@ function laer(sann, dager, valg = {}) {
     const v = Simrom.vaer(ms);
     const time = new Date(ms).getUTCHours();
     const aapen = Boolean(valg.lufting) && time === 7 && new Date(ms).getUTCMinutes() < 20;
-    const s = rom.steg(ms, time >= 5 && time < 22 ? 22 : 18, v, aapen);
+    const nabo = valg.nabo ? valg.nabo(ms) : null;
+    const s = rom.steg(ms, time >= 5 && time < 22 ? 22 : 18, v, aapen, nabo);
     let temp = rom.maalt();
     if (valg.feilmaalinger && n % 997 === 0) temp += 4;          // en måling helt på jordet i ny og ne
-    m.observer('rom', { ms, temp, ute: v.ute, u: valg.utenEffekt ? null : s.u, vind: v.vind, sol: s.sol, aapen, effektKw: s.effektW / 1000 });
+    m.observer('rom', { ms, temp, ute: v.ute, u: valg.utenEffekt ? null : s.u, vind: v.vind, sol: s.sol, aapen, effektKw: s.effektW / 1000, nabo: valg.blind ? null : nabo });
     if (valg.hverDag && n % 1440 === 1439) valg.hverDag((n + 1) / 1440, m.modell('rom'));
   }
   return m;
@@ -238,7 +239,7 @@ test('et rom er ikke lært før tallene er til å stole på, og teksten sier hvo
   assert.match(innsiktTekst(klemt, 1), /for usikre til å planlegge etter/);
   // Mange vinduer, men stor usikkerhet (etter gjentatt omlæring)
   const tilstand = ferdigLaert({ r: 1.4, k: 0.05 });
-  for (const k of tilstand.kand) { k.P[0] = 4; k.P[9] = 0.64; }
+  for (const k of tilstand.kand) { k.P[0] = 4; k.P[13] = 0.64; }
   tilstand.s2 = 0.5;
   const usikker = new Rommodeller({ rom: { r: tilstand } }).modell('r');
   assert.equal(usikker.laert, false);
@@ -253,4 +254,57 @@ test('et rom er ikke lært før tallene er til å stole på, og teksten sier hvo
   assert.match(innsiktTekst(bommer, 1), /varme appen ikke ser/);
   // For få vinduer: som før
   assert.match(innsiktTekst(new Rommodeller({ rom: { r: { ...ferdigLaert({ r: 2.0, k: 0.05 }), n: 5 } } }).modell('r'), 1), /5 av 12 målevinduer/);
+});
+
+// ----------------------------------------------------------------------
+//  Naborom, døgnprofil og treff tre timer fram
+// ----------------------------------------------------------------------
+test('varme fra naborom læres, og modellen treffer bedre tre timer fram enn uten', () => {
+  // Rommet får mye varme fra resten av huset, som er varmt om dagen og kjølig om natta.
+  const sann = { r: 2.2, k: 0.03, kn: 0.12 };
+  const nabo = (ms) => 21 + 3 * Math.sin((2 * Math.PI * (ms / TIME - 15)) / 24);
+  const med = laer(sann, 10, { nabo, opplosning: 0.1 }).modell('rom');
+  const uten = laer(sann, 10, { nabo, opplosning: 0.1, blind: true }).modell('rom');
+  naer(med.kn, 0.12, 0.04, 'kn');
+  naer(med.k, 0.03, 0.02, 'k');
+  assert.ok(med.feil3 !== null && med.feil3 < 0.6, `feil3 med: ${med.feil3}`);
+  assert.ok(med.feil3 < uten.feil3 * 0.8, `med ${med.feil3}, uten ${uten.feil3}`);
+  assert.equal(med.laert, true, med.mangler);
+});
+
+test('gratisvarme som følger døgnet læres per tidsrom', () => {
+  // Kveldene er varme (folk, matlaging), nettene uten tilskudd.
+  const m = laer({ r: 2.2, k: 0.06, blokk: [0, 0, 0.1, 0.7] }, 12, { opplosning: 0.1 }).modell('rom');
+  assert.ok(m.blokk[3] > 0.35 && m.blokk[3] > m.blokk[1] + 0.25, JSON.stringify(m.blokk));
+  naer(m.r, 2.2, 0.5, 'r');
+  assert.equal(m.laert, true, m.mangler);
+});
+
+test('et vanlig rom dømmes som lært på treffet tre timer fram, også med grov termostat', () => {
+  const m = laer({ r: 2.0, k: 0.05 }, 6).modell('rom');
+  assert.ok(m.feil3 !== null && m.feil3 < 0.6, `feil3: ${m.feil3}`);
+  assert.equal(m.laert, true);
+});
+
+test('det rommet har lært i forrige versjon av modellen, beholdes', () => {
+  const { VERSJON } = require('../lib/rommodell');
+  const ny = laer({ r: 2.0, k: 0.05 }, 4);
+  // Lag tilstanden slik versjon 2 lagret den: åtte ledd.
+  const gammel = JSON.parse(JSON.stringify(ny.m.rom.rom));
+  gammel.v = 2;
+  for (const k of gammel.kand) {
+    const P = [];
+    for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) P.push(k.P[i * 12 + j]);
+    k.P = P; k.th = k.th.slice(0, 8);
+  }
+  const m = new Rommodeller({ rom: { rom: gammel }, vindu: { rom: { sum: {} } } });
+  const etter = m.modell('rom');
+  assert.equal(m.m.rom.rom.v, VERSJON);
+  naer(etter.r, ny.modell('rom').r, 0.001);
+  naer(etter.k, ny.modell('rom').k, 0.0001);
+  assert.equal(etter.n, ny.modell('rom').n);
+  assert.deepEqual([etter.kn, etter.blokk], [0, [0, 0, 0, 0]]);
+  // … og den lærer videre uten å snuble
+  m.observer('rom', { ms: 1e12, temp: 20, ute: 0, u: 0, nabo: 21 });
+  m.observer('rom', { ms: 1e12 + 60000, temp: 20, ute: 0, u: 0, nabo: 21 });
 });

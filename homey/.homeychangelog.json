@@ -38,5 +38,9 @@
   "0.6.16": {
     "en": "The diagnosis now points out door sensors that have been silent for weeks.",
     "no": "Diagnosen sier nå fra om dørsensorer som ikke har meldt noe på ukevis."
+  },
+  "0.7.0": {
+    "en": "Smarter room model: learns heat from the rest of the house and how free heat varies through the day, and is judged on how well it predicts three hours ahead. New savings report per month.",
+    "no": "Smartere rommodell: lærer varmen fra resten av huset og hvordan gratisvarmen varierer gjennom døgnet, og dømmes på hvor godt den treffer tre timer fram. Ny sparerapport per måned."
   }
 }
