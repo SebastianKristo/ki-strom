@@ -165,6 +165,9 @@ class Rommodeller {
     return true;
   }
 
+  /** Forkast det påbegynte målevinduet (temperaturen leses fra en ny føler). */
+  brytVindu(key) { delete this.m.vindu[key]; }
+
   _nyttVindu(ms, temp, naa, kant, t0 = temp) {
     return { ms0: ms, t0, sistMs: ms, sistT: temp, kant, forrige: naa, sum: { diff: 0, vd: 0, ost: 0, sor: 0, vest: 0, ad: 0, u: TREGHETER.map(() => 0) } };
   }

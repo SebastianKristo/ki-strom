@@ -7,7 +7,12 @@
 
 const TIME_MS = 3600000;
 const tall = (v, n = 1) => (Number.isFinite(v) ? String(Math.round(v * 10 ** n) / 10 ** n).replace('.', ',') : '–');
-const kl = (ms) => new Date(ms).toLocaleString('no', { timeZone: 'Europe/Oslo', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+// Året tas med når det ikke er i år: «4. sep.» kan ellers være over et år gammelt.
+const kl = (ms) => new Date(ms).toLocaleString('no', {
+  timeZone: 'Europe/Oslo', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
+  ...(new Date(ms).getUTCFullYear() !== new Date().getUTCFullYear() ? { year: 'numeric' } : {}),
+});
+const varighet = (timer) => (timer >= 72 ? `${tall(timer / 24, 0)} døgn` : `${tall(timer, 0)} timer`);
 
 /** Andelen av tiden (0–1) appen vet hva ovnen gjør, og hvordan den vet det. */
 function dekning(tid) {
@@ -51,7 +56,7 @@ function funn(rom, naa) {
       const finere = !tk.snitt && Number.isInteger(tkap.verdi) && temper.find((t) => t.id !== tk.enhet.id && !Number.isInteger(kap(t, 'measure_temperature').verdi));
       if (finere) legg('info', `${tk.enhet.navn} melder temperaturen i hele grader, mens ${finere.navn} melder tideler. En finere måling lærer raskere.`);
     }
-    if (alder !== null && alder > 6) legg('advarsel', `Temperaturen fra ${tk.enhet.navn} er ikke oppdatert på ${tall(alder, 0)} timer. Står målingen stille, ser appen ikke at rommet varmes eller kjøles.`);
+    if (alder !== null && alder > 6) legg('advarsel', `Temperaturen fra ${tk.enhet.navn} er ikke oppdatert på ${varighet(alder)}. Står målingen stille, ser appen ikke at rommet varmes eller kjøles.`);
     if (!modell.laert && modell.n >= 12 && /gulv|floor/i.test(`${tk.enhet.navn} ${sone.type === 'gulv' ? 'gulv' : ''}`) && termostater.some((t) => t.id === tk.enhet.id)) {
       legg('info', `Temperaturen leses fra ${tk.enhet.navn}. Måler den gulvet og ikke lufta, stemmer ikke tallene med rommet. Velg en romføler hvis rommet har en.`);
     }

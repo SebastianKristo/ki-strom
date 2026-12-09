@@ -89,6 +89,7 @@ class Motor {
     this.t.justering = this.t.justering || {};     // key → {dag, natt, logg: [{ms, delta, periode}]}
     this.t.sp = this.t.sp || {};                   // key → {onsket, onsketMs, sett, settMs}
     this.t.aapent = this.t.aapent || {};
+    this.t.tempKilde = this.t.tempKilde || {};
     this.t.diag = this.t.diag || {};               // key → {dag, i: {maalt, varmer, staar, ukjent}, forrige}
     this.t.logg = this.t.logg || [];               // de siste hendelsene: [{ms, type, tekst}]           // key → ms da vinduet ble åpnet
     this.t.overstyringer = this.t.overstyringer || {};
@@ -578,6 +579,10 @@ class Motor {
         const hva = m.temp === null || ute === null ? 'uten_temp' : Number.isFinite(m.effektW) ? 'maalt' : u === null ? 'ukjent' : u > 0 ? 'varmer' : 'staar';
         dg.i[hva] = (dg.i[hva] || 0) + 1;
       }
+      // Leses temperaturen fra en annen føler enn sist (nytt valg, eller en termostat falt ut av
+      // snittet), er spranget ikke noe rommet gjorde: målevinduet starter på nytt.
+      if (m.tempKilde && this.t.tempKilde[s.key] && this.t.tempKilde[s.key] !== m.tempKilde) this.modeller.brytVindu(s.key);
+      if (m.tempKilde) this.t.tempKilde[s.key] = m.tempKilde;
       if (ute !== null && m.temp !== null) {
         const foer = raa.omlaeringer;
         this.modeller.observer(s.key, { ms, temp: m.temp, ute, u, vind: vindNaa, sol: solNaa, aapen: Boolean(m.aapen) && !sensorHenger, effektKw: Number.isFinite(m.effektW) ? m.effektW / 1000 : null });

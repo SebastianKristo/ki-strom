@@ -101,18 +101,24 @@ class MotorKobling {
 
   /** Rommets temperatur: den valgte kilden, snittet av termostatene, eller den første termostaten. */
   static romtemp(enheter, sone, termostater) {
+    return MotorKobling.romtempMed(enheter, sone, termostater).temp;
+  }
+
+  /** Romtemperaturen og hvilke enheter den kom fra — skifter kilden, er et hopp ikke en endring i rommet. */
+  static romtempMed(enheter, sone, termostater) {
+    const les = (id) => MotorKobling.verdi(enheter, { enhet: id, kap: 'measure_temperature' });
     if (sone.temp && sone.temp.enhet === 'snitt') {
-      const alle = termostater.filter((e) => e.available !== false).map((e) => MotorKobling.verdi(enheter, { enhet: e.id, kap: 'measure_temperature' })).filter((v) => v !== null);
-      if (alle.length) return Math.round((alle.reduce((a, b) => a + b, 0) / alle.length) * 10) / 10;
+      const alle = termostater.filter((e) => e.available !== false).map((e) => ({ id: e.id, v: les(e.id) })).filter((x) => x.v !== null);
+      if (alle.length) return { temp: Math.round((alle.reduce((a, x) => a + x.v, 0) / alle.length) * 10) / 10, kilde: alle.map((x) => x.id).sort().join('+') };
     } else {
       const valgt = MotorKobling.verdi(enheter, sone.temp);
-      if (valgt !== null) return valgt;
+      if (valgt !== null) return { temp: valgt, kilde: `${sone.temp.enhet}/${sone.temp.kap}` };
     }
     for (const e of termostater) {
-      const v = MotorKobling.verdi(enheter, { enhet: e.id, kap: 'measure_temperature' });
-      if (v !== null) return v;
+      const v = les(e.id);
+      if (v !== null) return { temp: v, kilde: e.id };
     }
-    return null;
+    return { temp: null, kilde: null };
   }
 
   /** Målingene motoren trenger for hvert rom: {key: {temp, settpunkt, effektW, levende}}. */
@@ -122,7 +128,7 @@ class MotorKobling {
       const termostater = (s.termostater || []).map((id) => enheter[id]).filter(Boolean);
       const levende = termostater.length > 0 && termostater.some((e) => e.available !== false);
       const forste = termostater[0];
-      const temp = MotorKobling.romtemp(enheter, s, termostater);
+      const { temp, kilde: tempKilde } = MotorKobling.romtempMed(enheter, s, termostater);
       // Rommets settpunkt leses fra den første termostaten, uten dens egen forskyvning.
       const raattSettpunkt = forste ? MotorKobling.verdi(enheter, { enhet: forste.id, kap: 'target_temperature' }) : null;
       const settpunkt = raattSettpunkt === null ? null : raattSettpunkt - (Number((s.forskyvning || {})[forste.id]) || 0);
@@ -153,7 +159,7 @@ class MotorKobling {
       // Rommet har vært åpent siden den som har stått kortest åpen, ble åpnet — er én av dem
       // nettopp åpnet, luftes det nå, selv om en annen henger.
       const aapenSiden = aapne.length && aapne.every((v) => v.siden !== null) ? Math.max(...aapne.map((v) => v.siden)) : null;
-      ut[s.key] = { temp, settpunkt, effektW: effekter.length ? effekter.reduce((a, b) => a + b, 0) : null, levende, aapen, aapenSiden, steg, ...grenser };
+      ut[s.key] = { temp, tempKilde, settpunkt, effektW: effekter.length ? effekter.reduce((a, b) => a + b, 0) : null, levende, aapen, aapenSiden, steg, ...grenser };
     }
     return ut;
   }

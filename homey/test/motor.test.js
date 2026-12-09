@@ -263,6 +263,23 @@ test('læringen mates fra målingene og lagres i tilstanden', () => {
   assert.ok(Object.keys(tilstand.profil).length >= 6);
 });
 
+test('bytte av temperaturføler er ikke et temperaturfall: målevinduet starter på nytt', () => {
+  const kjor = (bytt) => {
+    const tilstand = {};
+    const m = new Motor(tilstand, { soner: [SONER[0]] });
+    let ms = oslo(2026, 11, 23, 1);
+    for (let n = 0; n < 6 * 60; n++) {
+      // Rommet står helt stille. Etter tre timer leses det fra en føler som viser 2,5 °C mindre.
+      const ny = bytt && n >= 180;
+      tick(m, ms, { stue: { ...maaling(ny ? 21 : 23.5, 0), tempKilde: ny ? 'a+b' : 'a' } }, { uteMaalt: 0, vaer: flattVaer(ms - TIME, 0) });
+      ms += 60000;
+    }
+    return (tilstand.modeller.rom.stue.siste || []).map((v) => v.y);
+  };
+  assert.ok(kjor(true).every((y) => y === 0), `lært fall: ${kjor(true)}`);
+  assert.ok(kjor(false).length >= 2);
+});
+
 // ----------------------------------------------------------------------
 //  Korrigering, treffsikkerhet, lufting og kapasitet i planen
 // ----------------------------------------------------------------------
@@ -582,6 +599,8 @@ test('effektmåling som har hengt seg opp ses bort fra, og romtemperaturen kan v
   assert.equal(les(stue).effektW, 1024);
   // Temperaturen: første termostat hvis ikke annet er valgt, ellers valget
   assert.equal(les(stue).temp, 23.4);
+  assert.equal(les(stue).tempKilde, 'fyr');
+  assert.equal(les({ ...stue, temp: { enhet: 'snitt', kap: 'measure_temperature' } }).tempKilde, 'fyr+panel');
   assert.equal(les({ ...stue, temp: { enhet: 'panel', kap: 'measure_temperature' } }).temp, 20.4);
   assert.equal(les({ ...stue, temp: { enhet: 'snitt', kap: 'measure_temperature' } }).temp, 21.9);
   assert.equal(les({ ...stue, temp: { enhet: 'foler', kap: 'measure_temperature' } }).temp, 21.2);
