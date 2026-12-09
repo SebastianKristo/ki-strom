@@ -206,6 +206,9 @@ class Rommodeller {
     rom.n += 1;
     if (uSnitt[0] > 0.3) rom.nVarm += 1;
     if (uSnitt[0] < 0.1) rom.nKald += 1;
+    // Vinduer med åpen dør eller åpent vindu oppdaterer modellen, men teller ikke i hvor godt
+    // den treffer: lufting er uforutsigbar, og skal ikke få rommet til å «lære på nytt».
+    if (f.ad !== 0) return;
     const a = Math.abs(feilBest);
     rom.s2 = rund(rom.s2 === null ? Math.max(feilBest * feilBest, 0.04) : rom.s2 * 0.95 + Math.min(feilBest * feilBest, 9 * rom.s2 + 0.04) * 0.05, 5);
     rom.feilKort = rund(rom.feilKort === null ? a : rom.feilKort * 0.75 + a * 0.25);

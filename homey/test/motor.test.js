@@ -368,6 +368,12 @@ test('åpent vindu: varmen pauses etter noen minutter og kommer tilbake når det
   assert.equal(b.soner[0].settpunkt, 7);
   assert.match(b.soner[0].forklaring, /åpen/);
   assert.equal(forlop(m, start + 5 * 60000, 1, aapen(false)).soner[0].settpunkt, 22);
+  // En sensor som alt har stått som åpen i et døgn (henger, eller ble nettopp lagt til rommet): varmen slås aldri av
+  const m2 = new Motor({}, { soner: SONER.slice(0, 1), skygge: false });
+  const gammel = forlop(m2, start, 6, () => ({ maalinger: { stue: { temp: 20, aapen: true, aapenSiden: start - 23 * 3600000 } } }));
+  assert.equal(gammel.soner[0].settpunkt, 22);
+  assert.equal(gammel.soner[0].lufter, false);
+  assert.match(gammel.soner[0].grunn, /sjekk sensoren/);
   // En sensor som henger på «åpen» får ikke la rommet stå kaldt
   const henger = forlop(m, start + 10 * 60000, 95, aapen(true));
   assert.equal(henger.soner[0].settpunkt, 22);
