@@ -294,7 +294,14 @@ class Bereder {
     if (bryter === null) return { paa: null, hendelser, bilde: this.bilde(ms, bryter, effektW, kontekst, 'Releet svarer ikke — rører det ikke') };
 
     // Releet er nettopp slått på (av oss, eller av noen andre): en oppvarming har begynt.
-    if (bryter && m.siste_bryter !== true) { m.har_trukket = false; m.startet = ms; m.syklus = true; m.under_siden = null; }
+    if (bryter && m.siste_bryter !== true) {
+      m.har_trukket = false; m.startet = ms; m.syklus = true; m.under_siden = null;
+      // Ba vi ikke om det selv, er det noen andre (en annen app, en bryter, et program i releet).
+      // Det skrives i loggen, så det er mulig å se hvorfor berederen gikk.
+      if (m.siste_bryter === false && !(m.ba_om_paa_ms && ms - m.ba_om_paa_ms < 5 * 60000)) {
+        m.logg = m.logg.concat([{ ms, paa: true, grunn: 'slått på av noe annet enn appen — får varme ferdig' }]).slice(-12);
+      }
+    }
     if (!bryter) m.syklus = false;
     m.siste_bryter = bryter;
 
@@ -362,7 +369,7 @@ class Bereder {
     if (paa !== null) {
       const grunn = mettet && !valg.paa ? `termostaten koblet ut etter ${m.startet ? Math.round((ms - m.startet) / 60000) : 0} min` : valg.grunn;
       m.logg = m.logg.concat([{ ms, paa, grunn }]).slice(-12);
-      if (paa) m.syklus = true;
+      if (paa) { m.syklus = true; m.ba_om_paa_ms = ms; }
     }
     return { paa, hendelser, bilde: this.bilde(ms, bryter, effektW, kontekst) };
   }
