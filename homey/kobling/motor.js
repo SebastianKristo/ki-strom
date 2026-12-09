@@ -133,9 +133,12 @@ class MotorKobling {
       // stikkontakt med effektmåling som panelovnen står i). Samme enhet telles bare én gang.
       const maalere = new Map();
       for (const k of (s.effekt || []).concat(s.effektmaalere || [])) if (k && k.enhet && !maalere.has(k.enhet)) maalere.set(k.enhet, k);
-      // Henger effektmålingen, regnes effekten fra kWh-telleren hvis enheten har en som går.
+      // Henger effektmålingen, regnes effekten fra kWh-telleren hvis enheten har en som går —
+      // men ikke når du selv har valgt en måler for rommet: da er det den som gjelder, og
+      // telleren ville talt den samme ovnen en gang til.
+      const harValgt = (s.effektmaalere || []).some((k) => k && enheter[k.enhet] && !MotorKobling.effektHenger(enheter, k, naa));
       const effekter = Array.from(maalere.values()).map((k) => (MotorKobling.effektHenger(enheter, k, naa)
-        ? this.effektFraTeller(enheter, k.enhet, naa)
+        ? (harValgt ? null : this.effektFraTeller(enheter, k.enhet, naa))
         : MotorKobling.verdi(enheter, { enhet: k.enhet, kap: k.kap || 'measure_power' }))).filter((v) => v !== null);
       // Vindu- og dørsensorer mot ute: åpen hvis minst én er det. Uten sensorer vet vi ikke (null).
       const kontakter = (s.aapning || []).map((k) => {
@@ -338,7 +341,8 @@ class MotorKobling {
       const maalere = maalerId.map((id) => (termostater.find((t) => t.id === id) || beskriv(id, 'effektmåler'))).filter((e) => !e.mangler && e.kap.measure_power)
         .map((e) => {
           const henger = MotorKobling.effektHenger(enheter, { enhet: e.id }, naa);
-          return { ...e, henger, fra_teller_w: henger ? this.effektFraTeller(enheter, e.id, naa) : null };
+          const harValgt = (s.effektmaalere || []).some((k) => k && enheter[k.enhet] && !MotorKobling.effektHenger(enheter, k, naa));
+          return { ...e, henger, erstattet: henger && harValgt, fra_teller_w: henger && !harValgt ? this.effektFraTeller(enheter, e.id, naa) : null };
         });
       const snitt = Boolean(s.temp && s.temp.enhet === 'snitt');
       const tempId = (!snitt && s.temp && s.temp.enhet && enheter[s.temp.enhet] ? s.temp.enhet : null) || (termostater[0] && termostater[0].id) || null;

@@ -605,6 +605,12 @@ test('henger effektmålingen, regnes effekten fra ovnens kWh-teller', () => {
   // Samme verdi meldt på nytt: ingenting brukt
   teller(175, 5.117);
   assert.equal(les(175), 0);
+  // Har du valgt en måler for rommet, gjelder den alene: telleren ville talt ovnen dobbelt
+  enheter.plugg = { id: 'plugg', available: true, capabilitiesObj: { measure_power: { value: 240, lastUpdated: new Date(start).toISOString() } } };
+  teller(200, 5.317);
+  lager.motor.soner[0].effektmaalere = [{ enhet: 'plugg', kap: 'measure_power' }];
+  assert.equal(les(200), 240);
+  delete lager.motor.soner[0].effektmaalere;
   // En teller som aldri endrer seg, er en ovn som står
   const k2 = new MotorKobling({ homey: { settings: { get: (n) => lager[n], set: (n, v) => { lager[n] = v; } } }, log() {} });
   adax.capabilitiesObj.meter_power = { value: 5.117, lastUpdated: new Date(start).toISOString() };
