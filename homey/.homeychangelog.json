@@ -18,5 +18,9 @@
   "0.6.8": {
     "en": "Power readings that have stopped updating are ignored, and you can choose where each room's temperature is read from. The diagnosis points out thermostats that disagree.",
     "no": "Effektmålinger som har sluttet å oppdatere seg, ses bort fra, og du kan velge hvor temperaturen i hvert rom leses fra. Diagnosen sier fra når termostatene i et rom er uenige."
+  },
+  "0.6.10": {
+    "en": "When a heater's power reading is stuck, the power is calculated from its energy counter instead. The diagnosis points out door sensors stuck open and meters that do not measure the heater.",
+    "no": "Når effektmålingen til en ovn har hengt seg opp, regnes effekten fra ovnens kWh-teller i stedet. Diagnosen sier fra om dørsensorer som står som åpne, og målere som ikke måler ovnen."
   }
 }

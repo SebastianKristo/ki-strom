@@ -582,6 +582,36 @@ test('effektmåling som har hengt seg opp ses bort fra, og romtemperaturen kan v
   assert.equal(les({ ...stue, temp: { enhet: 'borte', kap: 'measure_temperature' } }).temp, 23.4, 'føleren finnes ikke: første termostat');
 });
 
+test('henger effektmålingen, regnes effekten fra ovnens kWh-teller', () => {
+  const { MotorKobling } = require('../kobling/motor');
+  const start = oslo(2026, 12, 9, 10);
+  const adax = { id: 'adax', available: true, capabilitiesObj: { target_temperature: { value: 22 }, measure_temperature: { value: 21.4 },
+    measure_power: { value: 800, lastUpdated: new Date(start - 6200 * 3600000).toISOString() }, meter_power: { value: 4.592, lastUpdated: new Date(start).toISOString() } } };
+  const enheter = { adax };
+  const lager = { motor: { soner: [{ key: 'rom', navn: 'Rom', type: 'panel', prio: 3, nominell: 1, profil: 'fellesrom', dag: 22, natt: 19, termostater: ['adax'], effekt: [{ enhet: 'adax', kap: 'measure_power' }] }], skygge: false } };
+  const k = new MotorKobling({ homey: { settings: { get: (n) => lager[n], set: (n, v) => { lager[n] = v; } } }, log() {} });
+  const les = (min) => k.maalinger(enheter, start + min * 60000).rom.effektW;
+  const teller = (min, kwh) => { adax.capabilitiesObj.meter_power = { value: kwh, lastUpdated: new Date(start + min * 60000).toISOString() }; };
+  assert.equal(les(0), null, 'første avlesning: vet ikke ennå');
+  assert.equal(les(5), null);
+  teller(30, 4.707);                       // 0,115 kWh på en halvtime = 230 W
+  assert.equal(les(30), 230);
+  assert.equal(les(45), 230, 'holdes til telleren melder igjen');
+  teller(60, 5.107);                       // full effekt i en halvtime
+  assert.equal(les(60), 800);
+  assert.equal(les(60 + 80), 0, 'telleren står stille lenge: ovnen står');
+  teller(170, 5.117);
+  assert.equal(les(170), Math.round(0.01 * 3.6e9 / (110 * 60000)));
+  // Samme verdi meldt på nytt: ingenting brukt
+  teller(175, 5.117);
+  assert.equal(les(175), 0);
+  // En teller som aldri endrer seg, er en ovn som står
+  const k2 = new MotorKobling({ homey: { settings: { get: (n) => lager[n], set: (n, v) => { lager[n] = v; } } }, log() {} });
+  adax.capabilitiesObj.meter_power = { value: 5.117, lastUpdated: new Date(start).toISOString() };
+  assert.equal(k2.maalinger(enheter, start).rom.effektW, null);
+  assert.equal(k2.maalinger(enheter, start + 50 * 60000).rom.effektW, 0);
+});
+
 test('termostat som faller tilbake til en gammel verdi: ikke en justering — vår verdi settes igjen', () => {
   const sone = { key: 'soverom', navn: 'Soverom', type: 'panel', prio: 3, nominell: 1, profil: 'fellesrom', dag: 22, natt: 17, kjoligNatt: false };
   const m = new Motor({}, { soner: [sone], skygge: false });
