@@ -30,5 +30,9 @@
   "0.6.13": {
     "en": "A door or window sensor that has been stuck open for hours no longer turns the heating off.",
     "no": "En vindu- eller dørsensor som har stått som åpen i timevis, slår ikke lenger av varmen."
+  },
+  "0.6.15": {
+    "en": "Changing which sensor a room's temperature is read from no longer teaches the room model a temperature drop that never happened.",
+    "no": "Bytter du hvilken føler romtemperaturen leses fra, lærer ikke modellen lenger et temperaturfall som aldri skjedde."
   }
 }
