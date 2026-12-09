@@ -179,6 +179,8 @@ lukket sløyfe er rommene varme i tide og billigere enn en vanlig termostat med 
 ditt hus avhenger av prisene, været og hvor mye rommene får senkes.
 
 For best resultat: effektmåling på ovnene. Uten lærer appen bare når termostaten tydelig varmer eller tydelig står.
+Måler ikke termostaten effekt selv, men ovnen står i en stikkontakt med måling, velger du stikkontakten som
+«Effektmåler for ovnen» under rommet.
 Vindmåler og vindussensorer er valgfrie og velges under *Varme*.
 
 ## Huset

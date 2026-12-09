@@ -316,8 +316,8 @@ function innsiktTekst(modell, effektKw) {
     if (modell.n === 0) return 'Ikke lært ennå. Følger programmet til rommet er kjent — vanligvis innen et døgn.';
     const hvorfor = {
       faa: `har ${modell.n} av 12 målevinduer`,
-      ensidig: `har ${modell.n} målevinduer, men har ${modell.nVarm < 3 ? 'nesten ikke sett ovnen varme' : 'nesten ikke sett rommet kjøle seg ned med ovnen av'}. Uten effektmåling på ovnen ser appen bare når termostaten tydelig varmer eller står`,
-      bommer: `har ${modell.n} målevinduer, men treffer for dårlig (bommer ${String(modell.feil).replace('.', ',')} °C i timen). Det tyder på varme appen ikke ser: en annen varmekilde i rommet, åpne dører til naborom, eller sol`,
+      ensidig: `har ${modell.n} målevinduer, men har ${modell.nVarm < 3 ? 'nesten ikke sett ovnen varme' : 'nesten ikke sett rommet kjøle seg ned med ovnen av'}. Uten effektmåling på ovnen ser appen bare når termostaten tydelig varmer eller står. Står ovnen i en stikkontakt med effektmåling, kan du velge den under rommet`,
+      bommer: `har ${modell.n} målevinduer, men treffer for dårlig (bommer ${Number(modell.feil).toFixed(1).replace('.', ',')} °C i timen). Det tyder på varme appen ikke ser: en annen varmekilde i rommet, åpne dører til naborom, eller sol`,
       usikker: `har ${modell.n} målevinduer, men tallene er for usikre til å planlegge etter. Det skjer når rommet får varme appen ikke måler, for eksempel en ovn uten effektmåling`,
     }[modell.mangler] || `har ${modell.n} målevinduer`;
     return `Lærer rommet: ${hvorfor}. Følger programmet imens.`;
