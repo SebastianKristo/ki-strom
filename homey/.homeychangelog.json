@@ -1,0 +1,10 @@
+{
+  "0.6.3": {
+    "en": "Override the water heater: keep it on for a number of hours or until a set time, for example after the hot water has run out.",
+    "no": "Overstyr varmtvannsberederen: la den stå på i et antall timer eller til et klokkeslett, for eksempel når varmtvannet er brukt opp."
+  },
+  "0.6.4": {
+    "en": "New app icon and App Store presentation.",
+    "no": "Nytt appikon og ny presentasjon i App Store."
+  }
+}

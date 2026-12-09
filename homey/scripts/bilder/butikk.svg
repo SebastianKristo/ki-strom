@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 700">
+<defs>
+<linearGradient id="himmel" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#071A4A"/><stop offset=".55" stop-color="#12449E"/><stop offset="1" stop-color="#2F7BE0"/></linearGradient>
+<radialGradient id="glod" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#FFD54F" stop-opacity=".5"/><stop offset="1" stop-color="#FFD54F" stop-opacity="0"/></radialGradient>
+<linearGradient id="kurve" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#7FD3FF"/><stop offset=".5" stop-color="#FFD54F"/><stop offset="1" stop-color="#7FD3FF"/></linearGradient>
+<linearGradient id="flate" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7FD3FF" stop-opacity=".28"/><stop offset="1" stop-color="#7FD3FF" stop-opacity="0"/></linearGradient>
+<linearGradient id="lyn" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFE57A"/><stop offset="1" stop-color="#FFB300"/></linearGradient>
+<linearGradient id="sno" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#E8F1FF"/><stop offset="1" stop-color="#B9D0F5"/></linearGradient>
+</defs>
+<rect width="1000" height="700" fill="url(#himmel)"/>
+<g fill="#fff">
+<circle cx="90" cy="70" r="2" opacity=".8"/><circle cx="210" cy="140" r="1.5" opacity=".6"/><circle cx="330" cy="60" r="1.8" opacity=".7"/><circle cx="470" cy="110" r="1.4" opacity=".5"/><circle cx="620" cy="50" r="2" opacity=".8"/><circle cx="760" cy="120" r="1.6" opacity=".6"/><circle cx="900" cy="70" r="2.2" opacity=".8"/><circle cx="150" cy="230" r="1.4" opacity=".5"/><circle cx="840" cy="230" r="1.5" opacity=".5"/><circle cx="560" cy="180" r="1.2" opacity=".5"/><circle cx="40" cy="300" r="1.5" opacity=".4"/><circle cx="950" cy="320" r="1.4" opacity=".4"/>
+</g>
+<!-- Strømprisen gjennom døgnet: dyr morgen og kveld, billig natt og midt på dagen -->
+<path d="M0 330C70 330 90 250 160 250S250 400 340 400S430 300 500 290S610 210 690 210S790 380 860 390S960 340 1000 330V560H0Z" fill="url(#flate)"/>
+<path d="M0 330C70 330 90 250 160 250S250 400 340 400S430 300 500 290S610 210 690 210S790 380 860 390S960 340 1000 330" fill="none" stroke="url(#kurve)" stroke-width="5" stroke-linecap="round"/>
+<g fill="#fff"><circle cx="340" cy="400" r="9"/><circle cx="860" cy="390" r="9"/></g>
+<g fill="#35C98A"><circle cx="340" cy="400" r="5"/><circle cx="860" cy="390" r="5"/></g>
+<!-- Snødekt landskap -->
+<path d="M0 520c120-60 230-70 360-30s250 30 380-10 180-20 260 10v210H0Z" fill="#fff" opacity=".12"/>
+<path d="M0 590c150-50 300-50 470-20s350 10 530-30v160H0Z" fill="url(#sno)"/>
+<!-- Huset -->
+<circle cx="500" cy="440" r="230" fill="url(#glod)"/>
+<g transform="translate(340 262) scale(5)">
+<path fill="#fff" fill-rule="evenodd" d="M32 5.5a3 3 0 0 1 1.95.72l25 21.5A3 3 0 0 1 57 33h-3v22a4 4 0 0 1-4 4H14a4 4 0 0 1-4-4V33H7a3 3 0 0 1-1.95-5.28l25-21.5A3 3 0 0 1 32 5.5Z"/>
+<path fill="#0E3A8C" d="M32 13.2L48.6 27.5V52a1.6 1.6 0 0 1-1.6 1.6H17a1.6 1.6 0 0 1-1.6-1.6V27.5Z"/>
+<path fill="url(#lyn)" d="M35.2 20.5L22.4 37.9H30.3L28.8 50.5L41.6 33.1H33.7Z"/>
+</g>
+<path d="M330 560c60-16 280-16 340 0v20H330Z" fill="#fff"/>
+<!-- Graner -->
+<g fill="#0B2F73"><path d="M170 600l34-90 34 90Z"/><path d="M180 560l24-66 24 66Z"/><path d="M110 612l26-70 26 70Z"/><path d="M790 596l36-96 36 96Z"/><path d="M802 552l24-68 24 68Z"/><path d="M866 606l24-64 24 64Z"/></g>
+</svg>
