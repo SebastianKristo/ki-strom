@@ -68,6 +68,10 @@ test('effekt fra telleren, valgt måler foran en som henger, og dørsensor som s
   const t = tekster(rom({ termostater: [adax], maalere: [adax], kontakter: [dor], tempkilde: { enhet: adax, kap: 'measure_temperature' }, tid: { i: { maalt: 10 } } }));
   assert.match(t, /regner effekten fra ovnens kWh-teller i stedet \(230 W nå\)/);
   assert.match(t, /Verandadør har stått som åpen siden 8\. des/);
+  const taus = { id: 'c', navn: 'Soverom Dør', kontakt: 'alarm_contact', tilgjengelig: true, kap: { alarm_contact: { verdi: false, oppdatert: NAA - 21 * 86400000 }, measure_battery: { verdi: 100, oppdatert: NAA - 20 * 86400000 } } };
+  const vindu = { ...taus, navn: 'Soveromsvindu' };
+  assert.match(tekster(rom({ termostater: [adax], kontakter: [taus] })), /Soverom Dør har ikke meldt noe siden 19\. nov.*20 døgn/);
+  assert.doesNotMatch(tekster(rom({ termostater: [adax], kontakter: [vindu] })), /ikke meldt noe/);
   assert.doesNotMatch(t, /ingen effektmåling/);
   // Med en valgt stikkontakt brukes den, og det sies ikke at den måler feil selv om den viser null akkurat nå
   const plugg = { id: 'p', navn: 'Stikkontakt', tilgjengelig: true, henger: false, kap: { measure_power: { verdi: 0.6, oppdatert: NAA } } };

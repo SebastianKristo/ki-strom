@@ -96,6 +96,14 @@ function funn(rom, naa) {
       legg('advarsel', `${s.navn} har stått som åpen siden ${kl(c.oppdatert)}. Står døra eller vinduet virkelig åpent, taper rommet varme appen ikke kan styre. Hvis ikke, henger sensoren eller er montert omvendt — da lærer appen rommet som om det luftes hele tiden.`);
     }
   }
+  // En dørsensor som ikke har meldt noe på ukevis, er trolig død: dører åpnes oftere enn det.
+  for (const s of kontakter) {
+    const c = kap(s, s.kontakt || 'alarm_contact');
+    const sist = Math.max(0, ...Object.values(s.kap || {}).map((k) => k.oppdatert || 0));
+    if (c && c.verdi !== true && sist && /dør|door/i.test(s.navn || '') && (naa - sist) / TIME_MS > 14 * 24) {
+      legg('advarsel', `${s.navn} har ikke meldt noe siden ${kl(sist)}. En dør som ikke er åpnet på ${varighet((naa - sist) / TIME_MS)}, er uvanlig — sjekk batteriet og at sensoren har kontakt. Virker den ikke, ser appen ikke når døra står åpen.`);
+    }
+  }
   if (d && d.uten_temp > 0.2) legg('advarsel', `${tall(d.uten_temp * 100, 0)} % av tiden mangler rom- eller utetemperatur, og da læres ingenting.`);
 
   // --- Modellen ---

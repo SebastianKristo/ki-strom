@@ -34,5 +34,9 @@
   "0.6.15": {
     "en": "Changing which sensor a room's temperature is read from no longer teaches the room model a temperature drop that never happened.",
     "no": "Bytter du hvilken føler romtemperaturen leses fra, lærer ikke modellen lenger et temperaturfall som aldri skjedde."
+  },
+  "0.6.16": {
+    "en": "The diagnosis now points out door sensors that have been silent for weeks.",
+    "no": "Diagnosen sier nå fra om dørsensorer som ikke har meldt noe på ukevis."
   }
 }
