@@ -51,6 +51,13 @@ kapabiliteter.ki_bortemodus = {
   uiComponent: 'toggle', icon: '/assets/ikoner/hus.svg', insights: true,
   insightsTitleTrue: { no: 'Bortemodus på', en: 'Away mode on' }, insightsTitleFalse: { no: 'Bortemodus av', en: 'Away mode off' },
 };
+kapabiliteter.ki_bereder_overstyr = {
+  type: 'enum', title: { no: 'Overstyr berederen', en: 'Override water heater' }, getable: true, setable: true,
+  uiComponent: 'picker', icon: '/assets/ikoner/bereder.svg',
+  values: [['av', 'Automatisk', 'Automatic'], ['t2', 'På i 2 timer', 'On for 2 hours'], ['t6', 'På i 6 timer', 'On for 6 hours'],
+    ['t10', 'På i 10 timer', 'On for 10 hours'], ['t12', 'På i 12 timer', 'On for 12 hours'], ['kl6', 'På til kl. 06:00', 'On until 06:00'],
+    ['annet', 'Overstyrt', 'Overridden']].map(([id, no, en]) => ({ id, title: { no, en } })),
+};
 const paaAv = [{ id: 'paa', label: { no: 'på', en: 'on' } }, { id: 'av', label: { no: 'av', en: 'off' } }];
 
 const statusvalg = [['gronn', 'God margin', 'Good margin'], ['gul', 'Følger med', 'Watching'], ['oransje', 'Nær grensen', 'Near the limit'],
@@ -123,7 +130,7 @@ const app = {
     id: 'energimotor',
     name: { no: 'Energimotor', en: 'Energy engine' },
     class: 'other',
-    capabilities: ['onoff', 'ki_skyggemodus', 'ki_bortemodus', 'measure_temperature', ...MOTOR_SENSORER.map((s) => s.id)],
+    capabilities: ['onoff', 'ki_skyggemodus', 'ki_bortemodus', 'ki_bereder_overstyr', 'measure_temperature', ...MOTOR_SENSORER.map((s) => s.id)],
     capabilitiesOptions: {
       onoff: { title: { no: 'Motoren er på', en: 'Engine on' } },
       measure_temperature: { title: { no: 'Utetemperatur', en: 'Outdoor temperature' } },
@@ -292,6 +299,21 @@ const app = {
         titleFormatted: { no: 'Slå automatisk elbillading [[modus]]', en: 'Turn automatic EV charging [[modus]]' },
         args: [{ name: 'modus', type: 'dropdown', values: paaAv }],
       },
+      {
+        id: 'bereder_paa_timer',
+        title: { no: 'Overstyr berederen: stå på i … timer', en: 'Override the water heater: stay on for … hours' },
+        titleFormatted: { no: 'La berederen stå på i [[timer]] timer', en: 'Keep the water heater on for [[timer]] hours' },
+        hint: { no: 'Releet står på uansett pris, effekt og bortemodus, og berederens egen termostat styrer. Etterpå tar automatikken over igjen.', en: 'The relay stays on regardless of price, capacity and away mode. Afterwards the automation takes over again.' },
+        args: [{ name: 'timer', type: 'number', min: 1, max: 48, step: 1, placeholder: { no: '10', en: '10' } }],
+      },
+      {
+        id: 'bereder_paa_til',
+        title: { no: 'Overstyr berederen: stå på til klokka …', en: 'Override the water heater: stay on until …' },
+        titleFormatted: { no: 'La berederen stå på til kl. [[tid]]', en: 'Keep the water heater on until [[tid]]' },
+        hint: { no: 'Neste gang klokka er det valgte tidspunktet. Releet står på uansett pris, effekt og bortemodus.', en: 'The next time the clock shows the chosen time. The relay stays on regardless of price, capacity and away mode.' },
+        args: [{ name: 'tid', type: 'time', placeholder: { no: '06:00', en: '06:00' } }],
+      },
+      { id: 'bereder_avbryt', title: { no: 'Avbryt overstyringen av berederen', en: 'Cancel the water heater override' } },
       { id: 'bereder_tving', title: { no: 'Kjør en full oppvarming av berederen (legionella)', en: 'Run a full water heater cycle' } },
     ],
   },

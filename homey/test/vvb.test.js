@@ -367,3 +367,82 @@ test('valget for tomt hus: «som ellers» følger vinduet, «slå av» hviler', 
   gammel.minutter(1);
   assert.deepEqual(gammel.kall, ['paa']);
 });
+
+test('overstyring: står på i ti timer uansett vindu, slås ikke av ved metning, og automatikken tar over etterpå', () => {
+  const s = oppsett(oslo(2026, 11, 24, 8, 0));
+  s.tick();
+  assert.equal(s.bryter, false, 'utenfor vinduet står den av');
+  s.b.staaPaa(s.ms, 10);
+  let r = s.tick();
+  assert.equal(s.bryter, true);
+  assert.match(r.bilde.forklaring, /står på til kl\. 18:00/);
+  assert.ok(r.bilde.overstyrt_til);
+  s.effekt = 2000;
+  s.minutter(120);
+  s.effekt = 3;
+  r = s.minutter(30);
+  assert.equal(s.bryter, true, 'termostaten har koblet ut, men releet står på');
+  assert.equal(r.bilde.status, 'Overstyrt på');
+  assert.ok(s.hendelser.includes('mettet'));
+  assert.deepEqual(s.b.m.varigheter, [], 'overstyrte oppvarminger læres ikke');
+  // Noen dusjer: termostaten slår inn igjen av seg selv.
+  s.effekt = 2000;
+  s.minutter(40);
+  assert.equal(s.b.m.var_aktiv, true);
+  s.effekt = 3;
+  s.minutter(60 * 6);
+  assert.equal(s.bryter, true);
+  r = s.minutter(51);
+  assert.equal(s.bryter, false, 'etter ti timer slår automatikken av');
+  assert.equal(r.bilde.overstyrt_til, null);
+});
+
+test('overstyring til et klokkeslett: neste gang klokka er 06:00, også gjennom bortemodus med hvile', () => {
+  const s = oppsett(oslo(2026, 11, 24, 7, 30), { borteModus: 'hvil' });
+  s.kontekst = { borte: true };
+  s.tick();
+  assert.equal(s.bryter, false);
+  const til = s.b.staaPaaTil(s.ms, '06:00');
+  assert.equal(til, oslo(2026, 11, 25, 6, 0), 'kl. 06 er passert i dag: i morgen');
+  s.tick();
+  assert.equal(s.bryter, true);
+  assert.throws(() => s.b.staaPaaTil(s.ms, 'snart'));
+  assert.throws(() => s.b.staaPaa(s.ms, 0));
+  assert.equal(s.b.reservasjon(s.ms, true, 0, s.kontekst).maa, true, 'overstyringen går foran varmen');
+  assert.equal(s.b.staaPaaTil(oslo(2026, 11, 24, 3, 0), '6.00'), oslo(2026, 11, 24, 6, 0));
+});
+
+test('overstyring som løper ut midt i en oppvarming: den får gå ferdig', () => {
+  const s = oppsett(oslo(2026, 11, 24, 9, 0));
+  s.b.staaPaa(s.ms, 1);
+  s.tick();
+  s.effekt = 2000;
+  s.minutter(90);
+  assert.equal(s.bryter, true, 'varmer fortsatt etter at overstyringen er over');
+  s.effekt = 3;
+  s.minutter(9);
+  assert.equal(s.bryter, false);
+});
+
+test('avbryt fjerner overstyringen, og med automatikken av slås releet av når tiden er ute', () => {
+  const s = oppsett(oslo(2026, 11, 24, 9, 0));
+  s.b.staaPaa(s.ms, 5);
+  s.tick();
+  s.minutter(20);
+  assert.equal(s.bryter, true);
+  s.b.avbrytBoost(s.ms);
+  s.minutter(1);
+  assert.equal(s.bryter, false);
+
+  const m = oppsett(oslo(2026, 11, 24, 9, 0), { prisstyring: false });
+  m.b.staaPaa(m.ms, 1);
+  m.tick();
+  assert.equal(m.bryter, true);
+  m.effekt = 2000;
+  m.minutter(75);
+  assert.equal(m.bryter, true, 'midt i en oppvarming: venter på termostaten');
+  m.effekt = 3;
+  m.minutter(15);
+  assert.equal(m.bryter, false);
+  assert.match(m.b.m.logg.at(-1).grunn, /overstyringen er over/);
+});

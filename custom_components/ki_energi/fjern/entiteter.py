@@ -108,6 +108,7 @@ SENSORER = [
     ("bereder_dager", "Dager siden berederen var varm", ("hus", "bereder", "dager_siden_varm"), "d", None, MAAL, "mdi:water-boiler-alert"),
     ("bereder_frist", "Bereder – morgensjekk", ("hus", "bereder", "frist_tekst"), None, None, None, "mdi:clock-check-outline"),
     ("bereder_legionella", "Bereder – legionella", ("hus", "bereder", "legionella_tekst"), None, None, None, "mdi:shield-check-outline"),
+    ("bereder_overstyrt_til", "Berederen overstyrt til", ("hus", "bereder", "overstyrt_til"), None, SensorDeviceClass.TIMESTAMP, None, "mdi:timer-outline"),
     ("bereder_sist_varm", "Berederen sist varm", ("hus", "bereder", "sist_varm"), None, SensorDeviceClass.TIMESTAMP, None, None),
 ]
 
@@ -361,6 +362,12 @@ TIDER = [
 # ----------------------------------------------------------------------
 KNAPPER = [
     ("bereder_boost", "Varm opp berederen nå (60 min)", "/bereder", {"handling": "boost", "minutter": 60}, "mdi:water-boiler"),
+    ("bereder_paa_2t", "Bereder: stå på i 2 timer", "/bereder", {"handling": "paa", "timer": 2}, "mdi:water-boiler"),
+    ("bereder_paa_6t", "Bereder: stå på i 6 timer", "/bereder", {"handling": "paa", "timer": 6}, "mdi:water-boiler"),
+    ("bereder_paa_10t", "Bereder: stå på i 10 timer", "/bereder", {"handling": "paa", "timer": 10}, "mdi:water-boiler"),
+    ("bereder_paa_12t", "Bereder: stå på i 12 timer", "/bereder", {"handling": "paa", "timer": 12}, "mdi:water-boiler"),
+    ("bereder_paa_kl6", "Bereder: stå på til kl. 06:00", "/bereder", {"handling": "paa", "til": "06:00"}, "mdi:water-boiler"),
+    ("bereder_avbryt", "Bereder: avbryt overstyringen", "/bereder", {"handling": "avbryt"}, "mdi:water-boiler-off"),
     ("bereder_tving", "Full oppvarming av berederen", "/bereder", {"handling": "tving"}, "mdi:bacteria-outline"),
     ("forleng_borte", "Vi blir borte lenger", "/forleng", {}, "mdi:calendar-arrow-right"),
     ("helg_bort", "Helg: vi drar bort", "/helg", {"svar": "bort"}, "mdi:car-side"),

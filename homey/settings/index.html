@@ -336,6 +336,25 @@
       <p class="hjelp">Har releet effektmåling, oppdager KI når termostaten kobler ut. Det bekrefter også legionellasikringen, forutsatt at termostaten står på 65–70 °C.</p>
     </div>
     <div class="homey-form-group rad">
+      <label class="homey-form-label">Overstyr nå</label>
+      <div class="tekst" id="v_overstyrt">Ikke overstyrt.</div>
+      <div class="rutenett">
+        <button class="homey-button-secondary-small" data-bereder='{"handling":"paa","timer":2}'>På i 2 timer</button>
+        <button class="homey-button-secondary-small" data-bereder='{"handling":"paa","timer":6}'>På i 6 timer</button>
+        <button class="homey-button-secondary-small" data-bereder='{"handling":"paa","timer":10}'>På i 10 timer</button>
+        <button class="homey-button-secondary-small" data-bereder='{"handling":"paa","timer":12}'>På i 12 timer</button>
+      </div>
+      <div class="rutenett">
+        <div><label for="v_paaTil">Stå på til kl.</label><input class="homey-form-input" id="v_paaTil" type="time" value="06:00" /></div>
+        <div><label for="v_paaTimer">… eller antall timer</label><input class="homey-form-input" id="v_paaTimer" type="number" min="1" max="48" step="1" placeholder="10" /></div>
+      </div>
+      <div class="rutenett">
+        <button class="homey-button-secondary-small" id="v_paaStart">Start overstyring</button>
+        <button class="homey-button-secondary-small" data-bereder='{"handling":"avbryt"}'>Avbryt overstyring</button>
+      </div>
+      <p class="hjelp">Brukt opp varmtvannet? Overstyringen slår berederen på med en gang og lar den stå på til tidspunktet du velger — uansett pris, effekt og bortemodus. Berederens egen termostat styrer i mellomtiden. Etterpå tar automatikken over igjen, og en oppvarming som pågår, får gå ferdig.</p>
+    </div>
+    <div class="homey-form-group rad">
       <label class="homey-form-checkbox"><input class="homey-form-checkbox-input" type="checkbox" id="v_prisstyring" /><span class="homey-form-checkbox-checkmark"></span><span class="homey-form-checkbox-text">KI styrer berederen</span></label>
     </div>
     <div class="homey-form-group rad">
@@ -816,6 +835,12 @@
         if (feil || !h || !h.personer) return;
         const linjer = [`Modus: ${h.modus}${h.hjemkomst_kl ? ` — varmt til kl. ${h.hjemkomst_kl}` : ''}`];
         if (h.personer.length) linjer.push(h.personer.map((p) => `${p.navn}: ${p.hjemme === null ? 'ukjent' : p.hjemme ? 'hjemme' : 'borte'}`).join(' · '));
+        if (el('v_overstyrt')) {
+          const til = h.bereder && h.bereder.overstyrt_til;
+          el('v_overstyrt').textContent = til
+            ? `Overstyrt: står på til ${new Date(til).toLocaleString('no', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}.`
+            : h.bereder ? `Ikke overstyrt. ${h.bereder.status}.` : 'Velg berederens relé først.';
+        }
         if (h.bereder) {
           linjer.push(`Bereder: ${h.bereder.status}. ${h.bereder.forklaring}`);
           linjer.push(`${h.bereder.klar_til_frist === false ? '⚠' : h.bereder.klar_til_frist ? '✓' : '·'} Varmt til kl. ${h.bereder.frist}: ${h.bereder.frist_tekst}`);
@@ -866,6 +891,20 @@
           fyll(el('k_bryter'), somValg, k2.bryter && k2.bryter.enhet, 'Ingen håndklevarmer');
         });
         visHus(Homey);
+      });
+      const bereder = (valg) => Homey.api('POST', '/bereder', valg, (feil) => {
+        if (feil) return Homey.alert(feil.message || String(feil));
+        meld(valg.handling === 'avbryt' ? 'Overstyringen er avbrutt ✓' : 'Berederen er overstyrt ✓');
+        setTimeout(() => visHus(Homey), 1500);
+      });
+      document.querySelectorAll('[data-bereder]').forEach((knapp) => knapp.addEventListener('click', (hend) => {
+        hend.preventDefault();
+        bereder(JSON.parse(knapp.dataset.bereder));
+      }));
+      el('v_paaStart').addEventListener('click', (hend) => {
+        hend.preventDefault();
+        const timer = Number(el('v_paaTimer').value);
+        bereder(timer > 0 ? { handling: 'paa', timer } : { handling: 'paa', til: el('v_paaTil').value || '06:00' });
       });
       document.querySelectorAll('[data-helg]').forEach((knapp) => knapp.addEventListener('click', (hend) => {
         hend.preventDefault();

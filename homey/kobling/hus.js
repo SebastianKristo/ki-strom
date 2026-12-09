@@ -302,8 +302,14 @@ class HusKobling {
     return this.hus.t.hjemkomst ? new Date(this.hus.t.hjemkomst).toISOString() : null;
   }
 
-  berederHandling(handling, minutter) {
-    if (handling === 'boost') this.bereder.boost(Date.now(), Number(minutter) || 60);
+  /** `valg` er minutter (boost), eller {minutter, timer, til} — `til` er et klokkeslett som «06:00». */
+  berederHandling(handling, valg) {
+    const v = valg !== null && typeof valg === 'object' ? valg : { minutter: valg };
+    if (handling === 'boost') this.bereder.boost(Date.now(), Number(v.minutter) || 60);
+    else if (handling === 'paa') {
+      if (v.til) this.bereder.staaPaaTil(Date.now(), v.til);
+      else this.bereder.staaPaa(Date.now(), v.timer);
+    }
     else if (handling === 'avbryt') this.bereder.avbrytBoost(Date.now());
     else if (handling === 'tving') this.bereder.tvingSyklus();
     else throw new Error(`Ukjent handling: ${handling}`);
