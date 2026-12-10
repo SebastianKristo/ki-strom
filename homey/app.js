@@ -59,7 +59,7 @@ module.exports = class KiEnergiApp extends Homey.App {
   }
 
   async onUninit() {
-    this._lagre();
+    this._lagre(true);
   }
 
   innstillinger() {
@@ -295,9 +295,9 @@ module.exports = class KiEnergiApp extends Homey.App {
     }
   }
 
-  _lagre() {
+  _lagre(alt = false) {
     this.homey.settings.set('tilstand', this.tilstand);
-    this.motor.lagre();
+    this.motor.lagre(alt);
     this.hus.lagre();
   }
 

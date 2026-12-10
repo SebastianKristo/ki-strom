@@ -31,6 +31,7 @@ const BORTE_MARGIN = 1.3;
 const TYPER = ['panel', 'gulv', 'vannbaaren', 'varmepumpe'];
 const MIN_MS = 60000;
 const DOGN_MS = 86400000;
+const LEDDNAVN = { vind: 'vind', sol: 'sol', nabo: 'varme fra naborom', dogn: 'døgnprofil', foler: 'føler i ovnen' };
 const INGEN_SOL = { ost: 0, sor: 0, vest: 0 };
 
 const STANDARD = {
@@ -57,6 +58,8 @@ const STANDARD = {
   korreksjonTimer: 3,           // så lenge holdes en manuell endring på termostaten
   vinduPauseMin: 3,             // åpent vindu så lenge: varmen pauses
   vinduTemp: 7,                 // settpunktet mens det luftes (frostsikring)
+  luftingUtenSensor: true,      // rom uten vindussensor: et brått temperaturfall regnes som lufting
+  luftingFallGrader: 1.0,       // så mye må temperaturen falle på ti minutter
   vinduMaksMin: 90,             // lenger enn dette pauses ikke varmen: da er det heller sensoren som henger
   kjoligNattForvarmMin: 60,     // rom som skal være kjølige om natten: oppvarmingen starter tidligst så lenge før
   vind: null,                   // {enhet, kap} — egen vindmåler; ellers brukes værvarselet
@@ -82,8 +85,10 @@ class Motor {
    * @param {object} tilstand lagret tilstand: {laering, profil, overstyringer, senket, sist_frigitt, sist_profil_ms}
    * @param {object} innstillinger se STANDARD
    */
-  constructor(tilstand, innstillinger) {
+  constructor(tilstand, innstillinger, historikk = null) {
     this.t = tilstand;
+    this.historikk = historikk;
+    this.t.omregnet = this.t.omregnet || {};       // key → datoen rommet sist ble regnet på nytt
     this.t.modeller = this.t.modeller || {};
     this.t.profil = this.t.profil || {};
     this.t.treff = this.t.treff || {};             // key → {faktor, krav, borte, varmFra, n, sene}
@@ -91,12 +96,13 @@ class Motor {
     this.t.sp = this.t.sp || {};                   // key → {onsket, onsketMs, sett, settMs}
     this.t.aapent = this.t.aapent || {};
     this.t.tempKilde = this.t.tempKilde || {};
+    this.t.fall = this.t.fall || {};                 // key → {h: [[ms, temp]], fra, min, minMs} — brått temperaturfall
     this.t.diag = this.t.diag || {};               // key → {dag, i: {maalt, varmer, staar, ukjent}, forrige}
     this.t.logg = this.t.logg || [];               // de siste hendelsene: [{ms, type, tekst}]           // key → ms da vinduet ble åpnet
     this.t.overstyringer = this.t.overstyringer || {};
     this.t.senket = this.t.senket || {};
     // Det forrige læringssystemet (t.laering) er utgangspunkt for rom som alt var lært.
-    this.modeller = new Rommodeller(this.t.modeller, this.t.laering);
+    this.modeller = new Rommodeller(this.t.modeller, this.t.laering, historikk);
     this.t.sparing = this.t.sparing || {};
     this.sparing = new Sparing(this.t.sparing);
     this.synket = new Set();                       // rom der termostatens settpunkt er lest siden oppstart (lagres ikke)
@@ -293,6 +299,43 @@ class Motor {
     tr.krav = maal.krav;
     tr.borte = borte;
     return hendelse;
+  }
+
+  /**
+   * Lufting uten sensor: har temperaturen falt mye på ti minutter, i minst to steg (så ett hopp
+   * i en termostat som melder hele grader ikke teller), regnes det som åpent vindu. Det varer
+   * til temperaturen snur, har stått stille i tjue minutter, eller det har gått tre kvarter.
+   */
+  _braattFall(sone, ms, m, hendelser, vanligFall = 0) {
+    if (!Number.isFinite(m.temp)) return false;
+    const f = this.t.fall[sone.key] || (this.t.fall[sone.key] = { h: [], fra: null, min: null, minMs: null });
+    if (f.h.length && (ms <= f.h[f.h.length - 1][0] || ms - f.h[f.h.length - 1][0] > 5 * MIN_MS)) f.h = [];
+    f.h = f.h.filter((v) => ms - v[0] <= 10 * MIN_MS).concat([[ms, m.temp]]);
+    if (f.fra !== null) {
+      if (m.temp < f.min) { f.min = m.temp; f.minMs = ms; }
+      if (m.temp >= f.min + 0.3 || ms - f.minMs >= 20 * MIN_MS || ms - f.fra >= 45 * MIN_MS) {
+        f.fra = null; f.h = [[ms, m.temp]];
+        return false;
+      }
+      return true;
+    }
+    const topp = f.h.reduce((a, v) => (v[1] >= a[1] ? v : a), f.h[0]);
+    let steg = 0;
+    let trinn = Infinity;                       // termostatens oppløsning: det minste spranget den har gjort
+    for (let n = 1; n < f.h.length; n++) {
+      const d = f.h[n - 1][1] - f.h[n][1];
+      if (d > 0) steg += 1;
+      if (d !== 0) trinn = Math.min(trinn, Math.abs(d));
+    }
+    // Fra fallet trekkes det rommet uansett taper med ovnen av, og ett trinn i termostaten
+    // (et fall på 0,6 °C kan se ut som 1,0 når den melder i halve grader).
+    const fall = topp[1] - m.temp - (vanligFall * (ms - topp[0])) / TIME_MS - (Number.isFinite(trinn) ? trinn : 0);
+    if (fall >= Number(this.i.luftingFallGrader) && steg >= 2) {
+      Object.assign(f, { fra: ms, min: m.temp, minMs: ms });
+      hendelser.push({ type: 'lufting_antatt', rom: sone.key, tekst: `${sone.navn || sone.key}: temperaturen falt ${(topp[1] - m.temp).toFixed(1).replace('.', ',')} °C på under ti minutter. Regner med at det luftes, og pauser varmen til den snur.` });
+      return true;
+    }
+    return false;
   }
 
   // ------------------------------------------------------------------
@@ -579,6 +622,8 @@ class Motor {
 
     const laster = [];
     const spareRom = [];
+    const datoNaa = kal.osloDato(ms);
+    let omregnetNaa = false;
     let spart = 0;
     for (const s of soner) {
       const m = { temp: null, settpunkt: null, effektW: null, levende: false, aapen: null, ...(inn.maalinger[s.key] || {}) };
@@ -594,7 +639,10 @@ class Motor {
       } else delete this.t.aapent[s.key];
       const aapenMin = this.t.aapent[s.key] ? (ms - this.t.aapent[s.key]) / MIN_MS : 0;
       // En sensor som henger på «åpen» skal ikke få la rommet stå kaldt: etter en stund varmes det igjen.
-      const lufter = aapenMin >= Number(i.vinduPauseMin) && aapenMin < Number(i.vinduMaksMin);
+      let lufter = aapenMin >= Number(i.vinduPauseMin) && aapenMin < Number(i.vinduMaksMin);
+      // Rom uten sensor: faller temperaturen brått, står trolig et vindu eller en ytterdør åpen.
+      const antattLufting = i.luftingUtenSensor !== false && m.aapen === null && this._braattFall(s, ms, m, hendelser, ute === null || m.temp === null ? 0 : Math.max(0, raa.k * (m.temp - ute)));
+      if (antattLufting) lufter = true;
       const sensorHenger = aapenMin >= Number(i.vinduMaksMin);
 
       // Læring. Pådraget kommer fra effektmålingen; uten den fra termostaten når den tydelig
@@ -612,14 +660,27 @@ class Motor {
       }
       // Leses temperaturen fra en annen føler enn sist (nytt valg, eller en termostat falt ut av
       // snittet), er spranget ikke noe rommet gjorde: målevinduet starter på nytt.
-      if (m.tempKilde && this.t.tempKilde[s.key] && this.t.tempKilde[s.key] !== m.tempKilde) this.modeller.brytVindu(s.key);
+      if (m.tempKilde && this.t.tempKilde[s.key] && this.t.tempKilde[s.key] !== m.tempKilde) { this.modeller.brytVindu(s.key); delete this.t.fall[s.key]; }
+      // Mens det luftes uten sensor, læres ingenting: fallet sier ikke noe om rommet.
+      if (antattLufting) this.modeller.brytVindu(s.key);
       if (m.tempKilde) this.t.tempKilde[s.key] = m.tempKilde;
+      // Én gang i døgnet, om natta, regnes rommet på nytt fra de lagrede vinduene — ett rom per
+      // minutt, så det aldri blir tungt.
+      if (this.historikk && !omregnetNaa && this.t.omregnet[s.key] !== datoNaa && kal.osloDeler(ms).time >= 3) {
+        this.t.omregnet[s.key] = datoNaa;
+        omregnetNaa = true;
+        const svar = this.modeller.regnOm(s.key, ms);
+        if (svar && !svar.avvist) {
+          const etter = this.modeller.modell(s.key);
+          hendelser.push({ type: 'omregnet', rom: s.key, tekst: `${s.navn || s.key}: regnet på nytt fra ${svar.rader} målevinduer over ${Math.round(svar.dogn)} døgn. Treffer ${svar.feil3.toFixed(2).replace('.', ',')} °C tre timer fram${svar.ledd.length ? `, med ${svar.ledd.map((id) => LEDDNAVN[id] || id).join(', ')}` : ''}${etter.laert ? '' : ' — fortsatt ikke nok til å planlegge etter'}.` });
+        }
+      }
       // Sparerapporten: det ovnen bruker nå, mot å holde komforttemperaturen i dette været.
       if (raa.laert && Number.isFinite(m.effektW) && ute !== null && s.styrt !== false) {
         const v = this.vilkaar(raa, forhold && forhold[0], { ms, nabo: naboNaa(s.key), ute });
         spareRom.push({ faktiskKw: m.effektW / 1000, refKw: Math.min(1, holdepaadrag(Number(s.dag) || 21, ute, raa, v)) * effektKw });
       }
-      if (ute !== null && m.temp !== null) {
+      if (ute !== null && m.temp !== null && !antattLufting) {
         const foer = raa.omlaeringer;
         this.modeller.observer(s.key, { ms, temp: m.temp, ute, u, vind: vindNaa, sol: solNaa, aapen: Boolean(m.aapen) && !sensorHenger, nabo: naboNaa(s.key), effektKw: Number.isFinite(m.effektW) ? m.effektW / 1000 : null });
         if (this.modeller.modell(s.key).omlaeringer > foer) hendelser.push({ type: 'laerer_om', rom: s.key, tekst: `${s.navn || s.key}: modellen bommet mer enn den pleier og lærer rommet på nytt.` });

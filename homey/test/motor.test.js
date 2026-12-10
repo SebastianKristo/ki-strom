@@ -263,6 +263,67 @@ test('læringen mates fra målingene og lagres i tilstanden', () => {
   assert.ok(Object.keys(tilstand.profil).length >= 6);
 });
 
+test('lufting uten sensor: et brått fall pauser varmen og læres ikke, til temperaturen snur', () => {
+  const tilstand = {};
+  const m = new Motor(tilstand, { soner: [SONER[0]], skygge: false });
+  const uten = (temp) => ({ ...maaling(temp, 0), aapen: null });
+  let ms = oslo(2026, 12, 9, 12);
+  let b;
+  const gaa = (temp, maalingen = uten) => { b = tick(m, ms, { stue: maalingen(temp) }); ms += 60000; return b; };
+  for (let n = 0; n < 15; n++) gaa(21);
+  assert.equal(b.soner[0].handling === 'lufting', false);
+  // Vinduet åpnes: 21 → 18,9 på seks minutter
+  for (const t of [20.7, 20.3, 19.9, 19.5, 19.2, 18.9]) gaa(t);
+  assert.equal(b.soner[0].settpunkt, 7, JSON.stringify(b.soner[0]));
+  assert.ok(m.testHendelser === undefined);
+  assert.equal(tilstand.modeller.vindu.stue, undefined, 'ingen læring mens det luftes');
+  // Den faller videre, så snur den: varmen kommer tilbake
+  for (const t of [18.7, 18.5, 18.4]) gaa(t);
+  assert.equal(b.soner[0].settpunkt, 7);
+  gaa(18.5); gaa(18.8);
+  assert.notEqual(b.soner[0].settpunkt, 7);
+  // En termostat som melder hele grader og bikker én gang, er ikke lufting
+  const grov = new Motor({}, { soner: [SONER[0]], skygge: false });
+  for (let n = 0; n < 12; n++) b = tick(grov, ms + n * 60000, { stue: uten(n < 6 ? 22 : 21) });
+  assert.notEqual(b.soner[0].settpunkt, 7);
+  // Et sakte fall (ovnen slo av) er det heller ikke, og rom med sensor bruker sensoren
+  const sakte = new Motor({}, { soner: [SONER[0]], skygge: false });
+  for (let n = 0; n < 30; n++) b = tick(sakte, ms + n * 60000, { stue: uten(21 - n * 0.05) });
+  assert.notEqual(b.soner[0].settpunkt, 7);
+  const medSensor = new Motor({}, { soner: [SONER[0]], skygge: false });
+  for (let n = 0; n < 10; n++) b = tick(medSensor, ms + n * 60000, { stue: { ...maaling(21 - n * 0.3, 0), aapen: false } });
+  assert.notEqual(b.soner[0].settpunkt, 7);
+  // Kan slås av
+  const av = new Motor({}, { soner: [SONER[0]], skygge: false, luftingUtenSensor: false });
+  for (let n = 0; n < 10; n++) b = tick(av, ms + n * 60000, { stue: uten(21 - n * 0.3) });
+  assert.notEqual(b.soner[0].settpunkt, 7);
+});
+
+test('rommene regnes på nytt én gang i døgnet, om natta, ett rom per minutt', () => {
+  const historikk = {};
+  const m = new Motor({}, { soner: SONER.slice(0, 2) }, historikk);
+  const kalt = [];
+  m.modeller.regnOm = (key) => { kalt.push(key); return { feil3: 0.21, ledd: ['nabo'], rader: 300, dogn: 9 }; };
+  const maal = { stue: maaling(21, 0), gang: maaling(19, 0) };
+  // Før klokka tre skjer ingenting
+  tick(m, oslo(2026, 12, 9, 2, 50), maal);
+  assert.deepEqual(kalt, []);
+  const b1 = tick(m, oslo(2026, 12, 9, 3, 0), maal);
+  assert.deepEqual(kalt, ['stue']);
+  assert.match(b1.hendelser.find((h) => h.type === 'omregnet').tekst, /Stue: regnet på nytt fra 300 målevinduer over 9 døgn\. Treffer 0,21 °C tre timer fram, med varme fra naborom/);
+  tick(m, oslo(2026, 12, 9, 3, 1), maal);
+  tick(m, oslo(2026, 12, 9, 3, 2), maal);
+  tick(m, oslo(2026, 12, 9, 15, 0), maal);
+  assert.deepEqual(kalt, ['stue', 'gang']);
+  // Neste natt igjen
+  tick(m, oslo(2026, 12, 10, 3, 0), maal);
+  assert.equal(kalt.length, 3);
+  // Uten historikk (eldre oppsett, tester) regnes ingenting om
+  const uten = new Motor({}, { soner: SONER.slice(0, 1) });
+  uten.modeller.regnOm = () => { throw new Error('skal ikke kalles'); };
+  tick(uten, oslo(2026, 12, 9, 4, 0), maal);
+});
+
 test('sparerapporten føres for lærte rom med effektmåling når motoren styrer', () => {
   const tilstand = { modeller: { rom: { stue: ferdigLaert({ r: 2.0, k: 0.05 }) } } };
   const m = new Motor(tilstand, { soner: [SONER[0]], skygge: false });

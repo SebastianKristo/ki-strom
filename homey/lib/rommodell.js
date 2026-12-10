@@ -27,7 +27,11 @@
  * skifter verdi, så avrundingen ikke gir skjeve tall.
  */
 
+const omregning = require('./omregning');
+
 const TIME_MS = 3600000;
+const HISTORIKK_DOGN = 14;                  // så lenge lagres målevinduene til den nattlige omregningen
+const HISTORIKK_MAKS = 750;                 // … og aldri flere enn så mange per rom
 // Norsk tid uten å spørre Intl hvert minutt: forskyvningen regnes én gang per time.
 const forskyvninger = new Map();
 function osloForskyvning(ms) {
@@ -93,8 +97,9 @@ function trekk({ u, diff, vind, sol, aapen, nabo = 0, blokk = 0, du = 0 }) {
 
 class Rommodeller {
   /** @param {object} tilstand { rom: {key: {...}}, vindu: {key: {...}} } @param {object} gammel læringen fra før (k, rate_max) */
-  constructor(tilstand = {}, gammel = null) {
+  constructor(tilstand = {}, gammel = null, historikk = null) {
     this.m = tilstand;
+    this.h = historikk;                     // {key: [rad, …]} — lagres for seg, den er stor
     this.m.rom = this.m.rom || {};
     this.m.vindu = this.m.vindu || {};
     this.gammel = (gammel && gammel.soner) || {};
@@ -143,7 +148,10 @@ class Rommodeller {
   }
 
   glem(key = null) {
-    if (key) { delete this.m.rom[key]; delete this.m.vindu[key]; } else { this.m.rom = {}; this.m.vindu = {}; }
+    if (key) { delete this.m.rom[key]; delete this.m.vindu[key]; if (this.h) delete this.h[key]; } else {
+      this.m.rom = {}; this.m.vindu = {};
+      if (this.h) for (const k of Object.keys(this.h)) delete this.h[k];
+    }
   }
 
   // ------------------------------------------------------------------
@@ -220,7 +228,7 @@ class Rommodeller {
     if (!brukbar) return false;
     const y = (kantT - w.t0) / timer;
     const felles = { diff: w.sum.diff / timer, vd: w.sum.vd / timer, sol: { ost: w.sum.ost / timer, sor: w.sum.sor / timer, vest: w.sum.vest / timer }, ad: w.sum.ad / timer, nd: w.sum.nd / timer, b: w.sum.b.map((v) => v / timer), du: ((w.uf ?? 0) - (w.uf0 ?? w.uf ?? 0)) / timer };
-    this._laer(rom, y, felles, w.sum.u.map((s) => s / timer), { ms, timer });
+    this._laer(rom, y, felles, w.sum.u.map((s) => s / timer), { ms, timer, key });
     return true;
   }
 
@@ -237,6 +245,8 @@ class Rommodeller {
     let feilBest = null;
     rom.kand.forEach((k, n) => {
       const x = [uSnitt[n], -f.diff / 10, -f.vd / 100, f.sol.ost, f.sol.sor, f.sol.vest, 1, -f.ad / 10, (f.nd || 0) / 10, ...(f.b || [0, 0, 0]), f.du || 0];
+      // Ledd den nattlige omregningen fant at ikke hjelper i dette rommet, er slått av.
+      if (k.av) for (const i of k.av) x[i] = 0;
       let e = y;
       for (let i = 0; i < N; i++) e -= k.th[i] * x[i];
       if (n === rom.best) feilBest = e;
@@ -261,6 +271,16 @@ class Rommodeller {
       k.th = k.th.map((v) => rund(v, 5));
       k.P = k.P.map((v) => Number(v.toPrecision(7)));
     });
+    // Vinduet lagres til den nattlige omregningen.
+    if (meta && meta.key && this.h) {
+      const r3 = (v) => Math.round(v * 1000) / 1000;
+      const rad = [meta.ms, r3(meta.timer), r3(y), ...uSnitt.map(r3), r3(f.diff), r3(f.vd), r3(f.sol.ost), r3(f.sol.sor), r3(f.sol.vest), r3(f.ad), r3(f.nd || 0), ...(f.b || [0, 0, 0]).map(r3), r3(f.du || 0)];
+      if (rad.length === omregning.RADLENGDE && rad.every(Number.isFinite)) {
+        const liste = (this.h[meta.key] || []).filter((v) => meta.ms - v[0] < HISTORIKK_DOGN * 24 * TIME_MS && v[0] < meta.ms);
+        liste.push(rad);
+        this.h[meta.key] = liste.slice(-HISTORIKK_MAKS);
+      }
+    }
     // De siste vinduene tas vare på til diagnosen: hva rommet gjorde, og hvor mye modellen bommet.
     if (meta) {
       rom.siste = (rom.siste || []).concat([{ ms: meta.ms, t: rund(meta.timer, 2), y: rund(y, 2), u: rund(uSnitt[0], 2), diff: rund(f.diff, 1), e: rund(feilBest, 2) }]).slice(-16);
@@ -308,9 +328,51 @@ class Rommodeller {
         }
       }
       rom.sistOmlaert = rom.n;
+      if (meta) rom.omlaertMs = meta.ms;
       rom.omlaeringer += 1;
       rom.feilLang = rom.feilKort;
     }
+  }
+
+  /**
+   * Regn rommet på nytt fra de lagrede vinduene (kalles én gang i døgnet). Tallene, hvilke ledd
+   * som er med og tregheten velges etter hva som treffer best på data modellen ikke har sett.
+   * @returns {null | {feil3, ledd: string[], rader, dogn, treghet_t}} null når det er for lite å regne på
+   */
+  regnOm(key, naa) {
+    if (!this.h || !this.h[key]) return null;
+    const rom = this._rom(key);
+    // Har rommet endret seg (modellen lærte det på nytt), gjelder bare vinduene etter det.
+    const rader = rom.omlaertMs ? this.h[key].filter((r) => r[0] >= rom.omlaertMs) : this.h[key];
+    const svar = omregning.regnOm(rader, { start: START, p0: P0, nedre: NEDRE, ovre: OVRE, kandidater: TREGHETER.length }, naa, rom.best);
+    if (!svar) return null;
+    // Sikring: den nye modellen tas bare i bruk når den treffer minst like godt som den som
+    // gjelder nå, på de siste døgnene. Ellers beholdes det den løpende læringen har kommet til.
+    const ferske = rader.filter((r) => naa - r[0] <= 4 * 24 * TIME_MS);
+    const gammelTh = rom.kand[rom.best].th.map((v, i) => ((rom.kand[rom.best].av || []).includes(i) ? 0 : v));
+    const foer = omregning.horisontfeil(ferske, rom.best, gammelTh);
+    const etter = omregning.horisontfeil(ferske, svar.best, svar.kandidater[svar.best].th);
+    if (foer && etter && etter.feil > foer.feil * 1.1) {
+      rom.omregnet = { ms: naa, avvist: true, feil3: rund(etter.feil, 3), gjeldende: rund(foer.feil, 3), rader: svar.rader, dogn: rund(svar.dogn, 1) };
+      return { avvist: true, feil3: etter.feil, gjeldende: foer.feil, rader: svar.rader, dogn: svar.dogn };
+    }
+    svar.kandidater.forEach((ny, n) => {
+      const k = rom.kand[n];
+      k.th = ny.th.map((v, i) => rund(klem(v, NEDRE[i], OVRE[i]), 5));
+      k.P = ny.P.flat().map((v) => Number(v.toPrecision(7)));
+      k.av = ny.av;
+      k.mse = ny.s2;
+    });
+    rom.best = svar.best;
+    const valgt = svar.kandidater[svar.best];
+    rom.s2 = rund(valgt.s2, 5);
+    rom.feilKort = rund(Math.sqrt(valgt.s2));
+    rom.feilLang = rom.feilKort;
+    rom.f3 = rund(svar.feil3 * svar.feil3, 5);
+    rom.n3 = Math.max(rom.n3 || 0, 6);
+    rom.hor = [];
+    rom.omregnet = { ms: naa, feil3: rund(svar.feil3, 3), ledd: valgt.ledd, rader: svar.rader, dogn: rund(svar.dogn, 1) };
+    return { feil3: svar.feil3, ledd: valgt.ledd, rader: svar.rader, dogn: svar.dogn, treghet_t: TREGHETER[svar.best] };
   }
 
   /** Rådata til diagnosen: alle kandidatene, usikkerheten og de siste vinduene. */
@@ -321,6 +383,7 @@ class Rommodeller {
     return {
       vinduer: rom.n, varme: rom.nVarm, kalde: rom.nKald, feil_naa: rom.feilKort, feil_vanlig: rom.feilLang, omlaeringer: rom.omlaeringer,
       pmaks_kw: rom.pmaks, valgt_treghet_t: TREGHETER[rom.best], feil3: rom.n3 >= 6 ? rund(Math.sqrt(rom.f3), 2) : null,
+      omregnet: rom.omregnet || null, lagrede_vinduer: this.h && this.h[key] ? this.h[key].length : 0,
       kandidater: rom.kand.map((k, n) => ({
         treghet_t: TREGHETER[n], bom: k.mse === null ? null : rund(Math.sqrt(k.mse), 3),
         ...Object.fromEntries(navn.map((id, i) => [id, rund(k.th[i] / SKALA[i], 4)])),
