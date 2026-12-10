@@ -239,7 +239,7 @@ test('et rom er ikke lært før tallene er til å stole på, og teksten sier hvo
   assert.match(innsiktTekst(klemt, 1), /for usikre til å planlegge etter/);
   // Mange vinduer, men stor usikkerhet (etter gjentatt omlæring)
   const tilstand = ferdigLaert({ r: 1.4, k: 0.05 });
-  for (const k of tilstand.kand) { k.P[0] = 4; k.P[13] = 0.64; }
+  for (const k of tilstand.kand) { k.P[0] = 4; k.P[Math.sqrt(k.P.length) + 1] = 0.64; }
   tilstand.s2 = 0.5;
   const usikker = new Rommodeller({ rom: { r: tilstand } }).modell('r');
   assert.equal(usikker.laert, false);
@@ -316,4 +316,26 @@ test('det rommet har lært i forrige versjon av modellen, beholdes', () => {
   // … og den lærer videre uten å snuble
   m.observer('rom', { ms: 1e12, temp: 20, ute: 0, u: 0, nabo: 21 });
   m.observer('rom', { ms: 1e12 + 60000, temp: 20, ute: 0, u: 0, nabo: 21 });
+});
+
+test('føler i selve ovnen: spranget når ovnen slår inn og ut læres, og forstyrrer ikke resten', () => {
+  const m = laer({ r: 2.2, k: 0.05, foler: 3 }, 6, { opplosning: 0.1 }).modell('rom');
+  naer(m.foler, 3, 0.8, 'føler');
+  naer(m.r, 2.2, 0.5, 'r');
+  naer(m.k, 0.05, 0.012, 'k');
+  assert.equal(m.laert, true, m.mangler);
+  // Et rom uten slik føler får ikke noe påstått
+  assert.ok(laer({ r: 2.2, k: 0.05 }, 6, { opplosning: 0.1 }).modell('rom').foler < 0.3);
+});
+
+test('treffer modellen godt tre timer fram, er rommet lært selv om varmetapet er lite', () => {
+  const { ferdigLaert } = require('../lib/rommodell');
+  // Tungt rom med gulvvarme: varmetapet ligger nær nedre grense
+  const tungt = { ...ferdigLaert({ r: 0.53, k: 0.004, treghet: 0.75 }), f3: 0.47 ** 2, n3: 40 };
+  const m = new Rommodeller({ rom: { r: tungt } }).modell('r');
+  assert.deepEqual([m.laert, m.mangler], [true, null]);
+  assert.ok(m.sikkerhet >= 0.5, `sikkerhet ${m.sikkerhet}`);
+  // Uten dokumentert treff er det samme rommet fortsatt usikkert
+  assert.equal(new Rommodeller({ rom: { r: { ...tungt, n3: 2 } } }).modell('r').mangler, 'usikker');
+  assert.equal(new Rommodeller({ rom: { r: { ...tungt, f3: 0.8 ** 2 } } }).modell('r').mangler, 'usikker');
 });

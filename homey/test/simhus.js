@@ -30,7 +30,7 @@ class Simrom {
    * @param {object} valg {start, opplosning (°C), stoy (°C), fro}
    */
   constructor(sann, valg = {}) {
-    this.sann = { kv: 0, sol: { ost: 0, sor: 0, vest: 0 }, g: 0, d: 0, kn: 0, blokk: [0, 0, 0, 0], treghet: 0, effektKw: 1, ...sann };
+    this.sann = { kv: 0, sol: { ost: 0, sor: 0, vest: 0 }, g: 0, d: 0, kn: 0, blokk: [0, 0, 0, 0], foler: 0, treghet: 0, effektKw: 1, ...sann };
     this.T = valg.start ?? 20;
     this.ueff = 0;
     this.opplosning = valg.opplosning ?? 0.5;
@@ -57,6 +57,7 @@ class Simrom {
     else if (this.T > settpunkt + 0.3) this.paa = false;
     const u = this.paa ? 1 : 0;
     const dt = 1 / 60;
+    this.ufoler = u + ((this.ufoler ?? u) - u) * Math.exp(-dt / 0.25);
     this.ueff = s.treghet > 0 ? u + (this.ueff - u) * Math.exp(-dt / s.treghet) : u;
     const sol = solmot(ms, LAT, LON, vaer.sky);
     const diff = this.T - vaer.ute;
@@ -71,7 +72,8 @@ class Simrom {
   /** Det termostaten melder: avrundet, med litt støy før avrundingen. */
   maalt() {
     const stoy = (this.tilfeldig() - 0.5) * 2 * this.stoy;
-    return Math.round((this.T + stoy) / this.opplosning) * this.opplosning;
+    // Føler i selve ovnen: viser for mye når ovnen er varm
+    return Math.round((this.T + this.sann.foler * (this.ufoler || 0) + stoy) / this.opplosning) * this.opplosning;
   }
 }
 
