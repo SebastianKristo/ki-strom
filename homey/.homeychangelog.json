@@ -46,5 +46,9 @@
   "0.7.2": {
     "en": "Rooms whose heat loss was stuck at the lower limit now learn it properly.",
     "no": "Rom der varmetapet sto fast på nedre grense, lærer det nå ordentlig."
+  },
+  "0.7.3": {
+    "en": "The room model now handles heaters with a built-in temperature sensor, and a room counts as learned when its predictions are proven good.",
+    "no": "Rommodellen håndterer nå ovner med innebygd temperaturføler, og et rom regnes som lært når det er vist at den treffer godt."
   }
 }

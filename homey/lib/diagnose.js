@@ -120,7 +120,7 @@ function funn(rom, naa) {
       ? `Tallene for ${grense.join(' og ')} har stoppet på en grense (ovnen løfter ${tall(modell.r, 2)} °C/t, tap ${tall(modell.k, 3)} per time). Da henger ikke det appen tror ovnen gjør, sammen med temperaturen.`
       : `Tallene er for usikre (ovnen løfter ${tall(modell.r, 2)} °C/t ± ${tall((best.usikkerhet || {}).r, 2)}). Det trengs flere vinduer der ovnen tydelig går og tydelig står.`);
   }
-  if (modell.laert) legg('info', `Rommet er lært (${tall(modell.sikkerhet * 100, 0)} % sikker). ${Number.isFinite(modell.feil3) ? `Modellen bommer ${tall(modell.feil3, 2)} °C når den spår tre timer fram` : `Modellen bommer ${tall(modell.feil, 2)} °C i timen`}.${modell.kn > 0.02 ? ` Rommet får varme fra resten av huset (${tall(modell.kn * 100, 0)} % av forskjellen per time).` : ''}`);
+  if (modell.laert) legg('info', `Rommet er lært (${tall(modell.sikkerhet * 100, 0)} % sikker). ${Number.isFinite(modell.feil3) ? `Modellen bommer ${tall(modell.feil3, 2)} °C når den spår tre timer fram` : `Modellen bommer ${tall(modell.feil, 2)} °C i timen`}.${modell.foler > 0.7 ? ` Føleren sitter trolig på ovnen: den viser opptil ${tall(modell.foler)} °C for mye mens ovnen går.` : ''}${modell.kn > 0.02 ? ` Rommet får varme fra resten av huset (${tall(modell.kn * 100, 0)} % av forskjellen per time).` : ''}`);
   const siste = raa.siste || [];
   if (siste.length >= 6 && !modell.laert) {
     const medOvn = siste.filter((v) => v.u > 0.5);
@@ -155,7 +155,7 @@ function somTekst(d) {
     const dk = dekning(r.tid);
     if (dk) linjer.push(`Siste to døgn: effekt målt ${tall(dk.maalt * 100, 0)} %, antatt varmer ${tall(dk.varmer * 100, 0)} %, antatt står ${tall(dk.staar * 100, 0)} %, vet ikke ${tall(dk.ukjent * 100, 0)} %`);
     const m = r.modell;
-    linjer.push(`Modell: ${m.n} vinduer (${m.nVarm} varme, ${m.nKald} kalde), ovn ${tall(m.r, 2)} °C/t, tap ${tall(m.k, 4)}/t, vind ${tall(m.kv, 4)}, annet ${tall(m.g, 2)} °C/t (morgen ${tall((m.blokk || [])[1] || 0, 2)}, dag ${tall((m.blokk || [])[2] || 0, 2)}, kveld ${tall((m.blokk || [])[3] || 0, 2)}), naborom ${tall(m.kn || 0, 3)}/t, treghet ${tall(m.treghet, 2)} t, bom ${tall(m.feil, 2)} °C/t, tre timer fram ${Number.isFinite(m.feil3) ? `${tall(m.feil3, 2)} °C` : '–'}, sikkerhet ${tall(m.sikkerhet * 100, 0)} %${m.mangler ? `, mangler: ${m.mangler}` : ''}`);
+    linjer.push(`Modell: ${m.n} vinduer (${m.nVarm} varme, ${m.nKald} kalde), ovn ${tall(m.r, 2)} °C/t, tap ${tall(m.k, 4)}/t, vind ${tall(m.kv, 4)}, annet ${tall(m.g, 2)} °C/t (morgen ${tall((m.blokk || [])[1] || 0, 2)}, dag ${tall((m.blokk || [])[2] || 0, 2)}, kveld ${tall((m.blokk || [])[3] || 0, 2)}), naborom ${tall(m.kn || 0, 3)}/t, føler på ovnen ${tall(m.foler || 0, 1)} °C, treghet ${tall(m.treghet, 2)} t, bom ${tall(m.feil, 2)} °C/t, tre timer fram ${Number.isFinite(m.feil3) ? `${tall(m.feil3, 2)} °C` : '–'}, sikkerhet ${tall(m.sikkerhet * 100, 0)} %${m.mangler ? `, mangler: ${m.mangler}` : ''}`);
     for (const k of r.raa.kandidater || []) linjer.push(`  kandidat ${tall(k.treghet_t, 2)} t: ovn ${tall(k.r, 2)} ± ${tall(k.usikkerhet.r, 2)}, tap ${tall(k.k, 4)} ± ${tall(k.usikkerhet.k, 4)}, bom ${tall(k.bom, 2)}${k.paa_grense.length ? `, på grensen: ${k.paa_grense.join(', ')}` : ''}`);
     if ((r.raa.siste || []).length) {
       linjer.push('Siste vinduer (tid · lengde · endring °C/t · pådrag · inne−ute · modellens bom):');
