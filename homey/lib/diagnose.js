@@ -156,6 +156,13 @@ function somTekst(d) {
     if (dk) linjer.push(`Siste to døgn: effekt målt ${tall(dk.maalt * 100, 0)} %, antatt varmer ${tall(dk.varmer * 100, 0)} %, antatt står ${tall(dk.staar * 100, 0)} %, vet ikke ${tall(dk.ukjent * 100, 0)} %`);
     const m = r.modell;
     linjer.push(`Modell: ${m.n} vinduer (${m.nVarm} varme, ${m.nKald} kalde), ovn ${tall(m.r, 2)} °C/t, tap ${tall(m.k, 4)}/t, vind ${tall(m.kv, 4)}, annet ${tall(m.g, 2)} °C/t (morgen ${tall((m.blokk || [])[1] || 0, 2)}, dag ${tall((m.blokk || [])[2] || 0, 2)}, kveld ${tall((m.blokk || [])[3] || 0, 2)}), naborom ${tall(m.kn || 0, 3)}/t, føler på ovnen ${tall(m.foler || 0, 1)} °C, treghet ${tall(m.treghet, 2)} t, bom ${tall(m.feil, 2)} °C/t, tre timer fram ${Number.isFinite(m.feil3) ? `${tall(m.feil3, 2)} °C` : '–'}, sikkerhet ${tall(m.sikkerhet * 100, 0)} %${m.mangler ? `, mangler: ${m.mangler}` : ''}`);
+    {
+      const o = r.raa.omregnet;
+      const ledd = { vind: 'vind', sol: 'sol', nabo: 'naborom', dogn: 'døgnprofil', foler: 'føler i ovnen' };
+      if (!o) linjer.push(`  Nattlig omregning: ikke kjørt ennå (${r.raa.lagrede_vinduer || 0} vinduer lagret; trenger 80 over minst tre døgn).`);
+      else if (o.avvist) linjer.push(`  Nattlig omregning ${kl(o.ms)}: forkastet — traff ${tall(o.feil3, 2)} °C tre timer fram, mot ${tall(o.gjeldende, 2)} for modellen som gjelder (${o.rader} vinduer, ${tall(o.dogn)} døgn).`);
+      else linjer.push(`  Nattlig omregning ${kl(o.ms)}: ${o.rader} vinduer over ${tall(o.dogn)} døgn, treffer ${tall(o.feil3, 2)} °C tre timer fram på usette data. Ledd som hjelper: ${(o.ledd || []).map((id) => ledd[id] || id).join(', ') || 'ingen utover ovn og varmetap'}.`);
+    }
     for (const k of r.raa.kandidater || []) linjer.push(`  kandidat ${tall(k.treghet_t, 2)} t: ovn ${tall(k.r, 2)} ± ${tall(k.usikkerhet.r, 2)}, tap ${tall(k.k, 4)} ± ${tall(k.usikkerhet.k, 4)}, bom ${tall(k.bom, 2)}${k.paa_grense.length ? `, på grensen: ${k.paa_grense.join(', ')}` : ''}`);
     if ((r.raa.siste || []).length) {
       linjer.push('Siste vinduer (tid · lengde · endring °C/t · pådrag · inne−ute · modellens bom):');

@@ -22,7 +22,10 @@ class MotorKobling {
     this.app = app;
     this.homey = app.homey;
     this.tilstand = this.homey.settings.get('motor_tilstand') || {};
-    this.motor = new Motor(this.tilstand, this.innstillinger());
+    // Målevinduene til den nattlige omregningen: store, så de lagres for seg og sjeldnere.
+    this.historikk = this.homey.settings.get('motor_historikk') || {};
+    this.historikkLagret = Date.now();
+    this.motor = new Motor(this.tilstand, this.innstillinger(), this.historikk);
     this.vaer = new Vaer(...(this.homey.settings.get('vaer') || [[], 0]));
     this.bilde = null;
     this.sistSkrevet = {};      // key → {verdi, ms}
@@ -72,8 +75,12 @@ class MotorKobling {
     return ny;
   }
 
-  lagre() {
+  lagre(alt = false) {
     this.homey.settings.set('motor_tilstand', this.tilstand);
+    if (alt || Date.now() - this.historikkLagret > 2 * 3600000) {
+      this.homey.settings.set('motor_historikk', this.historikk);
+      this.historikkLagret = Date.now();
+    }
   }
 
   // ------------------------------------------------------------------
