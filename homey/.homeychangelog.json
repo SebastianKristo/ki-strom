@@ -58,5 +58,9 @@
   "0.8.2": {
     "en": "A temperature you set on a thermostat yourself is now kept until the room's schedule changes next (for example at night), not just for three hours. If the hour must be saved for the capacity step, the room is lowered meanwhile and returns to your value. Fewer false airing pauses: a sensor sitting on the heater no longer counts as airing, and a room is paused at most twice a day for sudden drops.",
     "no": "En temperatur du setter på termostaten selv, holdes nå til rommets program skifter neste gang (for eksempel til natt), ikke bare i tre timer. Må timen spares for kapasitetstrinnet, senkes rommet imens og kommer tilbake til din verdi. Færre falske luftepauser: en føler som sitter på ovnen regnes ikke lenger som lufting, og et rom pauses høyst to ganger i døgnet for brå fall."
+  },
+  "0.8.4": {
+    "no": "Reserver effekt til tørketrommel, badstue og andre laster fra en Flow, og få beskjed når det er plass. Nytt Når-kort når alt er senket og timen likevel går over. Hold et rom på en temperatur inntil videre.",
+    "en": "Reserve power for a tumble dryer, sauna and other loads from a Flow and be told when there is room. New trigger when everything is lowered and the hour is still over. Hold a room at a temperature until further notice."
   }
 }

@@ -79,11 +79,14 @@ function personkrav(p, dag, natt, ms, naaMs) {
  * @param {object} sone {dag, natt, profil, type}
  * @param {number} ms tidspunktet
  * @param {object} innst {dagStart, nattStart, borteTemp*}
- * @param {object|null} overstyring {temp, tilMs}
+ * @param {object|null} overstyring {temp, tilMs, hold}
  * @param {object} kontekst {naaMs, borte, hjemkomstMs, bortetemp, personer: {key: {...}}}
  * @returns {{min: number, grunn: string, fast: boolean}} `fast` = planen skal ikke forvarme over kravet
  */
 function kravVed(sone, ms, innst, overstyring = null, kontekst = {}) {
+  if (overstyring && overstyring.hold) {
+    return { min: Number(overstyring.temp), grunn: `Holdes på ${String(Number(overstyring.temp)).replace('.', ',')} °C inntil videre`, fast: true };
+  }
   if (overstyring && ms < overstyring.tilMs) {
     const d = osloDeler(overstyring.tilMs);
     return { min: Number(overstyring.temp), grunn: `Manuell overstyring til kl. ${klokke(d.time * 60 + d.minutt)}`, fast: true };

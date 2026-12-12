@@ -279,9 +279,9 @@ Tallsensorene logges i Homey Insights.
 
 | | Kort |
 | --- | --- |
-| **Når** | Kapasitetsvarsel · kapasitetstrinnet endret seg · en time er ferdig · tariffen skiftet · strømprisen endret seg · energimotorens status endret seg · et rom ble senket · bortemodus ble slått av eller på · noen kom hjem · KI Energi har et varsel · KI Energi spør om dere skal bort i helgen · berederen er varm · berederen ble ikke varm til fristen |
+| **Når** | Kapasitetsvarsel · kapasitetstrinnet endret seg · en time er ferdig · tariffen skiftet · strømprisen endret seg · energimotorens status endret seg · et rom ble senket · alt er senket og timen ligger fortsatt over grensen · en reservert last har fått plass · bortemodus ble slått av eller på · noen kom hjem · KI Energi har et varsel · KI Energi spør om dere skal bort i helgen · berederen er varm · berederen ble ikke varm til fristen |
 | **Og** | Tariffen er dagtariff · Norgespris er aktiv · kapasitetsvarsel er på · totalprisen er over … · energimotorens status er … · bortemodus er på · alle er borte |
-| **Så** | Overstyr temperaturen i et rom · fjern overstyringen · slå skyggemodus eller bortemodus av eller på · «vi kommer hjem kl. …» · «vi blir borte lenger» · svar på helgespørsmålet · ferie til dato · ferie uten dato · varm opp berederen nå · la berederen stå på i … timer · la berederen stå på til kl. … · avbryt overstyringen av berederen · kjør en full oppvarming av berederen · slå automatisk elbillading av eller på |
+| **Så** | Overstyr temperaturen i et rom · fjern overstyringen · hold et rom på en temperatur inntil videre · reserver effekt til en last · frigi en reservasjon · slå skyggemodus eller bortemodus av eller på · «vi kommer hjem kl. …» · «vi blir borte lenger» · svar på helgespørsmålet · ferie til dato · ferie uten dato · varm opp berederen nå · la berederen stå på i … timer · la berederen stå på til kl. … · avbryt overstyringen av berederen · kjør en full oppvarming av berederen · slå automatisk elbillading av eller på |
 
 ## Home Assistant
 
