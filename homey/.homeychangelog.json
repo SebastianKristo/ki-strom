@@ -54,5 +54,9 @@
   "0.8.0": {
     "en": "Each room is now recalculated every night from two weeks of measurements, tested on data the model has not seen, keeping only the terms that actually help. Rooms without a window sensor detect airing from a sudden temperature drop.",
     "no": "Hvert rom regnes nå på nytt hver natt fra to uker med målinger, prøvd på data modellen ikke har sett, og bare leddene som faktisk hjelper tas med. Rom uten vindussensor oppdager lufting på et brått temperaturfall."
+  },
+  "0.8.1": {
+    "en": "A temperature you set on a thermostat yourself is now kept until the room's schedule changes next (for example at night), not just for three hours. If the hour must be saved for the capacity step, the room is lowered meanwhile and returns to your value.",
+    "no": "En temperatur du setter på termostaten selv, holdes nå til rommets program skifter neste gang (for eksempel til natt), ikke bare i tre timer. Må timen spares for kapasitetstrinnet, senkes rommet imens og kommer tilbake til din verdi."
   }
 }

@@ -21,7 +21,7 @@ const { forvarmingMinutter, holdepaadrag } = require('./termisk');
 const { Sparing } = require('./sparing');
 const { Rommodeller, innsikt, innsiktTekst, blokkVed } = require('./rommodell');
 const { planlegg, settpunktNaa } = require('./varmeplan');
-const { kravVed, erDag } = require('./program');
+const { kravVed, erDag, klokke } = require('./program');
 const { Lastprofil } = require('./profil');
 const { solmot } = require('./sol');
 
@@ -55,7 +55,8 @@ const STANDARD = {
   solandel: 0.5,                // hvor mye av den varslede solvarmen planen tør å regne med
   holdManuelle: true,           // skrur du på termostaten selv, holdes det i noen timer
   laerAvJusteringer: true,      // skrur du på termostaten selv, holdes det — og gjentatte justeringer læres
-  korreksjonTimer: 3,           // så lenge holdes en manuell endring på termostaten
+  holdTilSkifte: true,          // en manuell endring holdes til programmet skifter neste gang (dag/natt, legging, hjemkomst)
+  korreksjonTimer: 3,           // … eller i så mange timer, når holdTilSkifte er av
   vinduPauseMin: 3,             // åpent vindu så lenge: varmen pauses
   vinduTemp: 7,                 // settpunktet mens det luftes (frostsikring)
   luftingUtenSensor: true,      // rom uten vindussensor: et brått temperaturfall regnes som lufting
@@ -206,16 +207,35 @@ class Motor {
   }
 
   /**
-   * Du har skrudd på termostaten selv. Det holdes i noen timer, og huskes: tre like
+   * Så lenge holdes en manuell endring: til programmet skifter neste gang for rommet (kravet
+   * endrer seg, eller dag blir natt), minst en halv time og høyst et døgn. Må timen spares for
+   * kapasitetstrinnet, senkes rommet som ellers — og kommer tilbake til verdien du satte.
+   */
+  _holdTil(sone, ms, i, kontekst = {}) {
+    if (i.holdTilSkifte === false) return ms + (Number(i.korreksjonTimer) || 3) * TIME_MS;
+    const steg = 5 * MIN_MS;
+    const kx = { ...kontekst, naaMs: ms };
+    const naa = kravVed(sone, ms, i, null, kx).min;
+    const dag = erDag(ms, i);
+    let til = ms + 24 * TIME_MS;
+    for (let t = Math.floor(ms / steg) * steg + steg; t < ms + 24 * TIME_MS; t += steg) {
+      if (Math.abs(kravVed(sone, t, i, null, kx).min - naa) >= 0.3 || erDag(t, i) !== dag) { til = t; break; }
+    }
+    return Math.max(til, ms + 30 * MIN_MS);
+  }
+
+  /**
+   * Du har skrudd på termostaten selv. Det holdes til programmet skifter, og huskes: tre like
    * justeringer på to forskjellige dager blir en fast justering for dag eller natt.
    * @returns {Array} hendelser
    */
-  _manuellEndring(sone, ms, verdi, grunnkrav, laer = true) {
+  _manuellEndring(sone, ms, verdi, grunnkrav, laer = true, kontekst = {}) {
     const i = this.i;
     const hendelser = [];
-    const timer = Number(i.korreksjonTimer) || 3;
-    this.overstyr(sone.key, verdi, timer * 60, ms);
-    hendelser.push({ type: 'manuell', rom: sone.key, tekst: `${sone.navn || sone.key}: du satte ${verdi} °C på termostaten. Det holdes i ${timer} timer.` });
+    const til = this._holdTil(sone, ms, { ...i, ...(kontekst.husinnst || {}) }, kontekst);
+    this.overstyr(sone.key, verdi, (til - ms) / MIN_MS, ms);
+    const d = kal.osloDeler(til);
+    hendelser.push({ type: 'manuell', rom: sone.key, tekst: `${sone.navn || sone.key}: du satte ${verdi} °C på termostaten. Det holdes til kl. ${klokke(d.time * 60 + d.minutt)}${i.holdTilSkifte === false ? '' : ', da programmet skifter'}.` });
     if (!i.laerAvJusteringer || !laer) return hendelser;
     const j = this.t.justering[sone.key] || { dag: 0, natt: 0, logg: [] };
     const periode = erDag(ms, i) ? 'dag' : 'natt';
@@ -727,7 +747,7 @@ class Motor {
           // Justeringen sier noe om hva du vil ha bare når appen ba om selve kravet. Under
           // forvarming, senking eller lufting er den et svar på noe annet, og holdes uten å læres.
           const baOmKravet = !kontekst.borte && Math.abs(sp.onsket - (grunnkrav + this.justering(s.key, ms))) < 0.3;
-          hendelser.push(...this._manuellEndring(s, ms, m.settpunkt, grunnkrav, baOmKravet));
+          hendelser.push(...this._manuellEndring(s, ms, m.settpunkt, grunnkrav, baOmKravet, kontekst));
         }
         sp.sett = m.settpunkt;
         sp.settMs = ms;
