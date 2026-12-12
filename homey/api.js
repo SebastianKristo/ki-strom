@@ -71,9 +71,10 @@ module.exports = {
     return homey.app.motor.forslag();
   },
 
-  /** body: { rom, temp, minutter } */
+  /** body: { rom, temp, minutter } — eller { rom, temp, hold: true } for å holde inntil videre */
   async overstyr({ homey, body }) {
-    homey.app.motor.overstyr(body.rom, Number(body.temp), Number(body.minutter) || 120);
+    if (body.hold) homey.app.motor.hold(body.rom, Number(body.temp));
+    else homey.app.motor.overstyr(body.rom, Number(body.temp), Number(body.minutter) || 120);
     const svar = { ok: true };
     await homey.app.regnNaa();
     return svar;
@@ -85,6 +86,20 @@ module.exports = {
     const svar = { ok: true };
     await homey.app.regnNaa();
     return svar;
+  },
+
+  /** body: { navn, watt, minutter } — hold av effekt til en last appen ikke styrer */
+  async reserver({ homey, body }) {
+    homey.app.motor.reserver(body.navn, Number(body.watt), Number(body.minutter) || 120);
+    await homey.app.regnNaa();
+    return { ok: true };
+  },
+
+  /** body: { navn } */
+  async frigi({ homey, body }) {
+    const fantes = homey.app.motor.frigiReservasjon(body && body.navn);
+    await homey.app.regnNaa();
+    return { ok: true, fantes };
   },
 
   async hus({ homey }) {

@@ -127,6 +127,14 @@ class Motor {
     this.t.overstyringer[key] = { temp: Number(temp), tilMs: ms + Number(minutter) * 60000 };
   }
 
+  /**
+   * Hold rommet på en temperatur inntil videre: programmet, lærte justeringer og bortemodus
+   * viker til holdet fjernes. Må timen spares for kapasitetstrinnet, senkes rommet som ellers.
+   */
+  hold(key, temp, ms) {
+    this.t.overstyringer[key] = { temp: Number(temp), tilMs: ms + 3650 * 24 * TIME_MS, hold: true };
+  }
+
   fjernOverstyring(key = null) {
     if (key) delete this.t.overstyringer[key]; else this.t.overstyringer = {};
   }
@@ -232,6 +240,11 @@ class Motor {
   _manuellEndring(sone, ms, verdi, grunnkrav, laer = true, kontekst = {}) {
     const i = this.i;
     const hendelser = [];
+    // Rommet holdes inntil videre: det du setter på termostaten blir den nye verdien som holdes.
+    if ((this.t.overstyringer[sone.key] || {}).hold) {
+      this.hold(sone.key, verdi, ms);
+      return [{ type: 'manuell', rom: sone.key, tekst: `${sone.navn || sone.key}: du satte ${verdi} °C på termostaten. Rommet holdes der inntil videre.` }];
+    }
     const til = this._holdTil(sone, ms, { ...i, ...(kontekst.husinnst || {}) }, kontekst);
     this.overstyr(sone.key, verdi, (til - ms) / MIN_MS, ms);
     const d = kal.osloDeler(til);
@@ -823,6 +836,19 @@ class Motor {
     const senket = plan.filter((p) => p.handling === 'senket');
     const forventetTime = budsjett.forbrukt + forventetKw * Math.max(budsjett.minutter_igjen / 60, 0);
 
+    // Alt som kan senkes er senket, og timen ligger likevel an til å gå over: da er det bare
+    // andre laster igjen å ta av. Sies fra én gang per klokketime, så en Flow kan slå av noe mer.
+    const kanSenkes = plan.filter((p) => p.prio !== 1 && p.trenger && (p.handling === 'normal' || p.handling === 'senket'));
+    const altSenket = i.aktiv && !i.skygge && senket.length > 0 && kanSenkes.every((p) => p.handling === 'senket') && forventetTime > budsjett.grense;
+    const klokketime = Math.floor(ms / TIME_MS);
+    if (altSenket && this.t.alt_senket_time !== klokketime) {
+      this.t.alt_senket_time = klokketime;
+      hendelser.push({
+        type: 'alt_senket', forventet_kwh: rund(forventetTime), grense_kwh: budsjett.grense, over_kw: rund(Math.max(forventetKw - budsjett.tillatt_kw, 0)),
+        tekst: `Alle rom som kan senkes er senket, og timen ligger fortsatt an til ${rund(forventetTime)} kWh av ${budsjett.grense}. Resten må tas fra andre laster.`,
+      });
+    }
+
     let forklaring;
     if (!i.aktiv) forklaring = 'Motoren er slått av.';
     else if (!soner.length) forklaring = 'Ingen rom er satt opp ennå.';
@@ -843,6 +869,7 @@ class Motor {
       forventet_time_kwh: rund(forventetTime),
       forventet_kw: rund(forventetKw),
       ledig_kw: ledig,
+      alt_senket: Boolean(altSenket),
       uregulert_kw: rund(uregulertKw),
       prognose_uregulert_kw: rund(prognose),
       styrt_w: Math.round(styrtW),

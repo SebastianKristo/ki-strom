@@ -2,6 +2,7 @@
 
 const { Motor, STANDARD } = require('../lib/motor');
 const { Vaer, hent: hentVaer } = require('../lib/vaer');
+const { Reservasjoner } = require('../lib/reservasjon');
 
 const TREG_NAVN = /gulv|varmekabel|floor/i;
 const VANNBAAREN_NAVN = /oljefyr|radiator|vannb/i;
@@ -26,6 +27,8 @@ class MotorKobling {
     this.historikk = this.homey.settings.get('motor_historikk') || {};
     this.historikkLagret = Date.now();
     this.motor = new Motor(this.tilstand, this.innstillinger(), this.historikk);
+    this.tilstand.reservasjoner = this.tilstand.reservasjoner || {};
+    this.reservasjoner = new Reservasjoner(this.tilstand.reservasjoner);
     this.vaer = new Vaer(...(this.homey.settings.get('vaer') || [[], 0]));
     this.bilde = null;
     this.sistSkrevet = {};      // key → {verdi, ms}
@@ -189,6 +192,9 @@ class MotorKobling {
     const kalkBilde = this.app.bilde;
     // Huset først: hvem er hjemme, bortemodus, og hva berederen trenger av effekt.
     const hus = await this.app.hus.tick(naa, enheter, this.bilde ? this.bilde.status : null);
+    // Plass holdt av til laster en Flow har bedt om (tørketrommel, badstue): varmen viker for dem.
+    const uregulertFoer = this.bilde ? this.bilde.uregulert_kw : null;
+    const holdtAvKw = this.reservasjoner.kw(naa, uregulertFoer);
     this.bilde = this.motor.tick({
       ms: naa,
       kalk: this.app.kalkulator,
@@ -201,7 +207,7 @@ class MotorKobling {
       timeKwh: kalkBilde && kalkBilde.time ? kalkBilde.time.kwh : null,
       maalinger: this.maalinger(enheter),
       kontekst: hus.kontekst,
-      reservertKw: hus.reservertKw,
+      reservertKw: (hus.reservertKw || 0) + holdtAvKw,
       annetStyrtW: hus.annetStyrtW,
       berederW: hus.berederW,
       vaner: hus.vaner,
@@ -210,13 +216,53 @@ class MotorKobling {
     await this.app.hus.etterMotor(naa, enheter, this.bilde);
     this.bilde.hus = this.app.hus.bilde;
     await this._skriv(enheter, naa);
+    this._reservasjonerEtterTick(naa);
     for (const h of this.bilde.hendelser || []) {
       this.app.log(`Læring: ${h.tekst}`);
       // Det som endrer hvordan huset styres framover, sies fra om; resten står i loggen på innstillingssiden.
       if (h.type === 'laert_justering') this.homey.notifications.createNotification({ excerpt: `KI Energi: ${h.tekst}` }).catch(() => {});
+      if (h.type === 'alt_senket') this._utlos('alt_senket', { forventet_kwh: h.forventet_kwh, grense_kwh: h.grense_kwh, over_w: Math.round(h.over_kw * 1000) });
     }
     if ((this.bilde.hendelser || []).length) this.lagre();
     return this.bilde;
+  }
+
+  _utlos(id, tokens) {
+    const kort = this.app.utloser && this.app.utloser[id];
+    if (kort) kort.trigger(tokens).catch((e) => this.app.error(e));
+  }
+
+  /**
+   * En reservasjon er klar når timen holder grensen med lasten regnet inn. Er motoren av eller i
+   * skyggemodus, viker ikke varmen uansett — da sies det klar med en gang i stedet for å la Flowen vente.
+   */
+  _reservasjonerEtterTick(naa) {
+    const b = this.bilde;
+    const holder = !b.aktiv || b.skygge || !b.budsjett || b.forventet_time_kwh <= b.budsjett.grense;
+    const hendelser = this.reservasjoner.tick(naa, { holder, uregulertKw: b.uregulert_kw });
+    for (const h of hendelser) {
+      if (h.type === 'klar') {
+        this.app.log(`Reservasjon: ${h.navn} (${h.watt} W) har plass i timen`);
+        this._utlos('reservasjon_klar', { navn: h.navn, watt: h.watt });
+      } else {
+        this.app.log(`Reservasjon: ${h.navn} løp ut`);
+      }
+    }
+    b.reservasjoner = this.reservasjoner.bilde(naa, b.uregulert_kw);
+    const venter = b.reservasjoner.filter((r) => !r.klar);
+    if (venter.length) b.forklaring += ` Holder av plass til ${venter.map((r) => `${r.navn} (${r.watt} W)`).join(', ')}.`;
+    if (hendelser.length) this.lagre();
+  }
+
+  reserver(navn, watt, minutter) {
+    this.reservasjoner.be(navn, watt, minutter || 120, Date.now());
+    this.lagre();
+  }
+
+  frigiReservasjon(navn) {
+    const fantes = this.reservasjoner.frigi(navn);
+    this.lagre();
+    return fantes;
   }
 
   /** Skriv settpunktene motoren vil ha. Klemmes til termostatens egne grenser. */
@@ -393,7 +439,7 @@ class MotorKobling {
       motor: {
         aktiv: b.aktiv, skygge: b.skygge, status: b.status, forklaring: b.forklaring, ute: b.ute, vind: b.vind,
         utekilde: i.ute ? 'egen sensor' : 'værvarsel', vindkilde: i.vind ? 'egen måler' : 'værvarsel',
-        budsjett: b.budsjett || null, plan_spart_kr: b.plan_spart_kr ?? null, spart: b.spart || null,
+        reservasjoner: b.reservasjoner || [], budsjett: b.budsjett || null, plan_spart_kr: b.plan_spart_kr ?? null, spart: b.spart || null,
         valg: Object.fromEntries(['kapasitetIPlan', 'holdManuelle', 'laerAvJusteringer', 'holdTilSkifte', 'korreksjonTimer', 'vinduPauseMin', 'kjoligNattForvarmMin'].map((n) => [n, i[n]])),
       },
       strom: {
@@ -418,6 +464,13 @@ class MotorKobling {
   overstyr(key, temp, minutter) {
     if (!this.motor.soner().some((s) => s.key === key)) throw new Error(`Ukjent rom: ${key}`);
     this.motor.overstyr(key, temp, minutter || 120, Date.now());
+    this.lagre();
+  }
+
+  hold(key, temp) {
+    if (!this.motor.soner().some((s) => s.key === key)) throw new Error(`Ukjent rom: ${key}`);
+    if (!(Number(temp) >= 5 && Number(temp) <= 30)) throw new Error('Temperaturen må være mellom 5 og 30 °C');
+    this.motor.hold(key, temp, Date.now());
     this.lagre();
   }
 

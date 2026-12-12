@@ -812,3 +812,55 @@ test('termostat som faller tilbake til en gammel verdi: ikke en justering — v�
   assert.deepEqual(av.t.overstyringer, {});
   assert.equal(av.testSp.soverom, 22);
 });
+
+// ----------------------------------------------------------------------
+//  Hold inntil videre, og «alt er senket»
+// ----------------------------------------------------------------------
+test('hold inntil videre: går over programmet til det fjernes, og følger det du setter selv', () => {
+  const innst = { dagStart: '06:00', nattStart: '23:00' };
+  const m = new Motor({}, { aktiv: true, soner: SONER });
+  const start = oslo(2026, 11, 23, 12);
+  m.hold('stue', 23.5, start);
+  const o = m.t.overstyringer.stue;
+  assert.deepEqual(kravVed(SONER[0], start, innst, o), { min: 23.5, grunn: 'Holdes på 23,5 °C inntil videre', fast: true });
+  // Natt tre døgn senere: fortsatt holdt
+  assert.equal(kravVed(SONER[0], oslo(2026, 11, 26, 3), innst, m._overstyring('stue', oslo(2026, 11, 26, 3))).min, 23.5);
+  // Du skrur på termostaten: holdet flytter seg dit, og blir ikke til et hold til neste skifte
+  const h = m._manuellEndring(SONER[0], oslo(2026, 11, 26, 4), 21, 19);
+  assert.match(h[0].tekst, /inntil videre/);
+  assert.equal(m.t.overstyringer.stue.hold, true);
+  assert.equal(m.t.overstyringer.stue.temp, 21);
+  m.fjernOverstyring('stue');
+  assert.equal(kravVed(SONER[0], oslo(2026, 11, 26, 12), innst, m._overstyring('stue', oslo(2026, 11, 26, 12))).min, 22);
+});
+
+test('alt er senket og timen går likevel over: sies fra én gang per klokketime', () => {
+  const m = new Motor({}, { soner: SONER, skygge: false });
+  const maalt = { stue: maaling(20, 1900), gang: maaling(18, 950), bad: maaling(23, 700) };
+  const kl = oslo(2026, 11, 23, 17, 40);
+  const b = tick(m, kl, maalt, { totalW: 5200, timeKwh: 5.6 });
+  assert.equal(b.alt_senket, true);
+  const h = b.hendelser.filter((x) => x.type === 'alt_senket');
+  assert.equal(h.length, 1);
+  assert.ok(h[0].forventet_kwh > h[0].grense_kwh, JSON.stringify(h[0]));
+  assert.ok(h[0].over_kw > 0);
+  // Samme time: ikke en gang til
+  const b2 = tick(m, kl + 5 * 60000, maalt, { totalW: 5200, timeKwh: 5.9 });
+  assert.equal(b2.hendelser.filter((x) => x.type === 'alt_senket').length, 0);
+  // God plass: ingenting å si fra om
+  const m2 = new Motor({}, { soner: SONER, skygge: false });
+  const rolig = tick(m2, kl, maalt);
+  assert.equal(rolig.alt_senket, false);
+  assert.equal(rolig.hendelser.filter((x) => x.type === 'alt_senket').length, 0);
+});
+
+test('reservert effekt gjør at varmen viker', () => {
+  const maalt = { stue: maaling(20, 0), gang: maaling(18, 0), bad: maaling(23, 700) };
+  const kl = oslo(2026, 11, 23, 17, 20);
+  const uten = tick(new Motor({}, { soner: SONER, skygge: false }), kl, maalt, { totalW: 1500, timeKwh: 0.5 });
+  const med = tick(new Motor({}, { soner: SONER, skygge: false }), kl, maalt, { totalW: 1500, timeKwh: 0.5, reservertKw: 4 });
+  const antall = (b) => b.soner.filter((p) => p.handling === 'senket').length;
+  assert.equal(antall(uten), 0);
+  assert.ok(antall(med) > 0, 'med 4 kW holdt av må noe senkes');
+  assert.equal(med.reservert_kw, 4);
+});

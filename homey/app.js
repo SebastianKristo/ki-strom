@@ -314,6 +314,8 @@ module.exports = class KiEnergiApp extends Homey.App {
       pris_endret: kort('pris_endret'),
       motor_status_endret: kort('motor_status_endret'),
       rom_senket: kort('rom_senket'),
+      alt_senket: kort('alt_senket'),
+      reservasjon_klar: kort('reservasjon_klar'),
       bortemodus_endret: kort('bortemodus_endret'),
       noen_kom_hjem: kort('noen_kom_hjem'),
       varsel: kort('varsel'),
@@ -351,6 +353,11 @@ module.exports = class KiEnergiApp extends Homey.App {
     const fjern = this.homey.flow.getActionCard('fjern_overstyring');
     fjern.registerArgumentAutocompleteListener('rom', rom);
     fjern.registerRunListener(async (args) => this.motor.fjernOverstyring(args.rom.id));
+    const hold = this.homey.flow.getActionCard('hold_rom');
+    hold.registerArgumentAutocompleteListener('rom', rom);
+    hold.registerRunListener(async (args) => this.motor.hold(args.rom.id, args.temp));
+    handling('reserver_effekt', (args) => this.motor.reserver(args.navn, args.watt, args.minutter));
+    handling('frigi_reservasjon', (args) => this.motor.frigiReservasjon(args.navn));
     this.homey.flow.getActionCard('sett_skyggemodus').registerRunListener(async (args) => { this.motor.settInnstillinger({ skygge: args.modus === 'paa' }); });
     this.homey.flow.getConditionCard('motor_status_er').registerRunListener(async (args) => Boolean(this.motor.bilde) && this.motor.bilde.status === args.status);
     const betingelse = (id, test) => this.homey.flow.getConditionCard(id).registerRunListener(async (args) => Boolean(this.bilde) && test(this.bilde, args));

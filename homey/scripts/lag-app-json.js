@@ -109,6 +109,8 @@ const app = {
     romforslag: { method: 'GET', path: '/romforslag' },
     overstyr: { method: 'POST', path: '/overstyr' },
     fjernOverstyring: { method: 'POST', path: '/fjernoverstyring' },
+    reserver: { method: 'POST', path: '/reserver' },
+    frigi: { method: 'POST', path: '/frigi' },
     glem: { method: 'POST', path: '/glem' },
     hus: { method: 'GET', path: '/hus' },
     hentHusinnstillinger: { method: 'GET', path: '/husinnstillinger' },
@@ -202,6 +204,25 @@ const app = {
         ],
       },
       {
+        id: 'alt_senket',
+        title: { no: 'Alt er senket — timen ligger fortsatt over grensen', en: 'Everything is lowered — the hour is still above the limit' },
+        hint: { no: 'Utløses høyst én gang per klokketime, når alle rom som kan senkes er senket og timen likevel ligger an til å gå over grensen. Bruk den til å slå av andre laster, som elbillader eller varmekabler ute.', en: 'Fires at most once per clock hour, when every room that can be lowered has been lowered and the hour is still heading above the limit. Use it to switch off other loads.' },
+        tokens: [
+          { name: 'forventet_kwh', type: 'number', title: { no: 'Timen ligger an til (kWh)', en: 'Hour heading for (kWh)' }, example: 6.4 },
+          { name: 'grense_kwh', type: 'number', title: { no: 'Grense (kWh)', en: 'Limit (kWh)' }, example: 5 },
+          { name: 'over_w', type: 'number', title: { no: 'Må ned (W)', en: 'Must drop (W)' }, example: 1400 },
+        ],
+      },
+      {
+        id: 'reservasjon_klar',
+        title: { no: 'En reservert last har fått plass', en: 'A reserved load has room' },
+        hint: { no: 'Utløses én gang når en last du har reservert effekt til, får plass i timen. Start lasten her. Bruk navnet til å skille flere reservasjoner.', en: 'Fires once when a load you reserved power for fits in the hour. Start the load here. Use the name to tell reservations apart.' },
+        tokens: [
+          { name: 'navn', type: 'string', title: { no: 'Navn', en: 'Name' }, example: 'Tørketrommel' },
+          { name: 'watt', type: 'number', title: { no: 'Effekt (W)', en: 'Power (W)' }, example: 2000 },
+        ],
+      },
+      {
         id: 'bortemodus_endret',
         title: { no: 'Bortemodus ble slått av eller på', en: 'Away mode was turned on or off' },
         tokens: [{ name: 'borte', type: 'boolean', title: { no: 'Bortemodus er på', en: 'Away mode is on' } }],
@@ -262,6 +283,30 @@ const app = {
         title: { no: 'Fjern overstyringen i et rom', en: 'Remove the override in a room' },
         titleFormatted: { no: 'Fjern overstyringen i [[rom]]', en: 'Remove the override in [[rom]]' },
         args: [romArg],
+      },
+      {
+        id: 'hold_rom',
+        title: { no: 'Hold et rom på en temperatur inntil videre', en: 'Hold a room at a temperature until further notice' },
+        titleFormatted: { no: 'Hold [[rom]] på [[temp]] °C inntil videre', en: 'Hold [[rom]] at [[temp]] °C until further notice' },
+        hint: { no: 'Programmet, lærte justeringer og bortemodus viker til du fjerner overstyringen. Må timen spares for kapasitetstrinnet, senkes rommet likevel.', en: 'The schedule, learned adjustments and away mode yield until you remove the override. The room is still lowered if the hour must be saved.' },
+        args: [romArg,
+          { name: 'temp', type: 'number', min: 5, max: 30, step: 0.5, placeholder: { no: '22', en: '22' } }],
+      },
+      {
+        id: 'reserver_effekt',
+        title: { no: 'Reserver effekt til en last', en: 'Reserve power for a load' },
+        titleFormatted: { no: 'Reserver [[watt]] W til [[navn]] i [[minutter]] minutter', en: 'Reserve [[watt]] W for [[navn]] for [[minutter]] minutes' },
+        hint: { no: 'Varmen viker så lasten får plass i timen. Når det er plass, utløses «En reservert last har fått plass» — start lasten der. Appen slår aldri lasten av.', en: 'Heating yields so the load fits in the hour. When there is room, “A reserved load has room” fires — start the load there. The app never switches the load off.' },
+        args: [
+          { name: 'watt', type: 'number', min: 100, max: 25000, step: 100, placeholder: { no: '2000', en: '2000' } },
+          { name: 'navn', type: 'text', placeholder: { no: 'Tørketrommel', en: 'Tumble dryer' } },
+          { name: 'minutter', type: 'number', min: 5, max: 1440, step: 5, placeholder: { no: '90', en: '90' } }],
+      },
+      {
+        id: 'frigi_reservasjon',
+        title: { no: 'Frigi en reservasjon', en: 'Release a reservation' },
+        titleFormatted: { no: 'Frigi reservasjonen til [[navn]]', en: 'Release the reservation for [[navn]]' },
+        args: [{ name: 'navn', type: 'text', placeholder: { no: 'Tørketrommel', en: 'Tumble dryer' } }],
       },
       {
         id: 'sett_skyggemodus',
