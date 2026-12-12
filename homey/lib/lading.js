@@ -12,6 +12,14 @@
  *  - bilen regnes som styrt last, ikke som husets øvrige forbruk
  *  - det er målt ladeeffekt som telles, så en nesten full bil holder ikke av mer enn den bruker
  *  - batterinivået har hysterese: stopper ved øvre grense, starter igjen under den nedre
+ *
+ * Minstenivå (`minSoc`): er batteriet under dette når bilen står i laderen, har bilen forrang.
+ * Da holdes effekten til laveste trinn av i motorens regnestykke, så varmen viker for bilen i
+ * stedet for omvendt. Timegrensen gjelder fortsatt: bilen starter bare når timen holder.
+ * Over minstenivået er det som før: bilen får det som er til overs, opp til `stoppVed`.
+ *
+ * Lader uten strømstyring (bare av/på, f.eks. en bil-enhet): da er det ett trinn, med effekten
+ * `fastKw` til den faktiske ladeeffekten er målt.
  */
 
 const { osloDeler } = require('./kalender');
@@ -39,7 +47,13 @@ const STANDARD = {
   nattTil: '06:00',
   minMellomMin: 5,            // minste tid mellom to økninger
   dodbandKw: 0.6,             // en økning må gi minst så mye
+  minSoc: 0,                  // prosent: under dette har bilen forrang foran varmen (0 = av)
+  fastKw: 3.7,                // ladeeffekt når laderen bare kan slås av og på
 };
+
+const BARE_BRYTER = 1;        // «trinnet» til en lader uten strømstyring
+const FORRANG_VENT_MS = 15 * 60000;
+const FORRANG_HVILE_MS = 2 * TIME_MS;
 
 /** Effekten et trinn gir i kW: målt hvis vi har sett den, ellers regnet fra faser og spenning. */
 function trinnKw(ampere, faser = 1, volt = 230, maalt = null) {
@@ -73,7 +87,7 @@ function billigsteTimer(priser, antall) {
 class Lading {
   constructor(tilstand, innstillinger) {
     this.m = tilstand;
-    for (const [k, v] of Object.entries({ satt_trinn: null, sist_endret: null, soc_full: false, kw_maalt: {}, modus: null })) {
+    for (const [k, v] of Object.entries({ satt_trinn: null, sist_endret: null, soc_full: false, kw_maalt: {}, modus: null, forrang_hviler_til: null })) {
       if (this.m[k] === undefined) this.m[k] = v;
     }
     this.settInnstillinger(innstillinger);
@@ -82,14 +96,54 @@ class Lading {
   settInnstillinger(innstillinger) {
     this.i = { ...STANDARD, ...(innstillinger || {}) };
     this.i.trinn = [...new Set((this.i.trinn || []).map(Number).filter((a) => a >= 1 && a <= 99))].sort((a, b) => a - b);
+    if (this.bareBryter()) this.i.trinn = [BARE_BRYTER];
+  }
+
+  /** Laderen kan bare slås av og på: ingen ladestrøm å stille. */
+  bareBryter() {
+    return !(this.i.strom && this.i.strom.enhet);
   }
 
   konfigurert() {
-    return Boolean(this.i.bryter && this.i.bryter.enhet && this.i.strom && this.i.strom.enhet && this.i.trinn.length);
+    return Boolean(this.i.bryter && this.i.bryter.enhet && this.i.trinn.length);
+  }
+
+  /** Effekten trinnet er regnet til, før noe er målt. */
+  nominell(ampere) {
+    return this.bareBryter() ? Math.max(Number(this.i.fastKw) || 3.7, 0.5) : trinnKw(ampere, this.i.faser, this.i.volt);
   }
 
   kwFor(ampere) {
-    return trinnKw(ampere, this.i.faser, this.i.volt, this.m.kw_maalt);
+    const maalt = this.m.kw_maalt[ampere];
+    return maalt ? Math.round(maalt * 100) / 100 : this.nominell(ampere);
+  }
+
+  /** Høyeste trinn som får plass i `ledigKw`, eller null. */
+  _velg(ledigKw) {
+    const kandidater = this.i.trinn.filter((a) => this.kwFor(a) <= ledigKw);
+    return kandidater.length ? Math.max(...kandidater) : null;
+  }
+
+  /**
+   * Effekten som skal holdes av til bilen foran varmen (kW), eller 0. Gjelder når batteriet er
+   * under minstenivået og bilen står i laderen. Vet vi ikke om den er tilkoblet, kreves en
+   * effektmåling: trekker bilen ingenting et kvarter etter at ladingen ble slått på, står den
+   * neppe i laderen, og forrangen hviler i to timer så varmen ikke senkes for en bil som er ute og kjører.
+   */
+  forrang({ ms, pa, soc = null, tilkoblet = null, maaltKw = null }) {
+    const i = this.i;
+    const m = this.m;
+    if (!this.konfigurert() || !i.automatikk || !(Number(i.minSoc) > 0)) return 0;
+    if (pa === null || soc === null || soc >= Number(i.minSoc) || tilkoblet === false) return 0;
+    if (tilkoblet === null && !(i.effekt && i.effekt.enhet)) return 0;
+    const md = this.modus(ms);
+    if (md && md.type === 'pause') return 0;
+    if (m.forrang_hviler_til && ms < m.forrang_hviler_til) return 0;
+    if (pa && m.sist_endret !== null && ms - m.sist_endret >= FORRANG_VENT_MS && maaltKw !== null && maaltKw < 0.3) {
+      m.forrang_hviler_til = ms + FORRANG_HVILE_MS;
+      return 0;
+    }
+    return this.kwFor(i.trinn[0]);
   }
 
   /** Skal bilen lades i det hele tatt? Hysterese på batterinivået. Returnerer [skal, grunn]. */
@@ -157,7 +211,7 @@ class Lading {
     const m = this.m;
     if (!m.satt_trinn || m.sist_endret === null || ms - m.sist_endret < 3 * 60000) return;
     if (maaltKw === null || maaltKw < 0.5) return;
-    if (maaltKw < trinnKw(m.satt_trinn, this.i.faser, this.i.volt) * 0.7) return;      // bilen struper selv
+    if (!this.bareBryter() && maaltKw < this.nominell(m.satt_trinn) * 0.7) return;      // bilen struper selv
     const gammel = m.kw_maalt[m.satt_trinn];
     m.kw_maalt[m.satt_trinn] = Math.round((gammel ? 0.7 * gammel + 0.3 * maaltKw : maaltKw) * 1000) / 1000;
   }
@@ -165,12 +219,13 @@ class Lading {
   /**
    * Hva ladingen bør gjøre med `ledigKw` til rådighet. Endrer ikke annet enn det lærte.
    *
-   * @param {object} inn {ms, ledigKw, pa: boolean|null, maaltKw: number|null, soc: number|null, tilkoblet: boolean|null}
+   * @param {object} inn {ms, ledigKw, pa: boolean|null, maaltKw: number|null, soc: number|null, tilkoblet: boolean|null, forrang: boolean}
+   *   `forrang`: batteriet er under minstenivået, og plassen til laveste trinn er holdt av foran varmen.
    *   `ledigKw` er effekten bilen kan bruke i alt (det som er igjen etter hus og varme).
    * @returns {{handling: string, trinn: number|null, kw: number, forklaring: string}}
    *   handling: ingen | manuell | utilgjengelig | borte | av | start | stopp | hold | endre
    */
-  vurder({ ms, ledigKw, pa, maaltKw = null, soc = null, tilkoblet = null }) {
+  vurder({ ms, ledigKw, pa, maaltKw = null, soc = null, tilkoblet = null, forrang = false }) {
     const i = this.i;
     const m = this.m;
     const svar = (handling, trinn, kw, forklaring) => ({ handling, trinn, kw, forklaring });
@@ -190,7 +245,7 @@ class Lading {
         const tekst = `Lader i de ${md.antall} billigste timene innen kl. ${kl(md.tilMs)}`;
         return svar(pa ? 'stopp' : 'av', null, 0, neste ? `${tekst} — neste kl. ${kl(neste)}` : `${tekst} — de valgte timene er brukt`);
       }
-    } else if (!md && i.kunNatt && !this.iNattvindu(ms)) {
+    } else if (!md && !forrang && i.kunNatt && !this.iNattvindu(ms)) {
       return svar(pa ? 'stopp' : 'av', null, 0, pa ? `Nattvinduet (${i.nattFra}–${i.nattTil}) er over — stopper ladingen` : `Lader bare om natten (${i.nattFra}–${i.nattTil})`);
     }
 
@@ -200,14 +255,22 @@ class Lading {
     // (nesten full), er det heller ikke reservert noe sted.
     const ledig = ledigKw;
 
-    const onsket = velgTrinn(ledig, i.trinn, i.faser, i.volt, m.kw_maalt);
+    const under = forrang ? ` Batteriet er under ${i.minSoc} %, så bilen går foran varmen.` : '';
+    const paa = (a) => (this.bareBryter() ? `${this.kwFor(a).toFixed(1)} kW` : `${a} A`);
+    const onsket = this._velg(ledig);
     if (onsket === null) {
-      if (!pa) return svar('av', null, 0, `Ingen ledig effekt (${ledig.toFixed(1)} kW) — ${this.kwFor(i.trinn[0]).toFixed(1)} kW trengs for laveste trinn`);
-      return svar('stopp', null, 0, `Bare ${ledig.toFixed(1)} kW ledig — stopper ladingen`);
+      const trengs = `${this.kwFor(i.trinn[0]).toFixed(1)} kW trengs${this.bareBryter() ? '' : ' for laveste trinn'}`;
+      const husetAlene = forrang ? ' Huset bruker for mye uten varmen akkurat nå — lader når timen har plass.' : '';
+      if (!pa) return svar('av', null, 0, `Ingen ledig effekt (${ledig.toFixed(1)} kW) — ${trengs}.${husetAlene}`);
+      return svar('stopp', null, 0, `Bare ${ledig.toFixed(1)} kW ledig — stopper ladingen.${husetAlene}`);
     }
-    if (!pa) return svar('start', onsket, this.kwFor(onsket), `${ledig.toFixed(1)} kW ledig — starter på ${onsket} A`);
+    if (!pa) return svar('start', onsket, this.kwFor(onsket), `${ledig.toFixed(1)} kW ledig — starter på ${paa(onsket)}.${under}`);
     const naaKw = maaltKw !== null ? maaltKw : this.kwFor(m.satt_trinn || onsket);
-    if (m.satt_trinn === onsket) return svar('hold', onsket, naaKw, `Lader på ${onsket} A`);
+    // En lader som alt står på uten at vi har satt trinnet (slått på for hånd, eller etter omstart), tas over.
+    if (m.satt_trinn === onsket || (this.bareBryter() && m.satt_trinn === null)) {
+      if (m.satt_trinn === null) { m.satt_trinn = onsket; m.sist_endret = ms; }
+      return svar('hold', onsket, naaKw, `Lader på ${paa(onsket)}.${under}`);
+    }
 
     // Ned går alltid med en gang: et avbrudd for bilen koster mindre enn en time over grensen.
     if (m.satt_trinn !== null && this.kwFor(onsket) < this.kwFor(m.satt_trinn)) {

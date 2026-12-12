@@ -28,7 +28,7 @@ test('starter på høyeste trinn som får plass, og lader ikke uten plass', () =
   const v = l.vurder({ ms: NAA, ledigKw: 4.0, pa: false });
   assert.deepEqual([v.handling, v.trinn, v.kw], ['start', 16, 3.68]);
   assert.equal(l.vurder({ ms: NAA, ledigKw: 1.0, pa: false }).handling, 'av');
-  assert.equal(lag({ strom: null }).vurder({ ms: NAA, ledigKw: 9, pa: false }).handling, 'ingen');
+  assert.equal(lag({ bryter: null }).vurder({ ms: NAA, ledigKw: 9, pa: false }).handling, 'ingen');
   assert.equal(lag({ automatikk: false }).vurder({ ms: NAA, ledigKw: 9, pa: true, maaltKw: 3 }).handling, 'manuell');
   assert.equal(l.vurder({ ms: NAA, ledigKw: 9, pa: null }).handling, 'utilgjengelig');
   assert.equal(l.vurder({ ms: NAA, ledigKw: 9, pa: false, tilkoblet: false }).handling, 'borte');
@@ -186,4 +186,58 @@ test('billigste timer innen en frist: lader bare i de valgte timene, og avslutte
   u.vurder({ ms: NAA, ledigKw: 4, pa: false, tilkoblet: false });
   assert.equal(u.modus(NAA), null);
   u.vanlig();
+});
+
+// ----------------------------------------------------------------------
+//  Minstenivå: bilen går foran varmen. Og ladere med bare av/på.
+// ----------------------------------------------------------------------
+test('minstenivå: under 60 % holdes laveste trinn av foran varmen, over er det som før', () => {
+  const l = lag({ minSoc: 60, effekt: { enhet: 'lader', kap: 'measure_power' } });
+  assert.equal(l.forrang({ ms: NAA, pa: false, soc: 40 }), 1.15);            // 5 A
+  assert.equal(l.forrang({ ms: NAA, pa: false, soc: 60 }), 0);
+  assert.equal(l.forrang({ ms: NAA, pa: false, soc: null }), 0, 'uten batterinivå vet vi ikke');
+  assert.equal(l.forrang({ ms: NAA, pa: false, soc: 40, tilkoblet: false }), 0);
+  assert.equal(l.forrang({ ms: NAA, pa: null, soc: 40 }), 0);
+  assert.equal(lag({ minSoc: 0 }).forrang({ ms: NAA, pa: false, soc: 10, tilkoblet: true }), 0, 'av som standard');
+  assert.equal(lag({ minSoc: 60 }).forrang({ ms: NAA, pa: false, soc: 10 }), 0, 'verken tilkoblet-sensor eller effektmåling');
+  assert.equal(lag({ minSoc: 60 }).forrang({ ms: NAA, pa: false, soc: 10, tilkoblet: true }), 1.15);
+  // Forrangen går forbi «bare om natten», og teksten sier hvorfor
+  const natt = lag({ minSoc: 60, kunNatt: true });
+  assert.equal(natt.vurder({ ms: NAA, ledigKw: 2, pa: false, soc: 40 }).handling, 'av');
+  const v = natt.vurder({ ms: NAA, ledigKw: 2, pa: false, soc: 40, forrang: true });
+  assert.equal(v.handling, 'start');
+  assert.match(v.forklaring, /under 60 %, så bilen går foran varmen/);
+  // Pause fra Flow gjelder også under minstenivået
+  const p = lag({ minSoc: 60 });
+  p.pauseTil(NAA + TIME);
+  assert.equal(p.forrang({ ms: NAA, pa: false, soc: 10, tilkoblet: true }), 0);
+});
+
+test('minstenivå: trekker ikke bilen strøm et kvarter etter start, hviler forrangen i to timer', () => {
+  const l = lag({ minSoc: 60, effekt: { enhet: 'lader', kap: 'measure_power' } });
+  const v = l.vurder({ ms: NAA, ledigKw: 2, pa: false, soc: 40, forrang: true });
+  l.utfort(v, NAA);
+  assert.ok(l.forrang({ ms: NAA + 10 * MIN, pa: true, soc: 40, maaltKw: 0 }) > 0, 'for tidlig å si');
+  assert.ok(l.forrang({ ms: NAA + 16 * MIN, pa: true, soc: 40, maaltKw: 1.1 }) > 0, 'lader: forrangen står');
+  assert.equal(l.forrang({ ms: NAA + 17 * MIN, pa: true, soc: 40, maaltKw: 0 }), 0);
+  assert.equal(l.forrang({ ms: NAA + 60 * MIN, pa: false, soc: 40, maaltKw: 0 }), 0, 'hviler');
+  assert.ok(l.forrang({ ms: NAA + 140 * MIN, pa: false, soc: 40, maaltKw: 0 }) > 0, 'prøver igjen etter to timer');
+});
+
+test('lader med bare av/på: ett trinn med fast effekt, som læres når den er målt', () => {
+  const l = new Lading({}, { bryter: { enhet: 'bil', kap: 'onoff' }, fastKw: 2.3 });
+  assert.equal(l.konfigurert(), true);
+  assert.equal(l.bareBryter(), true);
+  assert.equal(l.vurder({ ms: NAA, ledigKw: 2.0, pa: false }).handling, 'av');
+  const v = l.vurder({ ms: NAA, ledigKw: 2.5, pa: false });
+  assert.deepEqual([v.handling, v.kw], ['start', 2.3]);
+  assert.match(v.forklaring, /starter på 2,3 kW|starter på 2\.3 kW/);
+  l.utfort(v, NAA);
+  assert.equal(l.vurder({ ms: NAA + 5 * MIN, ledigKw: 4, pa: true, maaltKw: 3.1 }).handling, 'hold');
+  assert.equal(l.kwFor(1), 3.1, 'den målte effekten brukes videre');
+  assert.equal(l.vurder({ ms: NAA + 6 * MIN, ledigKw: 2.5, pa: true, maaltKw: 3.1 }).handling, 'stopp');
+  // Slått på for hånd: tas over uten å skrive noe
+  const h = new Lading({}, { bryter: { enhet: 'bil', kap: 'onoff' }, fastKw: 2.3 });
+  assert.equal(h.vurder({ ms: NAA, ledigKw: 3, pa: true }).handling, 'hold');
+  assert.equal(h.m.satt_trinn, 1);
 });
