@@ -394,7 +394,7 @@ class MotorKobling {
         aktiv: b.aktiv, skygge: b.skygge, status: b.status, forklaring: b.forklaring, ute: b.ute, vind: b.vind,
         utekilde: i.ute ? 'egen sensor' : 'værvarsel', vindkilde: i.vind ? 'egen måler' : 'værvarsel',
         budsjett: b.budsjett || null, plan_spart_kr: b.plan_spart_kr ?? null, spart: b.spart || null,
-        valg: Object.fromEntries(['kapasitetIPlan', 'holdManuelle', 'laerAvJusteringer', 'korreksjonTimer', 'vinduPauseMin', 'kjoligNattForvarmMin'].map((n) => [n, i[n]])),
+        valg: Object.fromEntries(['kapasitetIPlan', 'holdManuelle', 'laerAvJusteringer', 'holdTilSkifte', 'korreksjonTimer', 'vinduPauseMin', 'kjoligNattForvarmMin'].map((n) => [n, i[n]])),
       },
       strom: {
         nettselskap: k.nettselskap, prisomraade: k.prisomraade,

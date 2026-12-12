@@ -21,7 +21,7 @@ const { forvarmingMinutter, holdepaadrag } = require('./termisk');
 const { Sparing } = require('./sparing');
 const { Rommodeller, innsikt, innsiktTekst, blokkVed } = require('./rommodell');
 const { planlegg, settpunktNaa } = require('./varmeplan');
-const { kravVed, erDag } = require('./program');
+const { kravVed, erDag, klokke } = require('./program');
 const { Lastprofil } = require('./profil');
 const { solmot } = require('./sol');
 
@@ -55,7 +55,8 @@ const STANDARD = {
   solandel: 0.5,                // hvor mye av den varslede solvarmen planen tør å regne med
   holdManuelle: true,           // skrur du på termostaten selv, holdes det i noen timer
   laerAvJusteringer: true,      // skrur du på termostaten selv, holdes det — og gjentatte justeringer læres
-  korreksjonTimer: 3,           // så lenge holdes en manuell endring på termostaten
+  holdTilSkifte: true,          // en manuell endring holdes til programmet skifter neste gang (dag/natt, legging, hjemkomst)
+  korreksjonTimer: 3,           // … eller i så mange timer, når holdTilSkifte er av
   vinduPauseMin: 3,             // åpent vindu så lenge: varmen pauses
   vinduTemp: 7,                 // settpunktet mens det luftes (frostsikring)
   luftingUtenSensor: true,      // rom uten vindussensor: et brått temperaturfall regnes som lufting
@@ -206,16 +207,35 @@ class Motor {
   }
 
   /**
-   * Du har skrudd på termostaten selv. Det holdes i noen timer, og huskes: tre like
+   * Så lenge holdes en manuell endring: til programmet skifter neste gang for rommet (kravet
+   * endrer seg, eller dag blir natt), minst en halv time og høyst et døgn. Må timen spares for
+   * kapasitetstrinnet, senkes rommet som ellers — og kommer tilbake til verdien du satte.
+   */
+  _holdTil(sone, ms, i, kontekst = {}) {
+    if (i.holdTilSkifte === false) return ms + (Number(i.korreksjonTimer) || 3) * TIME_MS;
+    const steg = 5 * MIN_MS;
+    const kx = { ...kontekst, naaMs: ms };
+    const naa = kravVed(sone, ms, i, null, kx).min;
+    const dag = erDag(ms, i);
+    let til = ms + 24 * TIME_MS;
+    for (let t = Math.floor(ms / steg) * steg + steg; t < ms + 24 * TIME_MS; t += steg) {
+      if (Math.abs(kravVed(sone, t, i, null, kx).min - naa) >= 0.3 || erDag(t, i) !== dag) { til = t; break; }
+    }
+    return Math.max(til, ms + 30 * MIN_MS);
+  }
+
+  /**
+   * Du har skrudd på termostaten selv. Det holdes til programmet skifter, og huskes: tre like
    * justeringer på to forskjellige dager blir en fast justering for dag eller natt.
    * @returns {Array} hendelser
    */
-  _manuellEndring(sone, ms, verdi, grunnkrav, laer = true) {
+  _manuellEndring(sone, ms, verdi, grunnkrav, laer = true, kontekst = {}) {
     const i = this.i;
     const hendelser = [];
-    const timer = Number(i.korreksjonTimer) || 3;
-    this.overstyr(sone.key, verdi, timer * 60, ms);
-    hendelser.push({ type: 'manuell', rom: sone.key, tekst: `${sone.navn || sone.key}: du satte ${verdi} °C på termostaten. Det holdes i ${timer} timer.` });
+    const til = this._holdTil(sone, ms, { ...i, ...(kontekst.husinnst || {}) }, kontekst);
+    this.overstyr(sone.key, verdi, (til - ms) / MIN_MS, ms);
+    const d = kal.osloDeler(til);
+    hendelser.push({ type: 'manuell', rom: sone.key, tekst: `${sone.navn || sone.key}: du satte ${verdi} °C på termostaten. Det holdes til kl. ${klokke(d.time * 60 + d.minutt)}${i.holdTilSkifte === false ? '' : ', da programmet skifter'}.` });
     if (!i.laerAvJusteringer || !laer) return hendelser;
     const j = this.t.justering[sone.key] || { dag: 0, natt: 0, logg: [] };
     const periode = erDag(ms, i) ? 'dag' : 'natt';
@@ -306,7 +326,7 @@ class Motor {
    * i en termostat som melder hele grader ikke teller), regnes det som åpent vindu. Det varer
    * til temperaturen snur, har stått stille i tjue minutter, eller det har gått tre kvarter.
    */
-  _braattFall(sone, ms, m, hendelser, vanligFall = 0) {
+  _braattFall(sone, ms, m, hendelser, vanligFall = 0, foler = 0) {
     if (!Number.isFinite(m.temp)) return false;
     const f = this.t.fall[sone.key] || (this.t.fall[sone.key] = { h: [], fra: null, min: null, minMs: null });
     if (f.h.length && (ms <= f.h[f.h.length - 1][0] || ms - f.h[f.h.length - 1][0] > 5 * MIN_MS)) f.h = [];
@@ -329,8 +349,21 @@ class Motor {
     }
     // Fra fallet trekkes det rommet uansett taper med ovnen av, og ett trinn i termostaten
     // (et fall på 0,6 °C kan se ut som 1,0 når den melder i halve grader).
-    const fall = topp[1] - m.temp - (vanligFall * (ms - topp[0])) / TIME_MS - (Number.isFinite(trinn) ? trinn : 0);
+    // Sitter føleren på ovnen, faller målingen så mye av seg selv hver gang ovnen slår av.
+    const fall = topp[1] - m.temp - (vanligFall * (ms - topp[0])) / TIME_MS - (Number.isFinite(trinn) ? trinn : 0) - Math.max(0, Number(foler) || 0);
     if (fall >= Number(this.i.luftingFallGrader) && steg >= 2) {
+      // Ingen lufter tre ganger om dagen i et rom uten sensor: da er det noe annet som får
+      // målingen til å falle (dusj, vifte, føler på ovnen), og rommet skal ikke stå uten varme.
+      f.logg = (f.logg || []).filter((t) => ms - t < DOGN_MS);
+      if (f.logg.length >= 2) {
+        if (!f.stilleMs || ms - f.stilleMs >= DOGN_MS) {
+          f.stilleMs = ms;
+          hendelser.push({ type: 'lufting_avvist', rom: sone.key, tekst: `${sone.navn || sone.key}: temperaturen har falt brått tre ganger på et døgn. Det er neppe lufting, så varmen pauses ikke for slike fall det neste døgnet.` });
+        }
+        f.h = [[ms, m.temp]];
+        return false;
+      }
+      f.logg.push(ms);
       Object.assign(f, { fra: ms, min: m.temp, minMs: ms });
       hendelser.push({ type: 'lufting_antatt', rom: sone.key, tekst: `${sone.navn || sone.key}: temperaturen falt ${(topp[1] - m.temp).toFixed(1).replace('.', ',')} °C på under ti minutter. Regner med at det luftes, og pauser varmen til den snur.` });
       return true;
@@ -641,7 +674,7 @@ class Motor {
       // En sensor som henger på «åpen» skal ikke få la rommet stå kaldt: etter en stund varmes det igjen.
       let lufter = aapenMin >= Number(i.vinduPauseMin) && aapenMin < Number(i.vinduMaksMin);
       // Rom uten sensor: faller temperaturen brått, står trolig et vindu eller en ytterdør åpen.
-      const antattLufting = i.luftingUtenSensor !== false && m.aapen === null && this._braattFall(s, ms, m, hendelser, ute === null || m.temp === null ? 0 : Math.max(0, raa.k * (m.temp - ute)));
+      const antattLufting = i.luftingUtenSensor !== false && m.aapen === null && this._braattFall(s, ms, m, hendelser, ute === null || m.temp === null ? 0 : Math.max(0, raa.k * (m.temp - ute)), raa.foler);
       if (antattLufting) lufter = true;
       const sensorHenger = aapenMin >= Number(i.vinduMaksMin);
 
@@ -727,7 +760,7 @@ class Motor {
           // Justeringen sier noe om hva du vil ha bare når appen ba om selve kravet. Under
           // forvarming, senking eller lufting er den et svar på noe annet, og holdes uten å læres.
           const baOmKravet = !kontekst.borte && Math.abs(sp.onsket - (grunnkrav + this.justering(s.key, ms))) < 0.3;
-          hendelser.push(...this._manuellEndring(s, ms, m.settpunkt, grunnkrav, baOmKravet));
+          hendelser.push(...this._manuellEndring(s, ms, m.settpunkt, grunnkrav, baOmKravet, kontekst));
         }
         sp.sett = m.settpunkt;
         sp.settMs = ms;

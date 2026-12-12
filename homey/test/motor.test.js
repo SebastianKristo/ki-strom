@@ -293,6 +293,21 @@ test('lufting uten sensor: et brått fall pauser varmen og læres ikke, til temp
   const medSensor = new Motor({}, { soner: [SONER[0]], skygge: false });
   for (let n = 0; n < 10; n++) b = tick(medSensor, ms + n * 60000, { stue: { ...maaling(21 - n * 0.3, 0), aapen: false } });
   assert.notEqual(b.soner[0].settpunkt, 7);
+  // Sitter føleren på ovnen, faller målingen like mye hver gang ovnen slår av: det er ikke lufting
+  const paaOvn = new Motor({}, { soner: [SONER[0]], skygge: false });
+  let hend = [];
+  assert.equal(paaOvn._braattFall(SONER[0], ms, { temp: 21 }, hend, 0, 1.6), false);
+  for (const [n, t] of [20.6, 20.2, 19.8].entries()) assert.equal(paaOvn._braattFall(SONER[0], ms + (n + 1) * 60000, { temp: t }, hend, 0, 1.6), false);
+  // Tredje brå fall på et døgn avvises, og det sies fra én gang
+  const ofte = new Motor({}, { soner: [SONER[0]], skygge: false });
+  hend = [];
+  const fallVed = (start) => [21, 20.6, 20.2, 19.8, 19.4].map((t, n) => ofte._braattFall(SONER[0], start + n * 60000, { temp: t }, hend)).pop();
+  assert.equal(fallVed(ms), true);
+  assert.equal(fallVed(ms + 3 * TIME), true);
+  assert.equal(fallVed(ms + 6 * TIME), false);
+  assert.equal(fallVed(ms + 9 * TIME), false);
+  assert.deepEqual(hend.map((h) => h.type), ['lufting_antatt', 'lufting_antatt', 'lufting_avvist']);
+  assert.equal(fallVed(ms + 40 * TIME), true, 'etter et døgn uten fall gjelder det igjen');
   // Kan slås av
   const av = new Motor({}, { soner: [SONER[0]], skygge: false, luftingUtenSensor: false });
   for (let n = 0; n < 10; n++) b = tick(av, ms + n * 60000, { stue: uten(21 - n * 0.3) });
@@ -391,7 +406,7 @@ function forlop(m, start, minutter, hver) {
 }
 
 test('skrur du på termostaten selv, holdes det — og vårt eget settpunkt regnes ikke som en justering', () => {
-  const m = new Motor({}, { soner: [SONER[0]], skygge: false, korreksjonTimer: 3 });
+  const m = new Motor({}, { soner: [SONER[0]], skygge: false, holdTilSkifte: false, korreksjonTimer: 3 });
   const start = oslo(2026, 11, 23, 12);
   // Ti minutter der termostaten følger oss: ingen justering oppdaget
   let b = forlop(m, start, 10, () => ({}));
@@ -408,8 +423,48 @@ test('skrur du på termostaten selv, holdes det — og vårt eget settpunkt regn
   assert.equal(b.soner[0].settpunkt, 22);
 });
 
+test('en manuell endring holdes til programmet skifter — ikke bare noen timer', () => {
+  const m = new Motor({}, { soner: [SONER[0]], skygge: false });
+  const start = oslo(2026, 11, 23, 12);
+  forlop(m, start, 10, () => ({}));
+  let b = forlop(m, start + 10 * 60000, 3, () => ({ maalinger: { stue: { settpunkt: 24 } }, laas: { stue: true } }));
+  assert.match(b.soner[0].grunn, /Manuell overstyring til kl\. 23:00/);
+  assert.match(m.t.logg.map((h) => h.tekst).join(' '), /holdes til kl\. 23:00, da programmet skifter/);
+  // Ti timer senere står den fortsatt der du satte den
+  b = forlop(m, oslo(2026, 11, 23, 22, 30), 3, () => ({}));
+  assert.equal(b.soner[0].settpunkt, 24);
+  // Ved nattsenkingen er programmet tilbake
+  b = forlop(m, oslo(2026, 11, 23, 23, 1), 3, () => ({}));
+  assert.equal(b.soner[0].settpunkt, 19);
+  assert.deepEqual(m.t.overstyringer, {});
+});
+
+test('manuell endring like før skiftet holdes minst en halv time', () => {
+  const m = new Motor({}, { soner: [SONER[0]], skygge: false });
+  const start = oslo(2026, 11, 23, 22, 40);
+  forlop(m, start, 10, () => ({}));
+  const b = forlop(m, start + 10 * 60000, 3, () => ({ maalinger: { stue: { settpunkt: 24 } }, laas: { stue: true } }));
+  assert.match(b.soner[0].grunn, /Manuell overstyring til kl\. 23:20/);
+});
+
+test('trang time under manuell endring: rommet senkes, og kommer tilbake til det du satte', () => {
+  const m = new Motor({}, { soner: [SONER[0]], skygge: false });
+  const start = oslo(2026, 11, 23, 12);
+  forlop(m, start, 10, () => ({}));
+  forlop(m, start + 10 * 60000, 3, () => ({ maalinger: { stue: { settpunkt: 24 } }, laas: { stue: true } }));
+  // Timen er nesten brukt opp: rommet senkes selv om du satte det opp
+  let b = forlop(m, oslo(2026, 11, 23, 17, 40), 5, () => ({ maalinger: { stue: { temp: 21, effektW: 1900 } }, totalW: 5200, timeKwh: 5.6 }));
+  assert.equal(b.soner[0].handling, 'senket');
+  assert.ok(b.soner[0].settpunkt < 24);
+  // Ny time med god plass: tilbake til 24, ikke til programmets 22
+  b = forlop(m, oslo(2026, 11, 23, 18, 1), 10, () => ({ maalinger: { stue: { temp: 21, effektW: 0 } }, totalW: 1000, timeKwh: 0.1 }));
+  assert.equal(b.soner[0].handling, 'normal');
+  assert.equal(b.soner[0].settpunkt, 24);
+  assert.equal(m.testHendelser.filter((h) => h === 'manuell').length, 1, 'senkingen er ikke en ny justering');
+});
+
 test('gjentatte justeringer læres: tre like på to dager blir en fast justering, som kan glemmes', () => {
-  const m = new Motor({}, { soner: [SONER[0]], skygge: false, korreksjonTimer: 1 });
+  const m = new Motor({}, { soner: [SONER[0]], skygge: false, holdTilSkifte: false, korreksjonTimer: 1 });
   for (const [dag, time] of [[23, 12], [23, 18], [24, 12]]) {
     const start = oslo(2026, 11, dag, time);
     forlop(m, start, 6, () => ({}));
@@ -543,7 +598,7 @@ test('omstart: det termostaten står på etter et strømbrudd, regnes ikke som e
 
 test('justeringer under forvarming eller senking holdes, men læres ikke', () => {
   const sone = { key: 'stue', navn: 'Stue', type: 'panel', prio: 3, nominell: 2, profil: 'fellesrom', dag: 22, natt: 19 };
-  const m = new Motor({}, { soner: [sone], skygge: false, korreksjonTimer: 1 });
+  const m = new Motor({}, { soner: [sone], skygge: false, holdTilSkifte: false, korreksjonTimer: 1 });
   for (const dag of [24, 25, 26]) {
     // Kl. 05: appen forvarmer mot 22 (kravet er fortsatt 19). Du skrur ned til 21.
     const start = oslo(2026, 11, dag, 5, 0);
@@ -556,7 +611,7 @@ test('justeringer under forvarming eller senking holdes, men læres ikke', () =>
 });
 
 test('en lært justering læres bort igjen ved å stille tilbake til programmet', () => {
-  const m = new Motor({ justering: { stue: { dag: 2, natt: 0, logg: [] } } }, { soner: [SONER[0]], skygge: false, korreksjonTimer: 1 });
+  const m = new Motor({ justering: { stue: { dag: 2, natt: 0, logg: [] } } }, { soner: [SONER[0]], skygge: false, holdTilSkifte: false, korreksjonTimer: 1 });
   for (const [dag, time] of [[23, 12], [23, 18], [24, 12]]) {
     const start = oslo(2026, 11, dag, time);
     forlop(m, start, 6, () => ({}));
