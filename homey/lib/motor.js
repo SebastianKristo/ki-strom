@@ -326,7 +326,7 @@ class Motor {
    * i en termostat som melder hele grader ikke teller), regnes det som åpent vindu. Det varer
    * til temperaturen snur, har stått stille i tjue minutter, eller det har gått tre kvarter.
    */
-  _braattFall(sone, ms, m, hendelser, vanligFall = 0) {
+  _braattFall(sone, ms, m, hendelser, vanligFall = 0, foler = 0) {
     if (!Number.isFinite(m.temp)) return false;
     const f = this.t.fall[sone.key] || (this.t.fall[sone.key] = { h: [], fra: null, min: null, minMs: null });
     if (f.h.length && (ms <= f.h[f.h.length - 1][0] || ms - f.h[f.h.length - 1][0] > 5 * MIN_MS)) f.h = [];
@@ -349,8 +349,21 @@ class Motor {
     }
     // Fra fallet trekkes det rommet uansett taper med ovnen av, og ett trinn i termostaten
     // (et fall på 0,6 °C kan se ut som 1,0 når den melder i halve grader).
-    const fall = topp[1] - m.temp - (vanligFall * (ms - topp[0])) / TIME_MS - (Number.isFinite(trinn) ? trinn : 0);
+    // Sitter føleren på ovnen, faller målingen så mye av seg selv hver gang ovnen slår av.
+    const fall = topp[1] - m.temp - (vanligFall * (ms - topp[0])) / TIME_MS - (Number.isFinite(trinn) ? trinn : 0) - Math.max(0, Number(foler) || 0);
     if (fall >= Number(this.i.luftingFallGrader) && steg >= 2) {
+      // Ingen lufter tre ganger om dagen i et rom uten sensor: da er det noe annet som får
+      // målingen til å falle (dusj, vifte, føler på ovnen), og rommet skal ikke stå uten varme.
+      f.logg = (f.logg || []).filter((t) => ms - t < DOGN_MS);
+      if (f.logg.length >= 2) {
+        if (!f.stilleMs || ms - f.stilleMs >= DOGN_MS) {
+          f.stilleMs = ms;
+          hendelser.push({ type: 'lufting_avvist', rom: sone.key, tekst: `${sone.navn || sone.key}: temperaturen har falt brått tre ganger på et døgn. Det er neppe lufting, så varmen pauses ikke for slike fall det neste døgnet.` });
+        }
+        f.h = [[ms, m.temp]];
+        return false;
+      }
+      f.logg.push(ms);
       Object.assign(f, { fra: ms, min: m.temp, minMs: ms });
       hendelser.push({ type: 'lufting_antatt', rom: sone.key, tekst: `${sone.navn || sone.key}: temperaturen falt ${(topp[1] - m.temp).toFixed(1).replace('.', ',')} °C på under ti minutter. Regner med at det luftes, og pauser varmen til den snur.` });
       return true;
@@ -661,7 +674,7 @@ class Motor {
       // En sensor som henger på «åpen» skal ikke få la rommet stå kaldt: etter en stund varmes det igjen.
       let lufter = aapenMin >= Number(i.vinduPauseMin) && aapenMin < Number(i.vinduMaksMin);
       // Rom uten sensor: faller temperaturen brått, står trolig et vindu eller en ytterdør åpen.
-      const antattLufting = i.luftingUtenSensor !== false && m.aapen === null && this._braattFall(s, ms, m, hendelser, ute === null || m.temp === null ? 0 : Math.max(0, raa.k * (m.temp - ute)));
+      const antattLufting = i.luftingUtenSensor !== false && m.aapen === null && this._braattFall(s, ms, m, hendelser, ute === null || m.temp === null ? 0 : Math.max(0, raa.k * (m.temp - ute)), raa.foler);
       if (antattLufting) lufter = true;
       const sensorHenger = aapenMin >= Number(i.vinduMaksMin);
 

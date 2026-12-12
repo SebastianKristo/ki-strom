@@ -293,6 +293,21 @@ test('lufting uten sensor: et brått fall pauser varmen og læres ikke, til temp
   const medSensor = new Motor({}, { soner: [SONER[0]], skygge: false });
   for (let n = 0; n < 10; n++) b = tick(medSensor, ms + n * 60000, { stue: { ...maaling(21 - n * 0.3, 0), aapen: false } });
   assert.notEqual(b.soner[0].settpunkt, 7);
+  // Sitter føleren på ovnen, faller målingen like mye hver gang ovnen slår av: det er ikke lufting
+  const paaOvn = new Motor({}, { soner: [SONER[0]], skygge: false });
+  let hend = [];
+  assert.equal(paaOvn._braattFall(SONER[0], ms, { temp: 21 }, hend, 0, 1.6), false);
+  for (const [n, t] of [20.6, 20.2, 19.8].entries()) assert.equal(paaOvn._braattFall(SONER[0], ms + (n + 1) * 60000, { temp: t }, hend, 0, 1.6), false);
+  // Tredje brå fall på et døgn avvises, og det sies fra én gang
+  const ofte = new Motor({}, { soner: [SONER[0]], skygge: false });
+  hend = [];
+  const fallVed = (start) => [21, 20.6, 20.2, 19.8, 19.4].map((t, n) => ofte._braattFall(SONER[0], start + n * 60000, { temp: t }, hend)).pop();
+  assert.equal(fallVed(ms), true);
+  assert.equal(fallVed(ms + 3 * TIME), true);
+  assert.equal(fallVed(ms + 6 * TIME), false);
+  assert.equal(fallVed(ms + 9 * TIME), false);
+  assert.deepEqual(hend.map((h) => h.type), ['lufting_antatt', 'lufting_antatt', 'lufting_avvist']);
+  assert.equal(fallVed(ms + 40 * TIME), true, 'etter et døgn uten fall gjelder det igjen');
   // Kan slås av
   const av = new Motor({}, { soner: [SONER[0]], skygge: false, luftingUtenSensor: false });
   for (let n = 0; n < 10; n++) b = tick(av, ms + n * 60000, { stue: uten(21 - n * 0.3) });
