@@ -254,6 +254,15 @@ settes i ampere; appen velger det høyeste trinnet som får plass i timen. Den g
 effekten, og opp igjen først når det monner. Batterinivå med hysterese (stopp ved 80 %, start igjen under 70 %),
 og «bare om natten» hvis du vil. Bilens forbruk holdes utenfor husets lærte lastprofil.
 
+Har laderen ingen ladestrøm å stille (for eksempel en bil-enhet som bare kan starte og stoppe ladingen), styres
+den med av/på: da er det ett trinn, med effekten du oppgir til den faktiske ladeeffekten er målt.
+
+**Minstenivå:** setter du «Lad minst til» (for eksempel 60 %), går bilen foran varmen så lenge batteriet er under
+nivået og bilen står i laderen. Plassen til laveste trinn holdes av i timen, så rommene senkes i stedet for at
+bilen stopper. Timegrensen holdes fortsatt, og rom med prioritet 1 røres ikke. Over minstenivået får bilen det
+som er til overs, opp til «Stopp ved». Minstenivået trenger batterinivå, og enten en «tilkoblet»-sensor eller
+ladeeffekt, så varmen ikke senkes for en bil som er ute og kjører.
+
 **Lysreglene** er «glemt lys» (av etter noen minutter uten bevegelse, eller etter en maks på-tid uten sensor)
 og «nattdemping» (et nattnivå og et dagnivå; endrer du lysstyrken for hånd, får den stå til neste skifte).
 En sensor som har falt ut regnes ikke som «ingen i rommet».

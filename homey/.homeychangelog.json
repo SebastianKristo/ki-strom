@@ -66,5 +66,9 @@
   "0.8.6": {
     "no": "Prisnivå (billig, normal, dyr) som Flow-kort. Pause og gjenoppta varmen i et rom. Elbil: lad nå, lad i de billigste timene innen et klokkeslett, og pause til et klokkeslett. Kort når berederen utsettes av effektgrensen. Tre nye widgeter: strømpris, effekttariff og aktivitet.",
     "en": "Price level (cheap, normal, expensive) as Flow cards. Pause and resume heating in a room. EV: charge now, charge in the cheapest hours before a time, and pause until a time. Card when the water heater is postponed by the power limit. Three new widgets: price, capacity tariff and activity."
+  },
+  "0.8.8": {
+    "no": "Elbil: minstenivå for batteriet. Er bilen under nivået når den står i laderen, går den foran varmen, uten at timegrensen brytes. Ladere som bare kan slås av og på (for eksempel en bil-enhet) kan nå styres.",
+    "en": "EV: minimum battery level. Below it, the car goes ahead of heating while the hourly limit is still kept. Chargers that can only be switched on and off (such as a car device) can now be controlled."
   }
 }
