@@ -1,0 +1,8 @@
+{
+  "name": { "no": "KI Energi – strømpris", "en": "KI Energi – electricity price" },
+  "height": 190,
+  "settings": [],
+  "api": {
+    "strompris": { "method": "GET", "path": "/" }
+  }
+}

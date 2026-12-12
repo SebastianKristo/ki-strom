@@ -88,6 +88,34 @@ module.exports = {
     return svar;
   },
 
+  /** body: { rom, minutter } — pause varmen i et rom */
+  async pause({ homey, body }) {
+    homey.app.motor.pause(body.rom, Number(body.minutter) || 60);
+    await homey.app.regnNaa();
+    return { ok: true };
+  },
+
+  /** body: { rom } — uten rom gjenopptas alle */
+  async gjenoppta({ homey, body }) {
+    homey.app.motor.gjenoppta(body && body.rom);
+    await homey.app.regnNaa();
+    return { ok: true };
+  },
+
+  /** body: { hva: 'naa'|'pause'|'billigst'|'vanlig', timer, antall, tid } */
+  async lading({ homey, body }) {
+    homey.app.hus.ladehandling(body.hva, body);
+    await homey.app.regnNaa();
+    return { ok: true };
+  },
+
+  /** Prisene time for time i dag og i morgen, med nivå (billig / normal / dyr). */
+  async prisdag({ homey }) {
+    const p = homey.app.prisdag(Date.now());
+    const ut = (liste) => liste.map((x) => ({ start: new Date(x.start).toISOString(), pris: x.pris, nivaa: x.nivaa }));
+    return { nivaa: p.nivaa, idag: ut(p.idag), imorgen: ut(p.imorgen) };
+  },
+
   /** body: { navn, watt, minutter } — hold av effekt til en last appen ikke styrer */
   async reserver({ homey, body }) {
     homey.app.motor.reserver(body.navn, Number(body.watt), Number(body.minutter) || 120);

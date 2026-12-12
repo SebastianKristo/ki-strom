@@ -131,3 +131,59 @@ test('nattdemping: settes én gang ved skiftet, og manuell endring får stå', (
   assert.equal(kjor(kl(6, 1), 0.6).handlinger[0].verdi, 0.8);
   assert.equal(kjor(kl(7, 0), 0.8, true, false).status.gang.status, 'ikke_dimbar');
 });
+
+// ----------------------------------------------------------------------
+//  Moduser fra Flow: lad nå, pause, billigste timer
+// ----------------------------------------------------------------------
+const { billigsteTimer } = require('../lib/lading');
+const TIME = 3600000;
+
+test('billigste timer: ukjente priser regnes som snittet, og lik pris går til den tidligste', () => {
+  const p = [{ start: 0, pris: 1.0 }, { start: 1, pris: 0.4 }, { start: 2, pris: null }, { start: 3, pris: 0.4 }, { start: 4, pris: 2.0 }];
+  assert.deepEqual(billigsteTimer(p, 2), [1, 3]);
+  assert.deepEqual(billigsteTimer(p, 3), [1, 2, 3]);          // den ukjente regnes som snittet 0,95, under 1,0
+  assert.deepEqual(billigsteTimer(p, 9), [0, 1, 2, 3, 4]);
+  assert.deepEqual(billigsteTimer([], 3), []);
+});
+
+test('lad nå går forbi «bare om natten», og pause stopper til klokkeslettet', () => {
+  const l = lag({ kunNatt: true });
+  const inn = { ms: NAA, ledigKw: 4, pa: false };
+  assert.equal(l.vurder(inn).handling, 'av');                 // kl. 20: utenfor nattvinduet
+  l.ladNaa(NAA, 1);
+  assert.equal(l.vurder(inn).handling, 'start');
+  assert.equal(l.vurder({ ...inn, ledigKw: 0.2 }).handling, 'av', 'effektgrensen gjelder fortsatt');
+  assert.equal(l.vurder({ ...inn, ms: NAA + TIME + MIN }).handling, 'av', 'etter en time er det natt-regelen igjen');
+
+  const p = lag();
+  p.pauseTil(NAA + 90 * MIN);
+  const v = p.vurder({ ms: NAA, ledigKw: 4, pa: true });
+  assert.equal(v.handling, 'stopp');
+  assert.match(v.forklaring, /pauset til kl\. 21:30/);
+  assert.equal(p.vurder({ ms: NAA + 91 * MIN, ledigKw: 4, pa: false }).handling, 'start');
+});
+
+test('billigste timer innen en frist: lader bare i de valgte timene, og avsluttes når bilen trekkes ut', () => {
+  const l = lag();
+  l.billigste(NAA + 10 * MIN, 2, NAA + 10 * TIME);            // kl. 20:10 → innen kl. 06
+  const vindu = l.vindustimer(NAA + 10 * MIN);
+  assert.equal(vindu.length, 10);
+  assert.equal(vindu[0], NAA);
+  // Billigst kl. 01 og kl. 03
+  l.settTimer(NAA + 10 * MIN, vindu.map((t, n) => ({ start: t, pris: n === 5 || n === 7 ? 0.3 : 1.0 })));
+  const v = l.vurder({ ms: NAA + 10 * MIN, ledigKw: 4, pa: false });
+  assert.equal(v.handling, 'av');
+  assert.match(v.forklaring, /2 billigste timene innen kl\. 06:00 — neste kl\. 01:00/);
+  assert.equal(l.vurder({ ms: NAA + 5 * TIME + MIN, ledigKw: 4, pa: false }).handling, 'start');
+  assert.equal(l.vurder({ ms: NAA + 6 * TIME + MIN, ledigKw: 4, pa: true }).handling, 'stopp');
+  assert.equal(l.vurder({ ms: NAA + 7 * TIME + MIN, ledigKw: 4, pa: false }).handling, 'start');
+  // Etter fristen er det vanlig automatikk igjen
+  assert.equal(l.vurder({ ms: NAA + 10 * TIME + MIN, ledigKw: 4, pa: false }).handling, 'start');
+  assert.equal(l.modus(NAA + 10 * TIME + MIN), null);
+  // Bilen trekkes ut: modusen er over
+  const u = lag();
+  u.billigste(NAA, 2, NAA + 10 * TIME);
+  u.vurder({ ms: NAA, ledigKw: 4, pa: false, tilkoblet: false });
+  assert.equal(u.modus(NAA), null);
+  u.vanlig();
+});

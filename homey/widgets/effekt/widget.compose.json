@@ -1,0 +1,8 @@
+{
+  "name": { "no": "KI Energi – effekttariff", "en": "KI Energi – capacity tariff" },
+  "height": 210,
+  "settings": [],
+  "api": {
+    "effekt": { "method": "GET", "path": "/" }
+  }
+}

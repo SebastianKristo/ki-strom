@@ -1,0 +1,8 @@
+{
+  "name": { "no": "KI Energi – aktivitet", "en": "KI Energi – activity" },
+  "height": 260,
+  "settings": [],
+  "api": {
+    "aktivitet": { "method": "GET", "path": "/" }
+  }
+}

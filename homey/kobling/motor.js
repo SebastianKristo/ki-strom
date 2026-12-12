@@ -467,6 +467,19 @@ class MotorKobling {
     this.lagre();
   }
 
+  pause(key, minutter) {
+    if (!this.motor.soner().some((s) => s.key === key)) throw new Error(`Ukjent rom: ${key}`);
+    const min = Number(minutter) || 60;
+    if (!(min >= 1 && min <= 1440)) throw new Error('Pausen må være mellom 1 og 1440 minutter');
+    this.motor.pause(key, min, Date.now());
+    this.lagre();
+  }
+
+  gjenoppta(key) {
+    this.motor.gjenoppta(key || null);
+    this.lagre();
+  }
+
   hold(key, temp) {
     if (!this.motor.soner().some((s) => s.key === key)) throw new Error(`Ukjent rom: ${key}`);
     if (!(Number(temp) >= 5 && Number(temp) <= 30)) throw new Error('Temperaturen må være mellom 5 og 30 °C');

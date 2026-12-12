@@ -6,6 +6,8 @@ const { Stromkalkulator, STANDARD_INNSTILLINGER } = require('./lib/stromkalkulat
 const { Spotpriser, hentManglende } = require('./lib/spotpris');
 const { velgKilde, velgRegister, rangerRegister } = require('./lib/maalerkilde');
 const { osloTilUtc } = require('./lib/kalender');
+const kal = require('./lib/kalender');
+const { prisnivaa } = require('./lib/prisnivaa');
 const { Timeforbruk } = require('./lib/timeforbruk');
 const { MotorKobling } = require('./kobling/motor');
 const { HusKobling } = require('./kobling/hus');
@@ -230,6 +232,7 @@ module.exports = class KiEnergiApp extends Homey.App {
       else if (register.eksport) this.bilde.problemer.push(`kWh-registeret som er valgt (${innst.energiKapabilitet}) er strøm du leverer ut, ikke forbruket ditt — velg registeret for importert energi under Strøm`);
       this.bilde.maaler.register = register.kap;
       if (valg.kilde === 'ingen' && innst.maalerEnhet) this.bilde.problemer.push('strømmåleren gir ingen verdier — sjekk at den er tilgjengelig i Homey');
+      this.bilde.pris.nivaa = this.prisdag(naa).nivaa;
       this._flowVedEndring(this.bilde);
       for (const enhet of this._enheter('stromkalkulator')) {
         enhet.oppdater(this.bilde).catch((e) => this.error('Enhet:', e.message));
@@ -315,6 +318,8 @@ module.exports = class KiEnergiApp extends Homey.App {
       motor_status_endret: kort('motor_status_endret'),
       rom_senket: kort('rom_senket'),
       alt_senket: kort('alt_senket'),
+      prisnivaa_endret: kort('prisnivaa_endret'),
+      bereder_utsatt: kort('bereder_utsatt'),
       reservasjon_klar: kort('reservasjon_klar'),
       bortemodus_endret: kort('bortemodus_endret'),
       noen_kom_hjem: kort('noen_kom_hjem'),
@@ -356,15 +361,53 @@ module.exports = class KiEnergiApp extends Homey.App {
     const hold = this.homey.flow.getActionCard('hold_rom');
     hold.registerArgumentAutocompleteListener('rom', rom);
     hold.registerRunListener(async (args) => this.motor.hold(args.rom.id, args.temp));
+    const pause = this.homey.flow.getActionCard('pause_rom');
+    pause.registerArgumentAutocompleteListener('rom', rom);
+    pause.registerRunListener(async (args) => this.motor.pause(args.rom.id, args.minutter));
+    const gjenoppta = this.homey.flow.getActionCard('gjenoppta_rom');
+    gjenoppta.registerArgumentAutocompleteListener('rom', rom);
+    gjenoppta.registerRunListener(async (args) => this.motor.gjenoppta(args.rom.id));
+    handling('lad_naa', (args) => this.hus.ladehandling('naa', { timer: args.timer }));
+    handling('lad_billigste', (args) => this.hus.ladehandling('billigst', { antall: args.antall, tid: args.tid }));
+    handling('lad_pause_til', (args) => this.hus.ladehandling('pause', { tid: args.tid }));
+    handling('lad_vanlig', () => this.hus.ladehandling('vanlig'));
     handling('reserver_effekt', (args) => this.motor.reserver(args.navn, args.watt, args.minutter));
     handling('frigi_reservasjon', (args) => this.motor.frigiReservasjon(args.navn));
     this.homey.flow.getActionCard('sett_skyggemodus').registerRunListener(async (args) => { this.motor.settInnstillinger({ skygge: args.modus === 'paa' }); });
     this.homey.flow.getConditionCard('motor_status_er').registerRunListener(async (args) => Boolean(this.motor.bilde) && this.motor.bilde.status === args.status);
     const betingelse = (id, test) => this.homey.flow.getConditionCard(id).registerRunListener(async (args) => Boolean(this.bilde) && test(this.bilde, args));
+    betingelse('prisnivaa_er', (b, args) => b.pris.nivaa === args.nivaa);
     betingelse('tariff_er_dag', (b) => b.nettleie.tariff === 'dag');
     betingelse('norgespris_aktiv', (b) => b.pris.norgespris_aktiv);
     betingelse('kapasitetsvarsel', (b) => b.nettleie.kapasitetsvarsel);
     betingelse('totalpris_over', (b, args) => b.pris.total !== null && b.pris.total > Number(args.grense));
+  }
+
+  /**
+   * Det én kWh koster time for time i dag og i morgen (kraft etter støtte, pluss energiledd), og
+   * prisnivået nå. Regnes én gang i timen. Timer uten kjent spotpris har pris null.
+   */
+  prisdag(naa) {
+    const time = kal.timestart(naa);
+    if (this._prisdag && this._prisdag.time === time && this._prisdag.spotAntall === this.spot.intervaller.length) return this._prisdag;
+    const d = kal.osloDeler(naa);
+    const midnatt = kal.osloTilUtc(d.aar, d.mnd, d.dag, 0);
+    const d2 = kal.osloDeler(midnatt + 26 * 3600000);
+    const d3 = kal.osloDeler(midnatt + 50 * 3600000);
+    const grenser = [midnatt, kal.osloTilUtc(d2.aar, d2.mnd, d2.dag, 0), kal.osloTilUtc(d3.aar, d3.mnd, d3.dag, 0)];
+    const fast = Boolean(this.bilde && this.bilde.pris && this.bilde.pris.norgespris_aktiv);
+    const pris = (t) => (!fast && this.spot.snitt(t, t + 3600000) === null ? null : Math.round(this.kalkulator.marginalpris(t, this.spot) * 10000) / 10000);
+    const dogn = (fra, til) => { const ut = []; for (let t = fra; t < til; t += 3600000) ut.push({ start: t, pris: pris(t) }); return ut; };
+    const idag = dogn(grenser[0], grenser[1]);
+    const imorgen = dogn(grenser[1], grenser[2]);
+    const med = (liste) => { const p = liste.map((x) => x.pris); return liste.map((x) => ({ ...x, nivaa: prisnivaa(p, x.pris) })); };
+    const naaTime = idag.find((x) => x.start === time);
+    this._prisdag = {
+      time, spotAntall: this.spot.intervaller.length,
+      idag: med(idag), imorgen: imorgen.some((x) => x.pris !== null) ? med(imorgen) : [],
+      nivaa: naaTime ? prisnivaa(idag.map((x) => x.pris), naaTime.pris) : null,
+    };
+    return this._prisdag;
   }
 
   _flowVedEndring(b) {
@@ -382,6 +425,9 @@ module.exports = class KiEnergiApp extends Homey.App {
     }
     if (endret('tariff', b.nettleie.tariff)) {
       this.utloser.tariff_endret.trigger({ tariff: b.nettleie.tariff }).catch(this.error);
+    }
+    if (endret('nivaa', b.pris.nivaa) && b.pris.nivaa) {
+      this.utloser.prisnivaa_endret.trigger({ nivaa: b.pris.nivaa, total: b.pris.total || 0 }).catch(this.error);
     }
     if (endret('total', b.pris.total) && b.pris.total !== null) {
       this.utloser.pris_endret.trigger({ total: b.pris.total, spot: b.pris.spot || 0 }).catch(this.error);
