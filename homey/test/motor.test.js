@@ -864,3 +864,22 @@ test('reservert effekt gjør at varmen viker', () => {
   assert.ok(antall(med) > 0, 'med 4 kW holdt av må noe senkes');
   assert.equal(med.reservert_kw, 4);
 });
+
+test('pause fra Flow: rommet står på frostsikring til tiden er ute eller det gjenopptas', () => {
+  const m = new Motor({}, { soner: SONER, skygge: false });
+  const kl = oslo(2026, 11, 23, 12);
+  const maalt = { stue: maaling(20, 1500), gang: maaling(19, 0), bad: maaling(24, 0) };
+  m.pause('stue', 30, kl);
+  const b = tick(m, kl, maalt);
+  const stue = b.soner.find((p) => p.key === 'stue');
+  assert.equal(stue.handling, 'pause');
+  assert.equal(stue.settpunkt, 7);
+  assert.match(stue.forklaring, /pauset fra en Flow til kl\. 12:30/);
+  assert.equal(b.soner.find((p) => p.key === 'gang').handling, 'normal');
+  // Etter en halv time er rommet tilbake
+  assert.notEqual(tick(m, kl + 31 * 60000, maalt).soner.find((p) => p.key === 'stue').handling, 'pause');
+  // Gjenoppta før tiden
+  m.pause('stue', 120, kl + 40 * 60000);
+  m.gjenoppta('stue');
+  assert.notEqual(tick(m, kl + 41 * 60000, maalt).soner.find((p) => p.key === 'stue').handling, 'pause');
+});

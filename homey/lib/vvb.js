@@ -438,6 +438,7 @@ class Bereder {
     if (this.overstyrt(ms) && !feil) forklaring = `${forklaring} Overstyrt: står på til kl. ${klokke(m.paa_til)}, og berederens egen termostat styrer.`;
     return {
       status, forklaring,
+      utsatt: status === 'Venter på start' && Boolean(kontekst && kontekst.trangt),
       overstyrt_til: this.overstyrt(ms) ? new Date(m.paa_til).toISOString() : null,
       bryter, effekt_w: effektW, varmer: m.var_aktiv, mettet: m.var_mettet,
       dager_siden_varm: d === null ? null : Math.round(d * 10) / 10,

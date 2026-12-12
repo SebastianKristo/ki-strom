@@ -6,7 +6,19 @@ const { Vaner } = require('../lib/vaner');
 const hk = require('../lib/hanklevarmer');
 const { Lading, STANDARD: LADING_STANDARD } = require('../lib/lading');
 const { Lys } = require('../lib/lys');
-const { osloDeler } = require('../lib/kalender');
+const { osloDeler, osloTilUtc } = require('../lib/kalender');
+
+/** Neste gang klokka er «tt:mm» i Oslo, etter `naa`. */
+function nesteKlokkeslett(tid, naa) {
+  const [time, minutt] = String(tid || '').split(':').map(Number);
+  if (!(time >= 0 && time <= 23) || !(minutt >= 0 && minutt <= 59)) throw new Error(`Ugyldig klokkeslett: ${tid}`);
+  for (const dogn of [0, 1, 2]) {
+    const d = osloDeler(naa + dogn * 24 * 3600000);
+    const ms = osloTilUtc(d.aar, d.mnd, d.dag, time, minutt);
+    if (ms > naa) return ms;
+  }
+  return naa + 24 * 3600000;
+}
 
 const VARSLES = new Set(['borte_paa', 'kom_hjem', 'kom_ikke', 'legionella', 'legionella_varsel', 'ikke_klar', 'feil']);
 const klokke = (ms) => { const d = osloDeler(ms); return `${String(d.time).padStart(2, '0')}:${String(d.minutt).padStart(2, '0')}`; };
@@ -127,6 +139,12 @@ class HusKobling {
       const r = this.bereder.tick({ ms: naa, bryter, effektW, spot: this.app.spot, kontekst });
       hendelser.push(...r.hendelser);
       berederbilde = r.bilde;
+      // Gjenoppvarmingen utsettes fordi timen er trang: sies fra høyst én gang i timen.
+      if (berederbilde.utsatt && !this.berederUtsatt && naa - (this.berederUtsattMs || 0) >= 3600000) {
+        this.berederUtsattMs = naa;
+        this.app.utloser.bereder_utsatt.trigger({ grunn: berederbilde.forklaring }).catch(this.app.error);
+      }
+      this.berederUtsatt = Boolean(berederbilde.utsatt);
       if (r.paa !== null) await this._bryter(enheter, innst.vvb.bryter, r.paa, 'vvb', naa);
       reservertKw = this.bereder.reservasjon(naa, r.paa ?? bryter, effektW, kontekst).kw;
       if (effektW !== null) { berederW = effektW; annetStyrtW += effektW; reservertKw = Math.max(0, reservertKw - effektW / 1000); }
@@ -186,13 +204,23 @@ class HusKobling {
     const innst = this.innstillinger();
     if (this.lading.konfigurert()) {
       const l = this._ladermaalinger(enheter, innst.lading);
+      // «Billigste timer»: velges på nytt hvert tick, så morgendagens priser kommer med når de er publisert.
+      const vindu = this.lading.vindustimer(naa);
+      if (vindu.length) {
+        const spot = this.app.spot;
+        this.lading.settTimer(naa, vindu.map((t) => ({ start: t, pris: spot.snitt(t, t + 3600000) === null ? null : this.app.kalkulator.marginalpris(t, spot) })));
+      }
       const v = this.lading.vurder({ ms: naa, ledigKw: Math.max(0, motorbilde.ledig_kw ?? 0), ...l });
       let skrevet = true;
       if (v.handling === 'start' || v.handling === 'endre') skrevet = await this._bryter(enheter, innst.lading.strom, v.trinn, 'lading_strom', naa, true);
       if (v.handling === 'start') skrevet = (await this._bryter(enheter, innst.lading.bryter, true, 'lading', naa, true)) && skrevet;
       if (v.handling === 'stopp') skrevet = await this._bryter(enheter, innst.lading.bryter, false, 'lading', naa, true);
       if (skrevet) this.lading.utfort(v, naa);
-      this.bilde.lading = { ...v, satt_trinn: this.lading.m.satt_trinn, soc: l.soc, maalt_kw: l.maaltKw };
+      const md = this.lading.modus(naa);
+      this.bilde.lading = {
+        ...v, satt_trinn: this.lading.m.satt_trinn, soc: l.soc, maalt_kw: l.maaltKw,
+        modus: md ? { type: md.type, til: new Date(md.tilMs).toISOString(), timer: (md.timer || []).map((t) => new Date(t).toISOString()) } : null,
+      };
       motorbilde.lading_kw = v.kw;
       motorbilde.ledig_kw = Math.max(0, Math.round(((motorbilde.ledig_kw ?? 0) - v.kw) * 100) / 100);
     }
@@ -270,6 +298,25 @@ class HusKobling {
   // ------------------------------------------------------------------
   //  Handlinger
   // ------------------------------------------------------------------
+  /**
+   * Elbil fra Flow: 'naa' (timer), 'pause' (til kl.), 'billigst' (antall timer innen kl.) eller 'vanlig'.
+   * Effektgrensen gjelder uansett: bilen får bare det varmen ikke bruker.
+   */
+  ladehandling(hva, verdi = {}) {
+    if (!this.lading.konfigurert()) throw new Error('Lading er ikke satt opp i KI Energi');
+    if (hva !== 'vanlig' && !this.lading.i.automatikk) throw new Error('Automatisk elbillading er slått av');
+    const naa = Date.now();
+    if (hva === 'naa') this.lading.ladNaa(naa, Number(verdi.timer) || 12);
+    else if (hva === 'pause') this.lading.pauseTil(nesteKlokkeslett(verdi.tid, naa));
+    else if (hva === 'billigst') {
+      const antall = Number(verdi.antall);
+      if (!(antall >= 1 && antall <= 24)) throw new Error('Antall timer må være mellom 1 og 24');
+      this.lading.billigste(naa, antall, nesteKlokkeslett(verdi.tid, naa));
+    } else if (hva === 'vanlig') this.lading.vanlig();
+    else throw new Error(`Ukjent ladehandling: ${hva}`);
+    this.lagre();
+  }
+
   settBorte(paa) {
     const var_ = this.hus.t.borte;
     this.hus.settBorte(paa, Date.now());

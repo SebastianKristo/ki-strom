@@ -135,6 +135,23 @@ class Motor {
     this.t.overstyringer[key] = { temp: Number(temp), tilMs: ms + 3650 * 24 * TIME_MS, hold: true };
   }
 
+  /** Pause varmen i et rom (frostsikring), til tiden er ute eller den gjenopptas. For egne vindus- og dør-Flows. */
+  pause(key, minutter, ms) {
+    this.t.pauser = this.t.pauser || {};
+    this.t.pauser[key] = { tilMs: ms + Number(minutter) * 60000 };
+  }
+
+  gjenoppta(key = null) {
+    if (key) delete (this.t.pauser || {})[key]; else this.t.pauser = {};
+  }
+
+  _pause(key, ms) {
+    const p = (this.t.pauser || {})[key];
+    if (!p) return null;
+    if (ms >= p.tilMs) { delete this.t.pauser[key]; return null; }
+    return p;
+  }
+
   fjernOverstyring(key = null) {
     if (key) delete this.t.overstyringer[key]; else this.t.overstyringer = {};
   }
@@ -557,7 +574,10 @@ class Motor {
     const rangert = [...laster].sort((a, b) => a.prio - b.prio || b.avvik - a.avvik);
     for (const last of rangert) {
       const p = { ...last };
-      if (last.lufter && last.levende && last.styrt) {
+      if (last.pause_til && last.levende && last.styrt) {
+        const d = kal.osloDeler(last.pause_til);
+        Object.assign(p, { handling: 'pause', settpunkt: Number(i.vinduTemp) || 7, forklaring: `Varmen er pauset fra en Flow til kl. ${klokke(d.time * 60 + d.minutt)}` });
+      } else if (last.lufter && last.levende && last.styrt) {
         Object.assign(p, { handling: 'lufting', settpunkt: Number(i.vinduTemp) || 7, forklaring: 'Vindu eller dør står åpen — varmen pauses til det lukkes' });
       } else if (!last.levende) {
         Object.assign(p, { handling: 'utilgjengelig', settpunkt: null, forklaring: 'Termostaten svarer ikke — rører den ikke' });
@@ -689,6 +709,8 @@ class Motor {
       // Rom uten sensor: faller temperaturen brått, står trolig et vindu eller en ytterdør åpen.
       const antattLufting = i.luftingUtenSensor !== false && m.aapen === null && this._braattFall(s, ms, m, hendelser, ute === null || m.temp === null ? 0 : Math.max(0, raa.k * (m.temp - ute)), raa.foler);
       if (antattLufting) lufter = true;
+      const pause = this._pause(s.key, ms);
+      if (pause) lufter = true;
       const sensorHenger = aapenMin >= Number(i.vinduMaksMin);
 
       // Læring. Pådraget kommer fra effektmålingen; uten den fra termostaten når den tydelig
@@ -796,7 +818,7 @@ class Motor {
         temp: m.temp, settpunkt_naa: m.settpunkt, effekt_w: m.effektW,
         krav: maal.krav, mal: maal.mal, laert: maal.laert,
         grunn: sensorHenger ? `${maal.grunn}. Vinduet har meldt åpent i over ${Math.round(Number(i.vinduMaksMin))} minutter — varmer likevel (sjekk sensoren)` : maal.grunn,
-        avvik: rund(avvik), trenger: trenger && !lufter, effekt: rund(effekt, 3), lufter,
+        avvik: rund(avvik), trenger: trenger && !lufter, effekt: rund(effekt, 3), lufter, pause_til: pause ? pause.tilMs : null,
         aapen: m.aapen === null ? null : Boolean(m.aapen),
         justering: this.justering(s.key, ms),
         modell: { ...innsikt(lm, effektKw), tekst: innsiktTekst(lm, effektKw), laert: lm.laert, vinduer: lm.n, treff_faktor: faktor, effekt_kw: rund(effektKw, 2), omlaeringer: lm.omlaeringer },

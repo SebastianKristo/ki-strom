@@ -272,6 +272,9 @@ er erstattet av automatisk bortemodus og flow-kort.
   forventet og brukt, ledig, uregulert og styrt effekt, senkede rom, spart med varmeplanen, modus, hjemkomst,
   bereder (status, varmt til fristen, legionellasikret) og elbillading.
 - **Widgeten** «KI Energi – oversikt» viser status, timen, prisen nå, måneden, modus og hvert rom.
+- **«KI Energi – strømpris»** viser prisen time for time i dag og i morgen, farget etter prisnivå (billig, normal, dyr).
+- **«KI Energi – effekttariff»** viser timen som går mot grensen, kapasitetstrinnet, månedens tre topper og effekt som er holdt av.
+- **«KI Energi – aktivitet»** viser hva appen gjør akkurat nå og de siste hendelsene.
 
 Tallsensorene logges i Homey Insights.
 
@@ -279,9 +282,9 @@ Tallsensorene logges i Homey Insights.
 
 | | Kort |
 | --- | --- |
-| **Når** | Kapasitetsvarsel · kapasitetstrinnet endret seg · en time er ferdig · tariffen skiftet · strømprisen endret seg · energimotorens status endret seg · et rom ble senket · alt er senket og timen ligger fortsatt over grensen · en reservert last har fått plass · bortemodus ble slått av eller på · noen kom hjem · KI Energi har et varsel · KI Energi spør om dere skal bort i helgen · berederen er varm · berederen ble ikke varm til fristen |
-| **Og** | Tariffen er dagtariff · Norgespris er aktiv · kapasitetsvarsel er på · totalprisen er over … · energimotorens status er … · bortemodus er på · alle er borte |
-| **Så** | Overstyr temperaturen i et rom · fjern overstyringen · hold et rom på en temperatur inntil videre · reserver effekt til en last · frigi en reservasjon · slå skyggemodus eller bortemodus av eller på · «vi kommer hjem kl. …» · «vi blir borte lenger» · svar på helgespørsmålet · ferie til dato · ferie uten dato · varm opp berederen nå · la berederen stå på i … timer · la berederen stå på til kl. … · avbryt overstyringen av berederen · kjør en full oppvarming av berederen · slå automatisk elbillading av eller på |
+| **Når** | Kapasitetsvarsel · kapasitetstrinnet endret seg · en time er ferdig · tariffen skiftet · strømprisen endret seg · energimotorens status endret seg · et rom ble senket · alt er senket og timen ligger fortsatt over grensen · en reservert last har fått plass · prisnivået endret seg · oppvarmingen av berederen ble utsatt av effektgrensen · bortemodus ble slått av eller på · noen kom hjem · KI Energi har et varsel · KI Energi spør om dere skal bort i helgen · berederen er varm · berederen ble ikke varm til fristen |
+| **Og** | Tariffen er dagtariff · Norgespris er aktiv · kapasitetsvarsel er på · totalprisen er over … · prisnivået er billig, normalt eller dyrt · energimotorens status er … · bortemodus er på · alle er borte |
+| **Så** | Overstyr temperaturen i et rom · fjern overstyringen · hold et rom på en temperatur inntil videre · reserver effekt til en last · frigi en reservasjon · pause varmen i et rom · gjenoppta varmen i et rom · lad elbilen nå · lad elbilen i de billigste timene innen kl. … · pause elbilladingen til kl. … · elbilladingen tilbake til vanlig automatikk · slå skyggemodus eller bortemodus av eller på · «vi kommer hjem kl. …» · «vi blir borte lenger» · svar på helgespørsmålet · ferie til dato · ferie uten dato · varm opp berederen nå · la berederen stå på i … timer · la berederen stå på til kl. … · avbryt overstyringen av berederen · kjør en full oppvarming av berederen · slå automatisk elbillading av eller på |
 
 ## Home Assistant
 

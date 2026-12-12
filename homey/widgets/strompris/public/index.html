@@ -1,0 +1,64 @@
+<html>
+<head>
+  <style>
+    body { margin: 0; font-family: var(--homey-font-family, sans-serif); color: var(--homey-text-color, #222); font-size: 13px; }
+    .topp { display: flex; align-items: baseline; gap: 8px; padding: 10px 12px 2px; }
+    .topp b { font-size: 20px; }
+    .merke { margin-left: auto; padding: 2px 8px; border-radius: 10px; font-size: 11px; font-weight: 600; color: #fff; background: #9e9e9e; }
+    .billig { background: #2e7d32; } .normal { background: #1565c0; } .dyr { background: #c62828; }
+    .liten { opacity: .7; font-size: 11px; padding: 0 12px; }
+    .stolper { display: flex; align-items: flex-end; gap: 1px; height: 84px; padding: 8px 12px 0; }
+    .stolper div { flex: 1; min-height: 2px; border-radius: 2px 2px 0 0; opacity: .55; }
+    .stolper div.naa { opacity: 1; outline: 2px solid var(--homey-text-color, #222); outline-offset: 1px; }
+    .stolper div.skille { margin-left: 5px; }
+    .stolper div.ukjent { background: rgba(128,128,128,.3); }
+    .akse { display: flex; justify-content: space-between; padding: 3px 12px 0; font-size: 10px; opacity: .6; }
+  </style>
+</head>
+<body class="homey-widget">
+  <div class="topp"><b id="pris">–</b><span>kr/kWh nå</span><span id="merke" class="merke">–</span></div>
+  <div id="tekst" class="liten">Henter …</div>
+  <div id="stolper" class="stolper"></div>
+  <div class="akse"><span id="fra"></span><span id="midt"></span><span id="til"></span></div>
+
+  <script type="text/javascript">
+    const sett = (id, tekst) => { document.getElementById(id).textContent = tekst; };
+    const kr = (v) => (v === null || v === undefined ? '–' : Number(v).toFixed(2).replace('.', ','));
+    const kl = (ms) => new Date(ms).toLocaleTimeString('nb-NO', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Oslo' });
+    const NAVN = { billig: 'Billig', normal: 'Normal', dyr: 'Dyr' };
+
+    function tegn(d) {
+      sett('pris', kr(d.total));
+      const merke = document.getElementById('merke');
+      merke.className = `merke ${d.nivaa || ''}`;
+      merke.textContent = NAVN[d.nivaa] || 'Ukjent';
+      const alle = d.idag.concat(d.imorgen);
+      const kjente = alle.filter((x) => x.pris !== null);
+      const stolper = document.getElementById('stolper');
+      stolper.innerHTML = '';
+      if (!kjente.length) { sett('tekst', 'Ingen priser ennå.'); return; }
+      const maks = Math.max(...kjente.map((x) => x.pris), 0.01);
+      const billigst = kjente.filter((x) => x.start + 3600000 > d.naa).sort((a, b) => a.pris - b.pris)[0];
+      sett('tekst', billigst ? `Billigst framover: kl. ${kl(billigst.start)} (${kr(billigst.pris)} kr) · ${d.tariff === 'dag' ? 'dagtariff' : 'natt-/helgetariff'}` : '');
+      alle.forEach((x, n) => {
+        const s = document.createElement('div');
+        const naa = x.start <= d.naa && d.naa < x.start + 3600000;
+        s.className = `${x.pris === null ? 'ukjent' : x.nivaa || 'normal'}${naa ? ' naa' : ''}${n === d.idag.length ? ' skille' : ''}`;
+        s.style.height = `${x.pris === null ? 4 : Math.max(3, (100 * Math.max(x.pris, 0)) / maks)}%`;
+        s.title = `kl. ${kl(x.start)}: ${kr(x.pris)} kr/kWh`;
+        stolper.appendChild(s);
+      });
+      sett('fra', 'i dag 00');
+      sett('midt', d.imorgen.length ? 'i morgen 00' : '12');
+      sett('til', '24');
+    }
+
+    function onHomeyReady(Homey) {
+      const hent = () => Homey.api('GET', '/', {}).then(tegn).catch((e) => sett('tekst', `Feil: ${e.message || e}`));
+      Homey.ready({ height: 190 });
+      hent();
+      setInterval(hent, 5 * 60000);
+    }
+  </script>
+</body>
+</html>

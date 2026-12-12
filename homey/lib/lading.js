@@ -15,7 +15,10 @@
  */
 
 const { osloDeler } = require('./kalender');
-const { minutter, mellom } = require('./program');
+const { minutter, mellom, klokke } = require('./program');
+
+const TIME_MS = 3600000;
+const kl = (ms) => { const d = osloDeler(ms); return klokke(d.time * 60 + d.minutt); };
 
 const SQRT3 = 1.7320508;
 
@@ -51,10 +54,26 @@ function velgTrinn(ledigKw, trinn, faser, volt, maalt) {
   return kandidater.length ? Math.max(...kandidater) : null;
 }
 
+/**
+ * De `antall` billigste timene blant `priser` ([{start, pris|null}]). Timer uten kjent pris
+ * (morgendagen før den er publisert) regnes som snittet av de kjente, så de verken trekker til
+ * seg eller skyver fra seg ladingen. Ved lik pris vinner den tidligste. Returnerer starttidene, sortert.
+ */
+function billigsteTimer(priser, antall) {
+  const kjente = priser.filter((p) => Number.isFinite(p.pris));
+  const snitt = kjente.length ? kjente.reduce((s, p) => s + p.pris, 0) / kjente.length : 0;
+  return priser
+    .map((p) => ({ start: p.start, pris: Number.isFinite(p.pris) ? p.pris : snitt }))
+    .sort((a, b) => a.pris - b.pris || a.start - b.start)
+    .slice(0, Math.max(0, Math.round(antall)))
+    .map((p) => p.start)
+    .sort((a, b) => a - b);
+}
+
 class Lading {
   constructor(tilstand, innstillinger) {
     this.m = tilstand;
-    for (const [k, v] of Object.entries({ satt_trinn: null, sist_endret: null, soc_full: false, kw_maalt: {} })) {
+    for (const [k, v] of Object.entries({ satt_trinn: null, sist_endret: null, soc_full: false, kw_maalt: {}, modus: null })) {
       if (this.m[k] === undefined) this.m[k] = v;
     }
     this.settInnstillinger(innstillinger);
@@ -87,6 +106,52 @@ class Lading {
     return mellom(minutter(this.i.nattFra, 22 * 60), minutter(this.i.nattTil, 6 * 60), d.time * 60 + d.minutt);
   }
 
+  // ------------------------------------------------------------------
+  //  Midlertidige moduser fra Flow: lad nå, pause, billigste timer
+  // ------------------------------------------------------------------
+  /** Lad nå, uten å vente på natt eller billige timer. Effektgrensen og batterigrensen gjelder fortsatt. */
+  ladNaa(ms, timer = 12) {
+    this.m.modus = { type: 'naa', tilMs: ms + Number(timer) * TIME_MS };
+    this.m.soc_full = false;
+  }
+
+  pauseTil(tilMs) {
+    this.m.modus = { type: 'pause', tilMs };
+  }
+
+  /** Lad bare i de `antall` billigste timene fra nå og fram til `innenMs`. Timene velges med settTimer(). */
+  billigste(ms, antall, innenMs) {
+    this.m.modus = { type: 'billigst', fraMs: Math.floor(ms / TIME_MS) * TIME_MS, tilMs: innenMs, antall: Number(antall), timer: [] };
+    this.m.soc_full = false;
+  }
+
+  vanlig() {
+    this.m.modus = null;
+  }
+
+  /** Gjeldende modus, eller null. En modus som har løpt ut, fjernes. */
+  modus(ms) {
+    const md = this.m.modus;
+    if (!md) return null;
+    if (ms >= md.tilMs) { this.m.modus = null; return null; }
+    return md;
+  }
+
+  /** Timene i vinduet til «billigste timer»: [start, …] fra modusen ble satt til fristen. */
+  vindustimer(ms) {
+    const md = this.modus(ms);
+    if (!md || md.type !== 'billigst') return [];
+    const ut = [];
+    for (let t = md.fraMs; t < md.tilMs; t += TIME_MS) ut.push(t);
+    return ut;
+  }
+
+  /** Velg timene på nytt fra prisene vi kjenner nå: [{start, pris|null}] for vindustimer(). */
+  settTimer(ms, priser) {
+    const md = this.modus(ms);
+    if (md && md.type === 'billigst') md.timer = billigsteTimer(priser, md.antall);
+  }
+
   /** Lær hva et trinn faktisk gir, når bilen har stått stabilt på det og trekker nesten det den kan. */
   _laer(ms, maaltKw) {
     const m = this.m;
@@ -112,11 +177,20 @@ class Lading {
     if (!this.konfigurert()) return svar('ingen', null, 0, 'Lading er ikke satt opp');
     if (!i.automatikk) return svar('manuell', null, maaltKw || 0, 'Automatikken er av — ladingen styres manuelt');
     if (pa === null) return svar('utilgjengelig', null, 0, 'Laderen svarer ikke — rører den ikke');
-    if (tilkoblet === false) { m.satt_trinn = null; return svar('borte', null, 0, 'Bilen er ikke tilkoblet her — rører ikke laderen'); }
+    if (tilkoblet === false) { m.satt_trinn = null; if (m.modus && m.modus.type !== 'pause') m.modus = null; return svar('borte', null, 0, 'Bilen er ikke tilkoblet her — rører ikke laderen'); }
 
+    const md = this.modus(ms);
+    if (md && md.type === 'pause') return svar(pa ? 'stopp' : 'av', null, 0, `Ladingen er pauset til kl. ${kl(md.tilMs)}`);
     const [skal, grunn] = this.borLade(soc);
     if (!skal) return svar(pa ? 'stopp' : 'av', null, 0, grunn);
-    if (i.kunNatt && !this.iNattvindu(ms)) {
+    if (md && md.type === 'billigst') {
+      const time = Math.floor(ms / TIME_MS) * TIME_MS;
+      if (!md.timer.includes(time)) {
+        const neste = md.timer.find((t) => t > ms);
+        const tekst = `Lader i de ${md.antall} billigste timene innen kl. ${kl(md.tilMs)}`;
+        return svar(pa ? 'stopp' : 'av', null, 0, neste ? `${tekst} — neste kl. ${kl(neste)}` : `${tekst} — de valgte timene er brukt`);
+      }
+    } else if (!md && i.kunNatt && !this.iNattvindu(ms)) {
       return svar(pa ? 'stopp' : 'av', null, 0, pa ? `Nattvinduet (${i.nattFra}–${i.nattTil}) er over — stopper ladingen` : `Lader bare om natten (${i.nattFra}–${i.nattTil})`);
     }
 
@@ -163,4 +237,4 @@ class Lading {
   }
 }
 
-module.exports = { Lading, STANDARD, trinnKw, velgTrinn };
+module.exports = { Lading, STANDARD, trinnKw, velgTrinn, billigsteTimer };

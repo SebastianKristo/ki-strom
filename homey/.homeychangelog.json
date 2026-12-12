@@ -62,5 +62,9 @@
   "0.8.4": {
     "no": "Reserver effekt til tørketrommel, badstue og andre laster fra en Flow, og få beskjed når det er plass. Nytt Når-kort når alt er senket og timen likevel går over. Hold et rom på en temperatur inntil videre.",
     "en": "Reserve power for a tumble dryer, sauna and other loads from a Flow and be told when there is room. New trigger when everything is lowered and the hour is still over. Hold a room at a temperature until further notice."
+  },
+  "0.8.6": {
+    "no": "Prisnivå (billig, normal, dyr) som Flow-kort. Pause og gjenoppta varmen i et rom. Elbil: lad nå, lad i de billigste timene innen et klokkeslett, og pause til et klokkeslett. Kort når berederen utsettes av effektgrensen. Tre nye widgeter: strømpris, effekttariff og aktivitet.",
+    "en": "Price level (cheap, normal, expensive) as Flow cards. Pause and resume heating in a room. EV: charge now, charge in the cheapest hours before a time, and pause until a time. Card when the water heater is postponed by the power limit. Three new widgets: price, capacity tariff and activity."
   }
 }

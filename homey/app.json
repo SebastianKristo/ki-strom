@@ -1,7 +1,7 @@
 {
   "_comment": "Bygget av scripts/lag-app-json.js — ikke rediger for hånd.",
   "id": "no.kristo.kienergi",
-  "version": "0.8.4",
+  "version": "0.8.6",
   "compatibility": ">=12.3.0",
   "sdk": 3,
   "platforms": [
@@ -126,6 +126,22 @@
     "reserver": {
       "method": "POST",
       "path": "/reserver"
+    },
+    "pause": {
+      "method": "POST",
+      "path": "/pause"
+    },
+    "gjenoppta": {
+      "method": "POST",
+      "path": "/gjenoppta"
+    },
+    "lading": {
+      "method": "POST",
+      "path": "/lading"
+    },
+    "prisdag": {
+      "method": "GET",
+      "path": "/prisdag"
     },
     "frigi": {
       "method": "POST",
@@ -1119,6 +1135,36 @@
     }
   },
   "widgets": {
+    "aktivitet": {
+      "name": {
+        "no": "KI Energi – aktivitet",
+        "en": "KI Energi – activity"
+      },
+      "height": 260,
+      "settings": [],
+      "api": {
+        "aktivitet": {
+          "method": "GET",
+          "path": "/"
+        }
+      },
+      "id": "aktivitet"
+    },
+    "effekt": {
+      "name": {
+        "no": "KI Energi – effekttariff",
+        "en": "KI Energi – capacity tariff"
+      },
+      "height": 210,
+      "settings": [],
+      "api": {
+        "effekt": {
+          "method": "GET",
+          "path": "/"
+        }
+      },
+      "id": "effekt"
+    },
     "oversikt": {
       "name": {
         "no": "KI Energi – oversikt",
@@ -1133,6 +1179,21 @@
         }
       },
       "id": "oversikt"
+    },
+    "strompris": {
+      "name": {
+        "no": "KI Energi – strømpris",
+        "en": "KI Energi – electricity price"
+      },
+      "height": 190,
+      "settings": [],
+      "api": {
+        "strompris": {
+          "method": "GET",
+          "path": "/"
+        }
+      },
+      "id": "strompris"
     }
   },
   "drivers": [
@@ -1486,6 +1547,59 @@
         ]
       },
       {
+        "id": "prisnivaa_endret",
+        "title": {
+          "no": "Prisnivået endret seg",
+          "en": "The price level changed"
+        },
+        "hint": {
+          "no": "Billig, normal eller dyr: timen målt mot døgnets snitt, med nettleie og strømstøtte regnet inn. Et døgn med under 10 øre forskjell er normalt hele veien.",
+          "en": "Cheap, normal or expensive: the hour measured against the day average, including grid tariff and subsidy."
+        },
+        "tokens": [
+          {
+            "name": "nivaa",
+            "type": "string",
+            "title": {
+              "no": "Nivå",
+              "en": "Level"
+            },
+            "example": "billig"
+          },
+          {
+            "name": "total",
+            "type": "number",
+            "title": {
+              "no": "Totalpris (kr/kWh)",
+              "en": "Total price (kr/kWh)"
+            },
+            "example": 1.42
+          }
+        ]
+      },
+      {
+        "id": "bereder_utsatt",
+        "title": {
+          "no": "Oppvarmingen av berederen ble utsatt av effektgrensen",
+          "en": "Water heating was postponed by the power limit"
+        },
+        "hint": {
+          "no": "Utløses høyst én gang i timen, når berederen skulle startet, men timen er for trang.",
+          "en": "Fires at most once an hour, when the heater should have started but the hour is too tight."
+        },
+        "tokens": [
+          {
+            "name": "grunn",
+            "type": "string",
+            "title": {
+              "no": "Grunn",
+              "en": "Reason"
+            },
+            "example": "I vinduet, men timen er for trang akkurat nå."
+          }
+        ]
+      },
+      {
         "id": "reservasjon_klar",
         "title": {
           "no": "En reservert last har fått plass",
@@ -1654,6 +1768,46 @@
           "no": "Kapasitetsvarsel !{{er|er ikke}} på",
           "en": "Capacity warning !{{is|is not}} on"
         }
+      },
+      {
+        "id": "prisnivaa_er",
+        "title": {
+          "no": "Prisnivået !{{er|er ikke}} …",
+          "en": "The price level !{{is|is not}} …"
+        },
+        "titleFormatted": {
+          "no": "Prisnivået !{{er|er ikke}} [[nivaa]]",
+          "en": "The price level !{{is|is not}} [[nivaa]]"
+        },
+        "args": [
+          {
+            "name": "nivaa",
+            "type": "dropdown",
+            "values": [
+              {
+                "id": "billig",
+                "label": {
+                  "no": "billig",
+                  "en": "cheap"
+                }
+              },
+              {
+                "id": "normal",
+                "label": {
+                  "no": "normalt",
+                  "en": "normal"
+                }
+              },
+              {
+                "id": "dyr",
+                "label": {
+                  "no": "dyrt",
+                  "en": "expensive"
+                }
+              }
+            ]
+          }
+        ]
       },
       {
         "id": "totalpris_over",
@@ -1841,6 +1995,155 @@
             }
           }
         ]
+      },
+      {
+        "id": "pause_rom",
+        "title": {
+          "no": "Pause varmen i et rom",
+          "en": "Pause the heating in a room"
+        },
+        "titleFormatted": {
+          "no": "Pause varmen i [[rom]] i [[minutter]] minutter",
+          "en": "Pause the heating in [[rom]] for [[minutter]] minutes"
+        },
+        "hint": {
+          "no": "Rommet settes til frostsikring til tiden er ute eller du bruker «Gjenoppta varmen». For egne vindus- og dør-Flows.",
+          "en": "The room is set to frost protection until the time is up or you use “Resume the heating”."
+        },
+        "args": [
+          {
+            "name": "rom",
+            "type": "autocomplete",
+            "placeholder": {
+              "no": "Rom",
+              "en": "Room"
+            }
+          },
+          {
+            "name": "minutter",
+            "type": "number",
+            "min": 5,
+            "max": 1440,
+            "step": 5,
+            "placeholder": {
+              "no": "60",
+              "en": "60"
+            }
+          }
+        ]
+      },
+      {
+        "id": "gjenoppta_rom",
+        "title": {
+          "no": "Gjenoppta varmen i et rom",
+          "en": "Resume the heating in a room"
+        },
+        "titleFormatted": {
+          "no": "Gjenoppta varmen i [[rom]]",
+          "en": "Resume the heating in [[rom]]"
+        },
+        "args": [
+          {
+            "name": "rom",
+            "type": "autocomplete",
+            "placeholder": {
+              "no": "Rom",
+              "en": "Room"
+            }
+          }
+        ]
+      },
+      {
+        "id": "lad_naa",
+        "title": {
+          "no": "Lad elbilen nå",
+          "en": "Charge the EV now"
+        },
+        "titleFormatted": {
+          "no": "Lad elbilen nå, i inntil [[timer]] timer",
+          "en": "Charge the EV now, for up to [[timer]] hours"
+        },
+        "hint": {
+          "no": "Venter ikke på natt eller billige timer. Effektgrensen og batterigrensen gjelder fortsatt.",
+          "en": "Does not wait for night or cheap hours. The power limit and battery limit still apply."
+        },
+        "args": [
+          {
+            "name": "timer",
+            "type": "number",
+            "min": 1,
+            "max": 24,
+            "step": 1,
+            "placeholder": {
+              "no": "12",
+              "en": "12"
+            }
+          }
+        ]
+      },
+      {
+        "id": "lad_billigste",
+        "title": {
+          "no": "Lad elbilen i de billigste timene",
+          "en": "Charge the EV in the cheapest hours"
+        },
+        "titleFormatted": {
+          "no": "Lad elbilen i de [[antall]] billigste timene innen kl. [[tid]]",
+          "en": "Charge the EV in the [[antall]] cheapest hours before [[tid]]"
+        },
+        "hint": {
+          "no": "Timene velges fra nå og fram til klokkeslettet, og velges på nytt når morgendagens priser kommer. Trekkes bilen ut, avsluttes det.",
+          "en": "Hours are picked from now until the time, and re-picked when tomorrow’s prices arrive."
+        },
+        "args": [
+          {
+            "name": "antall",
+            "type": "number",
+            "min": 1,
+            "max": 24,
+            "step": 1,
+            "placeholder": {
+              "no": "4",
+              "en": "4"
+            }
+          },
+          {
+            "name": "tid",
+            "type": "time",
+            "placeholder": {
+              "no": "07:00",
+              "en": "07:00"
+            }
+          }
+        ]
+      },
+      {
+        "id": "lad_pause_til",
+        "title": {
+          "no": "Pause elbilladingen til et klokkeslett",
+          "en": "Pause EV charging until a time"
+        },
+        "titleFormatted": {
+          "no": "Pause elbilladingen til kl. [[tid]]",
+          "en": "Pause EV charging until [[tid]]"
+        },
+        "args": [
+          {
+            "name": "tid",
+            "type": "time",
+            "placeholder": {
+              "no": "22:00",
+              "en": "22:00"
+            }
+          }
+        ]
+      },
+      {
+        "id": "lad_vanlig",
+        "title": {
+          "no": "Elbilladingen tilbake til vanlig automatikk",
+          "en": "EV charging back to normal automation"
+        }
       },
       {
         "id": "reserver_effekt",
