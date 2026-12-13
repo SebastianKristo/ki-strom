@@ -1,7 +1,7 @@
 {
   "_comment": "Bygget av scripts/lag-app-json.js — ikke rediger for hånd.",
   "id": "no.kristo.kienergi",
-  "version": "0.8.8",
+  "version": "0.8.10",
   "compatibility": ">=12.3.0",
   "sdk": 3,
   "platforms": [
@@ -1165,6 +1165,81 @@
       },
       "id": "effekt"
     },
+    "effektmaaler": {
+      "name": {
+        "no": "KI Energi – effekt nå",
+        "en": "KI Energi – power now"
+      },
+      "height": 230,
+      "settings": [],
+      "api": {
+        "effektmaaler": {
+          "method": "GET",
+          "path": "/"
+        }
+      },
+      "id": "effektmaaler"
+    },
+    "elbil": {
+      "name": {
+        "no": "KI Energi – elbil",
+        "en": "KI Energi – EV"
+      },
+      "height": 170,
+      "settings": [],
+      "api": {
+        "elbil": {
+          "method": "GET",
+          "path": "/"
+        }
+      },
+      "id": "elbil"
+    },
+    "energi": {
+      "name": {
+        "no": "KI Energi – energihistorikk",
+        "en": "KI Energi – energy history"
+      },
+      "height": 210,
+      "settings": [],
+      "api": {
+        "energi": {
+          "method": "GET",
+          "path": "/"
+        }
+      },
+      "id": "energi"
+    },
+    "forbruk": {
+      "name": {
+        "no": "KI Energi – forbruk nå",
+        "en": "KI Energi – consumption now"
+      },
+      "height": 230,
+      "settings": [],
+      "api": {
+        "forbruk": {
+          "method": "GET",
+          "path": "/"
+        }
+      },
+      "id": "forbruk"
+    },
+    "hus": {
+      "name": {
+        "no": "KI Energi – huset",
+        "en": "KI Energi – the house"
+      },
+      "height": 210,
+      "settings": [],
+      "api": {
+        "hus": {
+          "method": "GET",
+          "path": "/"
+        }
+      },
+      "id": "hus"
+    },
     "oversikt": {
       "name": {
         "no": "KI Energi – oversikt",
@@ -1179,6 +1254,21 @@
         }
       },
       "id": "oversikt"
+    },
+    "rom": {
+      "name": {
+        "no": "KI Energi – rom",
+        "en": "KI Energi – rooms"
+      },
+      "height": 260,
+      "settings": [],
+      "api": {
+        "rom": {
+          "method": "GET",
+          "path": "/"
+        }
+      },
+      "id": "rom"
     },
     "strompris": {
       "name": {

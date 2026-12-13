@@ -1,0 +1,14 @@
+{
+  "name": {
+    "no": "KI Energi – rom",
+    "en": "KI Energi – rooms"
+  },
+  "height": 260,
+  "settings": [],
+  "api": {
+    "rom": {
+      "method": "GET",
+      "path": "/"
+    }
+  }
+}

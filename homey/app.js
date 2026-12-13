@@ -8,6 +8,7 @@ const { velgKilde, velgRegister, rangerRegister } = require('./lib/maalerkilde')
 const { osloTilUtc } = require('./lib/kalender');
 const kal = require('./lib/kalender');
 const { prisnivaa } = require('./lib/prisnivaa');
+const dagslogg = require('./lib/dagslogg');
 const { Timeforbruk } = require('./lib/timeforbruk');
 const { MotorKobling } = require('./kobling/motor');
 const { HusKobling } = require('./kobling/hus');
@@ -30,6 +31,7 @@ module.exports = class KiEnergiApp extends Homey.App {
   async onInit() {
     this.spot = new Spotpriser(this.homey.settings.get('spot') || []);
     this.tilstand = this.homey.settings.get('tilstand') || {};
+    this.dagslogg = this.homey.settings.get('dagslogg') || [];
     this.kalkulator = new Stromkalkulator(this.tilstand, this.innstillinger(), tariffer);
     this.siste = { effekt: null, energi: null, energiMs: null, energiEndretMs: null };
     this.kilde = null;          // 'register' | 'effekt' | 'ingen'
@@ -233,6 +235,12 @@ module.exports = class KiEnergiApp extends Homey.App {
       this.bilde.maaler.register = register.kap;
       if (valg.kilde === 'ingen' && innst.maalerEnhet) this.bilde.problemer.push('strømmåleren gir ingen verdier — sjekk at den er tilgjengelig i Homey');
       this.bilde.pris.nivaa = this.prisdag(naa).nivaa;
+      // Dagens forbruk tas vare på til historikken. Lagres når en ny dag begynner, og ellers en gang i timen.
+      const nyDag = dagslogg.oppdater(this.dagslogg, kal.osloDato(naa), this.bilde.idag.kwh, this.bilde.idag.kostnad_kr);
+      if (nyDag || kal.timestart(naa) !== this.dagsloggLagret) {
+        this.dagsloggLagret = kal.timestart(naa);
+        this.homey.settings.set('dagslogg', this.dagslogg);
+      }
       this._flowVedEndring(this.bilde);
       for (const enhet of this._enheter('stromkalkulator')) {
         enhet.oppdater(this.bilde).catch((e) => this.error('Enhet:', e.message));

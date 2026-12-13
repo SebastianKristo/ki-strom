@@ -284,6 +284,12 @@ er erstattet av automatisk bortemodus og flow-kort.
 - **«KI Energi – strømpris»** viser prisen time for time i dag og i morgen, farget etter prisnivå (billig, normal, dyr).
 - **«KI Energi – effekttariff»** viser timen som går mot grensen, kapasitetstrinnet, månedens tre topper og effekt som er holdt av.
 - **«KI Energi – aktivitet»** viser hva appen gjør akkurat nå og de siste hendelsene.
+- **«KI Energi – effekt nå»** er en måler for hva huset trekker mot det timen tåler, delt på varme, øvrig og elbil.
+- **«KI Energi – elbil»** viser om bilen lader, batterinivået mot minstenivå og stoppgrense, og hvorfor.
+- **«KI Energi – rom»** viser hvert rom med temperatur, settpunkt og hva som skjer der.
+- **«KI Energi – forbruk nå»** viser hva som trekker strøm akkurat nå: rom for rom, bereder, bil og resten av huset.
+- **«KI Energi – energihistorikk»** viser forbruk dag for dag de siste to ukene, og måneden så langt. Historikken bygges opp fra versjonen den kom i.
+- **«KI Energi – huset»** viser modus, hvem som er hjemme, inne- og utetemperatur, varmtvann, elbil og strømpris.
 
 Tallsensorene logges i Homey Insights.
 

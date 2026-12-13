@@ -1,0 +1,68 @@
+<html>
+<head>
+  <style>
+    body { margin: 0; font-family: var(--homey-font-family, sans-serif); color: var(--homey-text-color, #222); font-size: 13px; }
+    .topp { display: flex; align-items: center; gap: 8px; padding: 10px 12px 4px; }
+    .topp b { font-size: 16px; }
+    .prikk { width: 12px; height: 12px; border-radius: 50%; background: #9e9e9e; flex: none; }
+    .gronn { background: #2e7d32; } .gul { background: #f9a825; } .oransje { background: #ef6c00; } .rod, .kritisk { background: #c62828; }
+    .liten { opacity: .7; font-size: 11px; padding: 0 12px 2px; }
+    .tom { opacity: .6; padding: 6px 12px; }
+    .linje { position: relative; height: 8px; border-radius: 4px; background: rgba(128,128,128,.25); overflow: hidden; }
+    .linje > div { position: absolute; left: 0; top: 0; height: 100%; background: #1565c0; }
+    .rad { display: flex; align-items: center; gap: 8px; padding: 4px 12px; border-top: 1px solid rgba(128,128,128,.2); }
+    .rad .navn { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .rad .h { white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .senket { color: #c62828; }
+    .batteri { position: relative; height: 18px; border-radius: 9px; background: rgba(128,128,128,.25); margin: 8px 12px 16px; }
+    .batteri .fyll { height: 100%; border-radius: 9px; background: #2e7d32; }
+    .batteri .fyll.lav { background: #ef6c00; }
+    .batteri .merke { position: absolute; top: -3px; width: 2px; height: 24px; background: var(--homey-text-color, #222); opacity: .6; }
+    .batteri .merke span { position: absolute; top: 25px; left: -12px; width: 26px; text-align: center; font-size: 10px; }
+    .tekst { padding: 2px 12px; }
+  </style>
+</head>
+<body class="homey-widget">
+  <div class="topp"><div id="prikk" class="prikk"></div><b id="status">Henter …</b><span id="kw" style="margin-left: auto"></span></div>
+  <div class="batteri"><div id="fyll" class="fyll" style="width: 0"></div><div id="min" class="merke" style="display: none"><span></span></div><div id="maks" class="merke" style="display: none"><span></span></div></div>
+  <div id="soc" class="liten"></div>
+  <div id="forklaring" class="tekst"></div>
+  <div id="modus" class="liten"></div>
+  <div id="feil" class="liten"></div>
+
+  <script type="text/javascript">
+    const el = (id) => document.getElementById(id);
+    const sett = (id, tekst) => { el(id).textContent = tekst; };
+    const tall = (v, n = 1) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? '–' : Number(v).toFixed(n).replace('.', ','));
+    const lag = (tag, klasse, tekst) => { const e = document.createElement(tag); if (klasse) e.className = klasse; if (tekst !== undefined) e.textContent = tekst; return e; };
+    const kl = (ms) => new Date(ms).toLocaleTimeString('nb-NO', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Oslo' });
+    function merke(id, prosent) {
+      const m = el(id);
+      m.style.display = prosent > 0 && prosent < 100 ? 'block' : 'none';
+      m.style.left = `${prosent}%`;
+      m.firstChild.textContent = `${prosent}`;
+    }
+    function tegn(d) {
+      if (!d.satt_opp) { sett('status', 'Lading er ikke satt opp'); sett('forklaring', 'Velg lader under «Bereder, bil og lys» i innstillingene.'); return; }
+      el('prikk').className = `prikk ${d.lader ? 'gronn' : d.forrang ? 'oransje' : ''}`;
+      sett('status', d.lader ? 'Lader' : d.handling === 'borte' ? 'Ikke tilkoblet' : d.handling === 'manuell' ? 'Manuell' : 'Venter');
+      sett('kw', d.lader ? `${tall(d.kw)} kW` : '');
+      const fyll = el('fyll');
+      fyll.style.width = `${d.soc === null ? 0 : Math.max(0, Math.min(100, d.soc))}%`;
+      fyll.className = `fyll${d.soc !== null && d.min_soc && d.soc < d.min_soc ? ' lav' : ''}`;
+      merke('min', d.min_soc);
+      merke('maks', d.stopp_ved);
+      sett('soc', d.soc === null ? 'Batterinivå ukjent' : `Batteri ${tall(d.soc, 0)} %${d.min_soc ? ` · minst ${d.min_soc} %` : ''} · stopper ved ${d.stopp_ved} %`);
+      sett('forklaring', d.forklaring || '');
+      sett('modus', d.modus ? `${d.modus.navn} til kl. ${kl(d.modus.til)}${d.modus.timer.length ? ` · timer: ${d.modus.timer.map(kl).join(', ')}` : ''}` : '');
+    }
+
+    function onHomeyReady(Homey) {
+      const hent = () => Homey.api('GET', '/', {}).then(tegn).catch((e) => { el('feil').textContent = `Feil: ${e.message || e}`; });
+      Homey.ready({ height: 170 });
+      hent();
+      setInterval(hent, 60000);
+    }
+  </script>
+</body>
+</html>

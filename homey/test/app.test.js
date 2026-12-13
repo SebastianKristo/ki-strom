@@ -456,6 +456,6 @@ test('app.json er bygget fra tabellene', () => {
   const api = require('../api');
   assert.deepEqual(Object.keys(manifest.api).sort(), Object.keys(api).sort());
   assert.equal(path.basename(manifest.images.small), 'small.png');
-  assert.deepEqual(Object.keys(manifest.widgets).sort(), ['aktivitet', 'effekt', 'oversikt', 'strompris']);
+  assert.deepEqual(Object.keys(manifest.widgets).sort(), ['aktivitet', 'effekt', 'effektmaaler', 'elbil', 'energi', 'forbruk', 'hus', 'oversikt', 'rom', 'strompris']);
   for (const id of Object.keys(manifest.widgets)) assert.deepEqual(Object.keys(manifest.widgets[id].api), Object.keys(require(`../widgets/${id}/api`)), id);
 });
