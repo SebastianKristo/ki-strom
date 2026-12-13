@@ -1,11 +1,11 @@
-<p align="center"><img src="assets/logo.svg" width="120" alt="KI Energi"></p>
+<p align="center"><img src="assets/logo.svg" width="120" alt="Strømstyrer"></p>
 
-<h1 align="center">KI Energi for Homey</h1>
+<h1 align="center">Strømstyrer for Homey</h1>
 
 <p align="center">Strømkalkulator og smart energistyring for norske hjem.<br>
 Krever Homey Pro (2023 eller nyere).</p>
 
-KI Energi viser hva strømmen faktisk koster, og styrer varme, varmtvannsbereder og elbillading slik at du
+Strømstyrer viser hva strømmen faktisk koster, og styrer varme, varmtvannsbereder og elbillading slik at du
 holder deg under kapasitetstrinnet og bruker strømmen når den er billig. Alt regnes på Homey; ingen sky.
 
 | | |
@@ -49,8 +49,8 @@ homey app install         # eller: homey app run  (viser loggen direkte)
 
 ## Kom i gang
 
-1. **Legg til enhetene.** *Enheter → + → KI Energi*: først **Strømkalkulator**, så **Energimotor**.
-2. **Åpne innstillingene.** *Mer → Apper → KI Energi → Konfigurer*. Første gang åpner en **oppstartsveiviser** seg:
+1. **Legg til enhetene.** *Enheter → + → Strømstyrer*: først **Strømkalkulator**, så **Energimotor**.
+2. **Åpne innstillingene.** *Mer → Apper → Strømstyrer → Konfigurer*. Første gang åpner en **oppstartsveiviser** seg:
    måler, nettselskap, effektgrense, strømavtale, rom og bereder i fire steg. Ingenting lagres før du bekrefter,
    og du finner den igjen under «Oppsett» på Oversikt. Siden har fem faner:
 
@@ -213,7 +213,7 @@ oppvarmingen i tide rom for rom. Etter tiden holdes dagtemperatur til noen komme
   som ferie. Da hoppes den faste ukentlige oppvarmingen over til noen kommer hjem. Du kan også starte ferie selv, med
   eller uten hjemkomstdato.
 
-Hvert varsel kan slås av under *Hjemme og borte → Varsler*. Flow-kortet «KI Energi har et varsel» gir samme tekst,
+Hvert varsel kan slås av under *Hjemme og borte → Varsler*. Flow-kortet «Et varsel ble sendt» gir samme tekst,
 så du kan sende den som push til en bestemt person eller lese den opp på en høyttaler.
 
 **Berederen** varmer i vinduet (standard 22–05) eller i de billigste timene, og slår av når termostaten kobler ut.
@@ -282,16 +282,16 @@ er erstattet av automatisk bortemodus og flow-kort.
 - **Energimotor** har av/på, skyggemodus, bortemodus, utetemperatur og 17 sensorer: status og forklaring, timens grense,
   forventet og brukt, ledig, uregulert og styrt effekt, senkede rom, spart med varmeplanen, modus, hjemkomst,
   bereder (status, varmt til fristen, legionellasikret) og elbillading.
-- **Widgeten** «KI Energi – oversikt» viser status, timen, prisen nå, måneden, modus og hvert rom.
-- **«KI Energi – strømpris»** viser prisen time for time i dag og i morgen, farget etter prisnivå (billig, normal, dyr).
-- **«KI Energi – effekttariff»** viser timen som går mot grensen, kapasitetstrinnet, månedens tre topper og effekt som er holdt av.
-- **«KI Energi – aktivitet»** viser hva appen gjør akkurat nå og de siste hendelsene.
-- **«KI Energi – effekt nå»** er en måler for hva huset trekker mot det timen tåler, delt på varme, øvrig og elbil.
-- **«KI Energi – elbil»** viser om bilen lader, batterinivået mot minstenivå og stoppgrense, og hvorfor.
-- **«KI Energi – rom»** viser hvert rom med temperatur, settpunkt og hva som skjer der.
-- **«KI Energi – forbruk nå»** viser hva som trekker strøm akkurat nå: rom for rom, bereder, bil og resten av huset.
-- **«KI Energi – energihistorikk»** viser forbruk dag for dag de siste to ukene, og måneden så langt. Historikken bygges opp fra versjonen den kom i.
-- **«KI Energi – huset»** viser modus, hvem som er hjemme, inne- og utetemperatur, varmtvann, elbil og strømpris.
+- **Widgeten** «Oversikt» viser status, timen, prisen nå, måneden, modus og hvert rom.
+- **«Strømpris»** viser prisen time for time i dag og i morgen, farget etter prisnivå (billig, normal, dyr).
+- **«Effekttariff»** viser timen som går mot grensen, kapasitetstrinnet, månedens tre topper og effekt som er holdt av.
+- **«Aktivitet»** viser hva appen gjør akkurat nå og de siste hendelsene.
+- **«Effekt nå»** er en måler for hva huset trekker mot det timen tåler, delt på varme, øvrig og elbil.
+- **«Elbil»** viser om bilen lader, batterinivået mot minstenivå og stoppgrense, og hvorfor.
+- **«Rom»** viser hvert rom med temperatur, settpunkt og hva som skjer der.
+- **«Forbruk nå»** viser hva som trekker strøm akkurat nå: rom for rom, bereder, bil og resten av huset.
+- **«Energihistorikk»** viser forbruk dag for dag de siste to ukene, og måneden så langt. Historikken bygges opp fra versjonen den kom i.
+- **«Huset»** viser modus, hvem som er hjemme, inne- og utetemperatur, varmtvann, elbil og strømpris.
 
 Tallsensorene logges i Homey Insights.
 
@@ -299,7 +299,7 @@ Tallsensorene logges i Homey Insights.
 
 | | Kort |
 | --- | --- |
-| **Når** | Kapasitetsvarsel · kapasitetstrinnet endret seg · en time er ferdig · tariffen skiftet · strømprisen endret seg · energimotorens status endret seg · et rom ble senket · alt er senket og timen ligger fortsatt over grensen · en reservert last har fått plass · prisnivået endret seg · oppvarmingen av berederen ble utsatt av effektgrensen · bortemodus ble slått av eller på · noen kom hjem · KI Energi har et varsel · KI Energi spør om dere skal bort i helgen · berederen er varm · berederen ble ikke varm til fristen |
+| **Når** | Kapasitetsvarsel · kapasitetstrinnet endret seg · en time er ferdig · tariffen skiftet · strømprisen endret seg · energimotorens status endret seg · et rom ble senket · alt er senket og timen ligger fortsatt over grensen · en reservert last har fått plass · prisnivået endret seg · oppvarmingen av berederen ble utsatt av effektgrensen · bortemodus ble slått av eller på · noen kom hjem · Strømstyrer har et varsel · Strømstyrer spør om dere skal bort i helgen · berederen er varm · berederen ble ikke varm til fristen |
 | **Og** | Tariffen er dagtariff · Norgespris er aktiv · kapasitetsvarsel er på · totalprisen er over … · prisnivået er billig, normalt eller dyrt · energimotorens status er … · bortemodus er på · alle er borte |
 | **Så** | Overstyr temperaturen i et rom · fjern overstyringen · hold et rom på en temperatur inntil videre · reserver effekt til en last · frigi en reservasjon · pause varmen i et rom · gjenoppta varmen i et rom · lad elbilen nå · lad elbilen i de billigste timene innen kl. … · pause elbilladingen til kl. … · elbilladingen tilbake til vanlig automatikk · slå skyggemodus eller bortemodus av eller på · «vi kommer hjem kl. …» · «vi blir borte lenger» · svar på helgespørsmålet · ferie til dato · ferie uten dato · varm opp berederen nå · la berederen stå på i … timer · la berederen stå på til kl. … · avbryt overstyringen av berederen · kjør en full oppvarming av berederen · slå automatisk elbillading av eller på |
 
@@ -309,7 +309,7 @@ Integrasjonen i dette repoet (`custom_components/ki_energi`, installeres med HAC
 appen om til entiteter i Home Assistant. All beregning og styring skjer fortsatt på Homey.
 
 1. Lag en API-nøkkel i Homey: *Innstillinger → API-nøkler*.
-2. I Home Assistant: legg til **KI Energi**, velg **På Homey**, og oppgi Homeys IP-adresse og nøkkelen.
+2. I Home Assistant: legg til **Strømstyrer**, velg **På Homey**, og oppgi Homeys IP-adresse og nøkkelen.
 
 Home Assistant er da en fjernkontroll: den styrer ingen enheter selv. Oppsettet viser hva som ble funnet på Homey
 før det fullføres, og sensoren «Styres fra» sier «Homey-appen».

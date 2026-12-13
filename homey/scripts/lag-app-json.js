@@ -77,7 +77,7 @@ const app = {
   compatibility: '>=12.3.0',
   sdk: 3,
   platforms: ['local'],
-  name: { no: 'KI Energi', en: 'KI Energi' },
+  name: { no: 'Strømstyrer', en: 'Strømstyrer' },
   description: {
     no: 'Lavere strømregning, helt av seg selv',
     en: 'A lower power bill, all by itself',
@@ -249,7 +249,7 @@ const app = {
       { id: 'noen_kom_hjem', title: { no: 'Noen kom hjem til tomt hus', en: 'Someone came home to an empty house' } },
       {
         id: 'varsel',
-        title: { no: 'KI Energi har et varsel', en: 'KI Energi has a notification' },
+        title: { no: 'Et varsel ble sendt', en: 'A notification was sent' },
         hint: { no: 'Utløses for hvert varsel appen sender: helg, ferie, hjemkomst, bereder og bortemodus. Bruk teksten til å sende push til en bestemt person eller lese den opp.', en: 'Fires for every notification the app sends. Use the text to send a push message or read it aloud.' },
         tokens: [
           { name: 'tekst', type: 'string', title: { no: 'Tekst', en: 'Text' }, example: 'Oppvarmingen til hjemkomst søndag kl. 13:00 har startet.' },
@@ -258,7 +258,7 @@ const app = {
       },
       {
         id: 'helg_sporsmaal',
-        title: { no: 'KI Energi spør om dere skal bort i helgen', en: 'KI Energi asks whether you are going away this weekend' },
+        title: { no: 'Appen spør om dere skal bort i helgen', en: 'The app asks whether you are going away this weekend' },
         hint: { no: 'Svar med handlingskortet «Svar på helgespørsmålet».', en: 'Answer with the action card.' },
         tokens: [{ name: 'tekst', type: 'string', title: { no: 'Spørsmål', en: 'Question' }, example: 'Skal dere bort i helgen?' }],
       },

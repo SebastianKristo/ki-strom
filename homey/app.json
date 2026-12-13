@@ -1,15 +1,15 @@
 {
   "_comment": "Bygget av scripts/lag-app-json.js — ikke rediger for hånd.",
   "id": "no.kristo.kienergi",
-  "version": "0.8.12",
+  "version": "0.8.14",
   "compatibility": ">=12.3.0",
   "sdk": 3,
   "platforms": [
     "local"
   ],
   "name": {
-    "no": "KI Energi",
-    "en": "KI Energi"
+    "no": "Strømstyrer",
+    "en": "Strømstyrer"
   },
   "description": {
     "no": "Lavere strømregning, helt av seg selv",
@@ -1137,8 +1137,8 @@
   "widgets": {
     "aktivitet": {
       "name": {
-        "no": "KI Energi – aktivitet",
-        "en": "KI Energi – activity"
+        "no": "Aktivitet",
+        "en": "Activity"
       },
       "height": 260,
       "settings": [],
@@ -1152,8 +1152,8 @@
     },
     "effekt": {
       "name": {
-        "no": "KI Energi – effekttariff",
-        "en": "KI Energi – capacity tariff"
+        "no": "Effekttariff",
+        "en": "Capacity tariff"
       },
       "height": 210,
       "settings": [],
@@ -1167,8 +1167,8 @@
     },
     "effektmaaler": {
       "name": {
-        "no": "KI Energi – effekt nå",
-        "en": "KI Energi – power now"
+        "no": "Effekt nå",
+        "en": "Power now"
       },
       "height": 230,
       "settings": [],
@@ -1182,8 +1182,8 @@
     },
     "elbil": {
       "name": {
-        "no": "KI Energi – elbil",
-        "en": "KI Energi – EV"
+        "no": "Elbil",
+        "en": "EV"
       },
       "height": 170,
       "settings": [],
@@ -1197,8 +1197,8 @@
     },
     "energi": {
       "name": {
-        "no": "KI Energi – energihistorikk",
-        "en": "KI Energi – energy history"
+        "no": "Energihistorikk",
+        "en": "Energy history"
       },
       "height": 210,
       "settings": [],
@@ -1212,8 +1212,8 @@
     },
     "forbruk": {
       "name": {
-        "no": "KI Energi – forbruk nå",
-        "en": "KI Energi – consumption now"
+        "no": "Forbruk nå",
+        "en": "Consumption now"
       },
       "height": 230,
       "settings": [],
@@ -1227,8 +1227,8 @@
     },
     "hus": {
       "name": {
-        "no": "KI Energi – huset",
-        "en": "KI Energi – the house"
+        "no": "Huset",
+        "en": "The house"
       },
       "height": 210,
       "settings": [],
@@ -1242,8 +1242,8 @@
     },
     "oversikt": {
       "name": {
-        "no": "KI Energi – oversikt",
-        "en": "KI Energi – overview"
+        "no": "Oversikt",
+        "en": "Overview"
       },
       "height": 260,
       "settings": [],
@@ -1257,8 +1257,8 @@
     },
     "rom": {
       "name": {
-        "no": "KI Energi – rom",
-        "en": "KI Energi – rooms"
+        "no": "Rom",
+        "en": "Rooms"
       },
       "height": 260,
       "settings": [],
@@ -1272,8 +1272,8 @@
     },
     "strompris": {
       "name": {
-        "no": "KI Energi – strømpris",
-        "en": "KI Energi – electricity price"
+        "no": "Strømpris",
+        "en": "Electricity price"
       },
       "height": 190,
       "settings": [],
@@ -1747,8 +1747,8 @@
       {
         "id": "varsel",
         "title": {
-          "no": "KI Energi har et varsel",
-          "en": "KI Energi has a notification"
+          "no": "Et varsel ble sendt",
+          "en": "A notification was sent"
         },
         "hint": {
           "no": "Utløses for hvert varsel appen sender: helg, ferie, hjemkomst, bereder og bortemodus. Bruk teksten til å sende push til en bestemt person eller lese den opp.",
@@ -1778,8 +1778,8 @@
       {
         "id": "helg_sporsmaal",
         "title": {
-          "no": "KI Energi spør om dere skal bort i helgen",
-          "en": "KI Energi asks whether you are going away this weekend"
+          "no": "Appen spør om dere skal bort i helgen",
+          "en": "The app asks whether you are going away this weekend"
         },
         "hint": {
           "no": "Svar med handlingskortet «Svar på helgespørsmålet».",

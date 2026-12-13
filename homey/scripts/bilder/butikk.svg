@@ -12,21 +12,33 @@
 <circle cx="90" cy="70" r="2" opacity=".8"/><circle cx="210" cy="140" r="1.5" opacity=".6"/><circle cx="330" cy="60" r="1.8" opacity=".7"/><circle cx="470" cy="110" r="1.4" opacity=".5"/><circle cx="620" cy="50" r="2" opacity=".8"/><circle cx="760" cy="120" r="1.6" opacity=".6"/><circle cx="900" cy="70" r="2.2" opacity=".8"/><circle cx="150" cy="230" r="1.4" opacity=".5"/><circle cx="840" cy="230" r="1.5" opacity=".5"/><circle cx="560" cy="180" r="1.2" opacity=".5"/><circle cx="40" cy="300" r="1.5" opacity=".4"/><circle cx="950" cy="320" r="1.4" opacity=".4"/>
 </g>
 <!-- Strømprisen gjennom døgnet: dyr morgen og kveld, billig natt og midt på dagen -->
-<path d="M0 330C70 330 90 250 160 250S250 400 340 400S430 300 500 290S610 210 690 210S790 380 860 390S960 340 1000 330V560H0Z" fill="url(#flate)"/>
-<path d="M0 330C70 330 90 250 160 250S250 400 340 400S430 300 500 290S610 210 690 210S790 380 860 390S960 340 1000 330" fill="none" stroke="url(#kurve)" stroke-width="5" stroke-linecap="round"/>
-<g fill="#fff"><circle cx="340" cy="400" r="9"/><circle cx="860" cy="390" r="9"/></g>
-<g fill="#35C98A"><circle cx="340" cy="400" r="5"/><circle cx="860" cy="390" r="5"/></g>
+<path d="M0 250C70 250 90 180 170 180S270 300 350 300S450 210 520 200S620 150 700 150S800 290 880 300S960 260 1000 250V560H0Z" fill="url(#flate)"/>
+<path d="M0 250C70 250 90 180 170 180S270 300 350 300S450 210 520 200S620 150 700 150S800 290 880 300S960 260 1000 250" fill="none" stroke="url(#kurve)" stroke-width="4" stroke-linecap="round" opacity=".7"/>
 <!-- Snødekt landskap -->
 <path d="M0 520c120-60 230-70 360-30s250 30 380-10 180-20 260 10v210H0Z" fill="#fff" opacity=".12"/>
 <path d="M0 590c150-50 300-50 470-20s350 10 530-30v160H0Z" fill="url(#sno)"/>
-<!-- Huset -->
-<circle cx="500" cy="440" r="230" fill="url(#glod)"/>
-<g transform="translate(340 262) scale(5)">
-<path fill="#fff" fill-rule="evenodd" d="M32 5.5a3 3 0 0 1 1.95.72l25 21.5A3 3 0 0 1 57 33h-3v22a4 4 0 0 1-4 4H14a4 4 0 0 1-4-4V33H7a3 3 0 0 1-1.95-5.28l25-21.5A3 3 0 0 1 32 5.5Z"/>
-<path fill="#0E3A8C" d="M32 13.2L48.6 27.5V52a1.6 1.6 0 0 1-1.6 1.6H17a1.6 1.6 0 0 1-1.6-1.6V27.5Z"/>
-<path fill="url(#lyn)" d="M35.2 20.5L22.4 37.9H30.3L28.8 50.5L41.6 33.1H33.7Z"/>
-</g>
-<path d="M330 560c60-16 280-16 340 0v20H330Z" fill="#fff"/>
+<!-- Et hus en vinterkveld: varmt lys i vinduene, røyk fra pipa og elbilen på lading -->
+<circle cx="820" cy="120" r="46" fill="#FFF3C4"/><circle cx="838" cy="108" r="40" fill="#0A2258"/>
+<circle cx="440" cy="480" r="250" fill="url(#glod)"/>
+<g fill="#fff" opacity=".35"><circle cx="548" cy="232" r="16"/><circle cx="566" cy="196" r="21"/><circle cx="592" cy="154" r="27"/></g>
+<rect x="528" y="262" width="40" height="80" fill="#8A4B3A"/><rect x="522" y="254" width="52" height="14" rx="5" fill="#fff"/>
+<rect x="270" y="400" width="340" height="186" fill="#F4EDE0"/>
+<rect x="270" y="400" width="340" height="16" fill="#D9CFBD"/>
+<path d="M232 412L440 262L648 412Z" fill="#23365E"/>
+<path d="M232 412L440 262L648 412H612L440 288L268 412Z" fill="#fff"/>
+<circle cx="440" cy="352" r="22" fill="#FFD766"/><path d="M418 352H462M440 330V374" stroke="#23365E" stroke-width="5"/>
+<g fill="#FFD766"><rect x="300" y="446" width="88" height="80" rx="6"/><rect x="492" y="446" width="88" height="80" rx="6"/></g>
+<g stroke="#23365E" stroke-width="6" fill="none"><rect x="300" y="446" width="88" height="80" rx="6"/><path d="M344 446V526M300 486H388"/><rect x="492" y="446" width="88" height="80" rx="6"/><path d="M536 446V526M492 486H580"/></g>
+<rect x="412" y="470" width="56" height="116" rx="6" fill="#8A4B3A"/><circle cx="456" cy="532" r="5" fill="#FFD766"/>
+<path d="M230 590c70-18 350-18 420 0v22H230Z" fill="#fff"/>
+<!-- Ladeboks og elbil -->
+<rect x="624" y="486" width="34" height="52" rx="8" fill="#F4EDE0"/><circle cx="641" cy="502" r="6" fill="#35C98A"/>
+<path d="M641 538C641 596 690 560 712 566" fill="none" stroke="#0B1D45" stroke-width="5" stroke-linecap="round"/>
+<path d="M706 592c-10 0-16-6-16-16v-14c0-10 6-16 18-18l34-6c18-26 40-38 74-38h44c30 0 50 12 66 38l22 6c10 3 14 9 14 18v14c0 10-6 16-16 16Z" fill="#DDE7F7"/>
+<path d="M756 536c14-18 30-26 54-26h16v26ZM840 510h20c20 0 34 8 46 26h-66Z" fill="#12449E"/>
+<circle cx="752" cy="592" r="26" fill="#0B1D45"/><circle cx="752" cy="592" r="11" fill="#B9D0F5"/><circle cx="896" cy="592" r="26" fill="#0B1D45"/><circle cx="896" cy="592" r="11" fill="#B9D0F5"/>
 <!-- Graner -->
-<g fill="#0B2F73"><path d="M170 600l34-90 34 90Z"/><path d="M180 560l24-66 24 66Z"/><path d="M110 612l26-70 26 70Z"/><path d="M790 596l36-96 36 96Z"/><path d="M802 552l24-68 24 68Z"/><path d="M866 606l24-64 24 64Z"/></g>
+<g fill="#0B2F73"><path d="M130 606l34-90 34 90Z"/><path d="M140 566l24-66 24 66Z"/><path d="M70 618l26-70 26 70Z"/></g>
+<g fill="#fff" opacity=".85"><path d="M150 524l14-28 14 28Z"/><path d="M86 566l10-18 10 18Z"/></g>
+<path d="M0 628c160-30 330-24 520-12s330 10 480 0v130H0Z" fill="url(#sno)"/>
 </svg>

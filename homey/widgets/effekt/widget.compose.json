@@ -1,5 +1,5 @@
 {
-  "name": { "no": "KI Energi – effekttariff", "en": "KI Energi – capacity tariff" },
+  "name": { "no": "Effekttariff", "en": "Capacity tariff" },
   "height": 210,
   "settings": [],
   "api": {

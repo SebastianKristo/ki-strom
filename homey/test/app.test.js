@@ -187,7 +187,7 @@ test('appen starter, leser måleren, fyller enheten og svarer på API-et', async
   const vent = () => new Promise((r) => setImmediate(r));
   await vent();
   const met = hentet.find(([url]) => url.includes('api.met.no'));
-  assert.match(met[1].headers['User-Agent'], /KI-Energi-Homey/);
+  assert.match(met[1].headers['User-Agent'], /Stromstyrer-Homey/);
   assert.equal(app.motor.vaer.punkter.length, 48);
 
   // Forslag: ett rom per Homey-sone med termostater; bilen er ikke et rom

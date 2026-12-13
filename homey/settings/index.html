@@ -125,7 +125,7 @@
 <body>
   <div class="topp">
     <svg viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="112" fill="#1565C0"/><g transform="translate(96 88) scale(5)"><path fill="#fff" fill-rule="evenodd" d="M32 5.5a3 3 0 0 1 1.95.72l25 21.5A3 3 0 0 1 57 33h-3v22a4 4 0 0 1-4 4H14a4 4 0 0 1-4-4V33H7a3 3 0 0 1-1.95-5.28l25-21.5A3 3 0 0 1 32 5.5ZM34.9 23L21.85 40.4L30.55 40.4L29.1 52L42.15 34.6L33.45 34.6Z"/><path fill="#FFC107" d="M34.9 23L21.85 40.4L30.55 40.4L29.1 52L42.15 34.6L33.45 34.6Z"/></g></svg>
-    <div><h1>KI Energi</h1><p id="undertittel">Strømkalkulator og smart energistyring</p></div>
+    <div><h1>Strømstyrer</h1><p id="undertittel">Strømkalkulator og smart energistyring</p></div>
   </div>
 
   <nav class="faner" id="faner">
@@ -408,7 +408,7 @@
 
   <fieldset class="homey-form-fieldset">
     <legend class="homey-form-legend">Varsler</legend>
-    <p class="hjelp">Varslene kommer i Homeys tidslinje og som push hvis du har slått det på for appen. Flow-kortet «KI Energi har et varsel» gir samme tekst, så du kan sende den videre til en bestemt person eller en høyttaler.</p>
+    <p class="hjelp">Varslene kommer i Homeys tidslinje og som push hvis du har slått det på for appen. Flow-kortet «Et varsel ble sendt» gir samme tekst, så du kan sende den videre til en bestemt person eller en høyttaler.</p>
     <div class="homey-form-group rad">
       <label class="homey-form-checkbox"><input class="homey-form-checkbox-input" type="checkbox" id="n_helg" /><span class="homey-form-checkbox-checkmark"></span><span class="homey-form-checkbox-text">Spør før helgen om vi skal bort</span></label>
       <p class="hjelp">Svarer du «bort», senkes huset i det siste person drar. Svarer du «hjemme», slås ikke bortemodus på av seg selv den helgen. Uten svar, og dere fortsatt er hjemme, spør den én gang til dagen etter.</p>
@@ -442,13 +442,13 @@
   </section>
 
   <section class="fane skjult" id="fane-enheter">
-    <p class="intro">Alt her er valgfritt. Velg bare enhetene du vil at KI Energi skal styre.</p>
+    <p class="intro">Alt her er valgfritt. Velg bare enhetene du vil at Strømstyrer skal styre.</p>
   <fieldset class="homey-form-fieldset">
     <legend class="homey-form-legend">Varmtvannsbereder</legend>
     <div class="homey-form-group rad">
       <label class="homey-form-label" for="v_bryter">Relé</label>
       <select class="homey-form-select" id="v_bryter"></select>
-      <p class="hjelp">Har releet effektmåling, oppdager KI når termostaten kobler ut. Det bekrefter også legionellasikringen, forutsatt at termostaten står på 65–70 °C.</p>
+      <p class="hjelp">Har releet effektmåling, oppdager appen når termostaten kobler ut. Det bekrefter også legionellasikringen, forutsatt at termostaten står på 65–70 °C.</p>
     </div>
     <div class="homey-form-group rad">
       <label class="homey-form-label">Overstyr nå</label>
@@ -470,7 +470,7 @@
       <p class="hjelp">Brukt opp varmtvannet? Overstyringen slår berederen på med en gang og lar den stå på til tidspunktet du velger — uansett pris, effekt og bortemodus. Berederens egen termostat styrer i mellomtiden. Etterpå tar automatikken over igjen, og en oppvarming som pågår, får gå ferdig.</p>
     </div>
     <div class="homey-form-group rad">
-      <label class="homey-form-checkbox"><input class="homey-form-checkbox-input" type="checkbox" id="v_prisstyring" /><span class="homey-form-checkbox-checkmark"></span><span class="homey-form-checkbox-text">KI styrer berederen</span></label>
+      <label class="homey-form-checkbox"><input class="homey-form-checkbox-input" type="checkbox" id="v_prisstyring" /><span class="homey-form-checkbox-checkmark"></span><span class="homey-form-checkbox-text">Appen styrer berederen</span></label>
     </div>
     <div class="homey-form-group rad">
       <label class="homey-form-checkbox"><input class="homey-form-checkbox-input" type="checkbox" id="v_folgSpotpris" /><span class="homey-form-checkbox-checkmark"></span><span class="homey-form-checkbox-text">Velg de billigste timene (spotpris) i stedet for hele vinduet</span></label>
@@ -551,7 +551,7 @@
     </div>
     <p class="hjelp">Uten ladestrøm styres laderen bare med av/på. Minstenivået trenger batterinivå, og enten «Tilkoblet» eller ladeeffekt, så varmen ikke senkes for en bil som er ute og kjører.</p>
     <div class="homey-form-group rad">
-      <label class="homey-form-checkbox"><input class="homey-form-checkbox-input" type="checkbox" id="l_automatikk" /><span class="homey-form-checkbox-checkmark"></span><span class="homey-form-checkbox-text">KI styrer ladingen</span></label>
+      <label class="homey-form-checkbox"><input class="homey-form-checkbox-input" type="checkbox" id="l_automatikk" /><span class="homey-form-checkbox-checkmark"></span><span class="homey-form-checkbox-text">Appen styrer ladingen</span></label>
     </div>
     <div class="homey-form-group rad">
       <label class="homey-form-checkbox"><input class="homey-form-checkbox-input" type="checkbox" id="l_kunNatt" /><span class="homey-form-checkbox-checkmark"></span><span class="homey-form-checkbox-text">Lad bare om natten</span></label>
@@ -585,7 +585,7 @@
 
   <div id="veiviser" class="skjult">
     <div class="boks">
-      <div class="vtopp"><b>KI Energi</b><span>Oppstartsveiviser</span><button class="lenke" id="vv_senere">Senere</button></div>
+      <div class="vtopp"><b>Strømstyrer</b><span>Oppstartsveiviser</span><button class="lenke" id="vv_senere">Senere</button></div>
       <div class="framdrift" id="vv_framdrift"><i></i><i></i><i></i><i></i></div>
       <div class="steg" id="vv_steg"></div>
       <div id="vv_innhold"></div>
@@ -721,7 +721,7 @@
             <div><label>Prioritet (1–5)</label><input class="homey-form-input" data-f="prio" type="number" min="1" max="5" step="1" value="${r.prio ?? 3}" /></div>
             <div><label>Effekt (kW)</label><input class="homey-form-input" data-f="nominell" type="number" min="0.1" step="0.1" value="${r.nominell ?? 1}" /></div>
             <div><label><input type="checkbox" data-f="aktiv"${r.aktiv !== false ? ' checked' : ''} /> Med i motoren</label></div>
-            <div><label><input type="checkbox" data-f="styrt"${r.styrt !== false ? ' checked' : ''} /> KI styrer termostaten</label></div>
+            <div><label><input type="checkbox" data-f="styrt"${r.styrt !== false ? ' checked' : ''} /> Appen styrer termostaten</label></div>
             <div style="grid-column: 1 / 3"><label><input type="checkbox" data-f="kjoligNatt"${(r.kjoligNatt ?? /sov|bedroom/i.test(`${r.key} ${r.navn || ''}`)) ? ' checked' : ''} /> Kjølig hele natten — varm opp først en time før dagen begynner</label></div>
             ${(r.termostater || []).length > 1 ? `<div style="grid-column: 1 / 3"><label>Juster hver termostat mot rommets temperatur (°C) — f.eks. gulvvarmen litt høyere</label></div>` + (r.termostater || []).map((id, t) => `<div><label>${tekst((r.termostatnavn || [])[t] || `Termostat ${t + 1}`)}</label><input class="homey-form-input" data-forskyv="${id}" type="number" step="0.5" min="-5" max="5" value="${Number((r.forskyvning || {})[id]) || 0}" /></div>`).join('') : ''}
             <div style="grid-column: 1 / 3"><label>Temperaturen leses fra</label>
@@ -1253,7 +1253,7 @@
         () => (v.harRom ? `<h2>Rommene er alt satt opp.</h2><p>Du har ${v.harRom} rom fra før. De endres ikke her — rom, temperaturer og prioritet setter du under «Varme».</p>`
           : `<h2>Velg rom.</h2><p>Kryss av rommene appen skal styre varmen i. Forslagene er hentet fra sonene og termostatene i Homey.</p>
           ${v.forslag.map((r) => `<label class="kryss"><input type="checkbox" data-rom="${tekst(r.key)}"${v.rom[r.key] ? ' checked' : ''} /><span>${tekst(r.navn || r.key)}<small>${(r.termostater || []).length} termostat(er) · dag ${tekst(r.dag ?? 21)} °C</small></span></label>`).join('') || '<p class="hjelp">Fant ingen termostater i Homey. Du kan legge til rom under «Varme» senere.</p>'}
-          <p class="hjelp">Fjerner du et kryss, tas rommet bare ut av KI Energi. Enhetene beholdes i Homey.</p>`),
+          <p class="hjelp">Fjerner du et kryss, tas rommet bare ut av Strømstyrer. Enhetene beholdes i Homey.</p>`),
         () => `<h2>Velg varmtvannsbereder.</h2><p>Velg releet eller bryteren berederen står på, hvis du har en. Appen kan la oppvarmingen vente ved høyt forbruk og legge den til billige timer. Berederens egen termostat bestemmer vanntemperaturen.</p>
           <label class="felt" for="vv_bereder">Berederens relé</label>
           <select class="homey-form-select" id="vv_bereder"><option value="">Ingen bereder</option>${v.brytere.map((x) => `<option value="${tekst(x.id)}"${x.id === v.bereder ? ' selected' : ''}>${tekst(x.harEffekt ? `${x.navn} (måler effekt)` : x.navn)}</option>`).join('')}</select>

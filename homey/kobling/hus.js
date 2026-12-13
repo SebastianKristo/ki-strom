@@ -288,7 +288,7 @@ class HusKobling {
       // Varsler som kan slås av i innstillingene bærer valget med seg (`varsle`); resten følger lista.
       const varsle = h.varsle === undefined ? VARSLES.has(h.type) : Boolean(h.varsle);
       if (varsle) {
-        this.homey.notifications.createNotification({ excerpt: `KI Energi: ${h.tekst}` }).catch(() => {});
+        this.homey.notifications.createNotification({ excerpt: `Strømstyrer: ${h.tekst}` }).catch(() => {});
         // Samme varsel som flow-kort, så det kan sendes videre: push til en bestemt person, høyttaler, lys.
         u.varsel.trigger({ type: h.type, tekst: h.tekst }).catch(this.app.error);
       }
@@ -310,7 +310,7 @@ class HusKobling {
    * Effektgrensen gjelder uansett: bilen får bare det varmen ikke bruker.
    */
   ladehandling(hva, verdi = {}) {
-    if (!this.lading.konfigurert()) throw new Error('Lading er ikke satt opp i KI Energi');
+    if (!this.lading.konfigurert()) throw new Error('Lading er ikke satt opp i Strømstyrer');
     if (hva !== 'vanlig' && !this.lading.i.automatikk) throw new Error('Automatisk elbillading er slått av');
     const naa = Date.now();
     if (hva === 'naa') this.lading.ladNaa(naa, Number(verdi.timer) || 12);
@@ -342,7 +342,7 @@ class HusKobling {
   /** Svar på helgespørsmålet: 'bort' eller 'hjemme'. Bekreftelsen sendes som varsel. */
   svarHelg(svar) {
     const tekst = this.hus.svarHelg(svar, Date.now());
-    this.homey.notifications.createNotification({ excerpt: `KI Energi: ${tekst}` }).catch(() => {});
+    this.homey.notifications.createNotification({ excerpt: `Strømstyrer: ${tekst}` }).catch(() => {});
     this.lagre();
     return tekst;
   }

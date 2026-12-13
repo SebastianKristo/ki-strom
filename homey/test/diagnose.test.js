@@ -106,7 +106,7 @@ test('rommodellen tar vare på de siste vinduene, og rapporten kan leses', () =>
   const r = { ...rom({ modell: m.modell('stue'), raa }), key: 'stue', navn: 'Stue', enheter: [termostat('Stue ovn')] };
   r.funn = funn(r, NAA);
   const tekst = somTekst({ versjon: '0.6.6', ms: NAA, rom: [r], motor: { status: 'gronn' }, strom: { nettselskap: 'Elvia' }, bereder: null, logg: [{ ms: NAA, tekst: 'Stue: test' }] });
-  assert.match(tekst, /^KI Energi 0\.6\.6 — diagnose/);
+  assert.match(tekst, /^Strømstyrer 0\.6\.6 — diagnose/);
   assert.match(tekst, /== Stue ==/);
   assert.match(tekst, /Siste vinduer/);
   assert.match(tekst, /Enhet \[termostat\] Stue ovn/);

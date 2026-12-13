@@ -220,7 +220,7 @@ class MotorKobling {
     for (const h of this.bilde.hendelser || []) {
       this.app.log(`Læring: ${h.tekst}`);
       // Det som endrer hvordan huset styres framover, sies fra om; resten står i loggen på innstillingssiden.
-      if (h.type === 'laert_justering') this.homey.notifications.createNotification({ excerpt: `KI Energi: ${h.tekst}` }).catch(() => {});
+      if (h.type === 'laert_justering') this.homey.notifications.createNotification({ excerpt: `Strømstyrer: ${h.tekst}` }).catch(() => {});
       if (h.type === 'alt_senket') this._utlos('alt_senket', { forventet_kwh: h.forventet_kwh, grense_kwh: h.grense_kwh, over_w: Math.round(h.over_kw * 1000) });
     }
     if ((this.bilde.hendelser || []).length) this.lagre();
@@ -292,7 +292,7 @@ class MotorKobling {
   async hentVaer(naa) {
     const lat = this.homey.geolocation.getLatitude();
     const lon = this.homey.geolocation.getLongitude();
-    const brukeragent = `KI-Energi-Homey/${this.app.manifest.version} github.com/SebastianKristo/ki-strom`;
+    const brukeragent = `Stromstyrer-Homey/${this.app.manifest.version} github.com/SebastianKristo/ki-strom`;
     const antall = await hentVaer(this.vaer, lat, lon, naa, (adresse, valg) => fetch(adresse, valg), brukeragent);
     if (antall) {
       this.homey.settings.set('vaer', [this.vaer.punkter.slice(0, 72), this.vaer.hentetMs]);

@@ -139,7 +139,7 @@ function funn(rom, naa) {
 
 /** Hele diagnosen som tekst, til å lese eller kopiere. */
 function somTekst(d) {
-  const linjer = [`KI Energi ${d.versjon} — diagnose ${kl(d.ms)}`, ''];
+  const linjer = [`Strømstyrer ${d.versjon} — diagnose ${kl(d.ms)}`, ''];
   const tegn = { feil: '✖', advarsel: '⚠', info: '·' };
   linjer.push('== Sammendrag ==');
   for (const r of d.rom) {

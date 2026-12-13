@@ -113,7 +113,7 @@ class Hus {
     if (i.personer.length && !t.borte && sporretid) {
       if (!t.helg && d.ukedag === Number(v.helgDag)) {
         t.helg = { uke, svar: null, spurt: 1 };
-        hendelser.push({ type: 'helg_sporsmaal', varsle: v.helg, tekst: 'Skal dere bort i helgen? Svar «bort» eller «hjemme» i KI Energi (eller med et flow-kort). Uten svar finner appen det ut selv når alle har dratt.' });
+        hendelser.push({ type: 'helg_sporsmaal', varsle: v.helg, tekst: 'Skal dere bort i helgen? Svar «bort» eller «hjemme» i Strømstyrer (eller med et flow-kort). Uten svar finner appen det ut selv når alle har dratt.' });
       } else if (t.helg && t.helg.svar === null && t.helg.spurt === 1 && d.ukedag === (Number(v.helgDag) + 1) % 7 && borte !== true) {
         // Dagen etter, bare hvis dere fortsatt er hjemme og ikke har svart
         t.helg.spurt = 2;
