@@ -50,7 +50,9 @@ homey app install         # eller: homey app run  (viser loggen direkte)
 ## Kom i gang
 
 1. **Legg til enhetene.** *Enheter → + → KI Energi*: først **Strømkalkulator**, så **Energimotor**.
-2. **Åpne innstillingene.** *Mer → Apper → KI Energi → Konfigurer*. Siden har fem faner:
+2. **Åpne innstillingene.** *Mer → Apper → KI Energi → Konfigurer*. Første gang åpner en **oppstartsveiviser** seg:
+   måler, nettselskap, effektgrense, strømavtale, rom og bereder i fire steg. Ingenting lagres før du bekrefter,
+   og du finner den igjen under «Oppsett» på Oversikt. Siden har fem faner:
 
    | Fane | Hva du setter opp |
    | --- | --- |
