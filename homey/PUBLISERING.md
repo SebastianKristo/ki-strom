@@ -8,7 +8,7 @@ gjeldende versjonen på Homeys utviklersider før første innsending, siden den 
 
 | Felt | Krav | Her |
 |---|---|---|
-| Navn | Kort, uten «Homey» eller «app» | «KI Energi» i `scripts/lag-app-json.js` |
+| Navn | Kort, uten «Homey» eller «app» | «Strømstyrer» i `scripts/lag-app-json.js` |
 | Slagord (`description`) | Én kort, fengende setning. Ikke en gjentakelse av navnet, ikke en funksjonsliste | «Lavere strømregning, helt av seg selv» |
 | Beskrivelse | Ren tekst som forteller hva appen gjør for brukeren. Ingen Markdown, lenker eller endringslogg | `README.txt` (engelsk, påkrevd) og `README.no.txt` |
 | Appbilder | 250×175, 500×350 og 1000×700 px. Et bilde som viser hva appen handler om — ikke bare logoen på ensfarget bakgrunn, og uten tekst | `assets/images/`, tegnet fra `scripts/bilder/butikk.svg` med `node scripts/lag-bilder.js` |
@@ -34,7 +34,7 @@ gjeldende versjonen på Homeys utviklersider før første innsending, siden den 
 
 Appen ber om `homey:manager:api`, som gir lengre behandlingstid. Athom spør hvorfor. Forslag til svar (engelsk):
 
-> KI Energi is an energy manager. With the user's explicit selection in the app settings, it reads the power meter
+> Strømstyrer is an energy manager. With the user's explicit selection in the app settings, it reads the power meter
 > (measure_power / meter_power) and controls the thermostats, the water heater relay, the towel warmer and the EV
 > charger that the user has picked, to keep the household below its capacity step and to move consumption to cheap
 > hours. These are devices owned by other apps, so the Web API is the only way to read and set them. The app only

@@ -1,5 +1,5 @@
 {
-  "name": { "no": "KI Energi – strømpris", "en": "KI Energi – electricity price" },
+  "name": { "no": "Strømpris", "en": "Electricity price" },
   "height": 190,
   "settings": [],
   "api": {

@@ -20,7 +20,7 @@ const VAER_MS = 20 * 60 * 1000;
 const TIMER_BEHOLDES_SEK = 3 * 86400;
 
 /**
- * KI Energi for Homey.
+ * Strømstyrer for Homey.
  *
  * Strømkalkulatoren: appen leser strømmåleren (effekt og kWh-register) fra en annen
  * Homey-enhet, henter spotpriser selv, og mater den rene kalkulatoren i lib/.
@@ -35,7 +35,7 @@ module.exports = class KiEnergiApp extends Homey.App {
     this.kalkulator = new Stromkalkulator(this.tilstand, this.innstillinger(), tariffer);
     this.siste = { effekt: null, energi: null, energiMs: null, energiEndretMs: null };
     this.kilde = null;          // 'register' | 'effekt' | 'ingen'
-    this.timeforbruk = new Timeforbruk();
+    this.timeforbruk = new Timeforbruk(this.homey.settings.get('timeforbruk'));
     this.forrige = {};          // forrige verdier, for å oppdage endringer til flow-kortene
     this.instanser = [];
     this.bilde = null;
@@ -59,7 +59,7 @@ module.exports = class KiEnergiApp extends Homey.App {
     await this._hentSpot().catch((e) => this.error('Spotpris:', e.message));
     await this._kobleMaaler().catch((e) => this.error('Kunne ikke koble til måleren:', e.message));
     await this._tick();
-    this.log('KI Energi er startet');
+    this.log('Strømstyrer er startet');
   }
 
   async onUninit() {
@@ -220,6 +220,7 @@ module.exports = class KiEnergiApp extends Homey.App {
       // Et register som bare oppdateres hver time, viser null forbruk helt til timen er over.
       // Effekten summert hittil i timen brukes når den viser mer enn registeret.
       const fraEffekt = this.timeforbruk.oppdater(naa, this.siste.effekt);
+      this.homey.settings.set('timeforbruk', this.timeforbruk.tilstand());
       if (fraEffekt !== null && fraEffekt > (this.bilde.time.kwh ?? 0) + 0.01) {
         this.bilde.time = { kwh: Math.round(fraEffekt * 1000) / 1000, kvalitet: 'fra effekten' };
       }

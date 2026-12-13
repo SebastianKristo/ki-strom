@@ -133,7 +133,7 @@ class Bereder {
 
   /**
    * Fristen nærmer seg og vannet er ikke varmt: nå må berederen gå, uansett pris og effekt.
-   * Gjelder bare når KI styrer berederen; i bortemodus bestemmer hvilereglene.
+   * Gjelder bare når appen styrer berederen; i bortemodus bestemmer hvilereglene.
    */
   maaRekke(ms, kontekst = {}) {
     const i = this.i;

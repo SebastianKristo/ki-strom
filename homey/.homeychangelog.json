@@ -78,5 +78,9 @@
   "0.8.12": {
     "no": "Oppstartsveiviser i innstillingene: måler, nettselskap, effektgrense, strømavtale, rom og bereder i fire steg. Oversikten viser nå effekt, strømpris og effekttariff med levende tall, og du kan slå bortemodus av og på der.",
     "en": "Setup wizard in settings: meter, grid company, power limit, electricity contract, rooms and water heater in four steps. The overview now shows live power, price and capacity tariff, with an away mode switch."
+  },
+  "0.8.14": {
+    "no": "Appen heter nå Strømstyrer. Nytt bilde i App Store og nye forhåndsvisninger av widgetene. Rettet: etter en oppdatering av appen ble timens forbruk regnet fra null, slik at timebudsjettet trodde hele timen var ubrukt.",
+    "en": "The app is now called Strømstyrer. New App Store image and new widget previews. Fixed: after an app update the consumption for the current hour started from zero, so the hourly budget believed the whole hour was unused."
   }
 }
