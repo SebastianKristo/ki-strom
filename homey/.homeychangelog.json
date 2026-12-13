@@ -82,5 +82,9 @@
   "0.8.14": {
     "no": "Appen heter nå Strømstyrer. Nytt bilde i App Store og nye forhåndsvisninger av widgetene. Rettet: etter en oppdatering av appen ble timens forbruk regnet fra null, slik at timebudsjettet trodde hele timen var ubrukt.",
     "en": "The app is now called Strømstyrer. New App Store image and new widget previews. Fixed: after an app update the consumption for the current hour started from zero, so the hourly budget believed the whole hour was unused."
+  },
+  "0.8.16": {
+    "no": "Nye enhetsbilder etter Homeys krav: enheten tegnet på hvit bakgrunn.",
+    "en": "New device images that follow the Homey guidelines: the device drawn on a white background."
   }
 }

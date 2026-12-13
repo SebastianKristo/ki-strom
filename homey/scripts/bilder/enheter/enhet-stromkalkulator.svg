@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000"><rect width="1000" height="1000" fill="#fff"/><ellipse cx="500" cy="860" rx="230" ry="28" fill="#1D2433" opacity=".12"/>
+<rect x="290" y="150" width="420" height="700" rx="44" fill="#EEF1F5" stroke="#CDD3DC" stroke-width="8"/>
+<rect x="340" y="210" width="320" height="170" rx="18" fill="#1D2433"/>
+<rect x="372" y="246" width="190" height="44" rx="10" fill="#6FE3A5"/><rect x="372" y="312" width="110" height="24" rx="8" fill="#5E6B85"/><rect x="586" y="246" width="44" height="44" rx="10" fill="#5E6B85"/>
+<circle cx="390" cy="450" r="18" fill="#E5533D"/><rect x="430" y="436" width="150" height="28" rx="14" fill="#CDD3DC"/>
+<rect x="340" y="520" width="320" height="14" rx="7" fill="#CDD3DC"/>
+<rect x="290" y="600" width="420" height="250" rx="44" fill="#DCE1E8"/><rect x="290" y="600" width="420" height="60" fill="#DCE1E8"/>
+<path d="M530 640L440 760H500L476 830L566 706H506Z" fill="#F9A825"/>
+<circle cx="350" cy="800" r="14" fill="#B4BCC8"/><circle cx="650" cy="800" r="14" fill="#B4BCC8"/></svg>
