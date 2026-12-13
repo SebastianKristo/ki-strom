@@ -74,5 +74,9 @@
   "0.8.10": {
     "no": "Seks nye widgeter: effekt nå, elbil, rom, forbruk nå, energihistorikk og huset. Appen tar nå vare på forbruk og kostnad dag for dag.",
     "en": "Six new widgets: power now, EV, rooms, consumption now, energy history and the house. The app now keeps daily consumption and cost."
+  },
+  "0.8.12": {
+    "no": "Oppstartsveiviser i innstillingene: måler, nettselskap, effektgrense, strømavtale, rom og bereder i fire steg. Oversikten viser nå effekt, strømpris og effekttariff med levende tall, og du kan slå bortemodus av og på der.",
+    "en": "Setup wizard in settings: meter, grid company, power limit, electricity contract, rooms and water heater in four steps. The overview now shows live power, price and capacity tariff, with an away mode switch."
   }
 }
