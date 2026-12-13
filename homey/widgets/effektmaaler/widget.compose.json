@@ -1,0 +1,14 @@
+{
+  "name": {
+    "no": "KI Energi – effekt nå",
+    "en": "KI Energi – power now"
+  },
+  "height": 230,
+  "settings": [],
+  "api": {
+    "effektmaaler": {
+      "method": "GET",
+      "path": "/"
+    }
+  }
+}

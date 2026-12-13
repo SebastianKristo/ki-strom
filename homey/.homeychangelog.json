@@ -70,5 +70,9 @@
   "0.8.8": {
     "no": "Elbil: minstenivå for batteriet. Er bilen under nivået når den står i laderen, går den foran varmen, uten at timegrensen brytes. Ladere som bare kan slås av og på (for eksempel en bil-enhet) kan nå styres.",
     "en": "EV: minimum battery level. Below it, the car goes ahead of heating while the hourly limit is still kept. Chargers that can only be switched on and off (such as a car device) can now be controlled."
+  },
+  "0.8.10": {
+    "no": "Seks nye widgeter: effekt nå, elbil, rom, forbruk nå, energihistorikk og huset. Appen tar nå vare på forbruk og kostnad dag for dag.",
+    "en": "Six new widgets: power now, EV, rooms, consumption now, energy history and the house. The app now keeps daily consumption and cost."
   }
 }

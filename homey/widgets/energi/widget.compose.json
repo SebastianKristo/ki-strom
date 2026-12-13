@@ -1,0 +1,14 @@
+{
+  "name": {
+    "no": "KI Energi – energihistorikk",
+    "en": "KI Energi – energy history"
+  },
+  "height": 210,
+  "settings": [],
+  "api": {
+    "energi": {
+      "method": "GET",
+      "path": "/"
+    }
+  }
+}

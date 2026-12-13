@@ -1,0 +1,14 @@
+{
+  "name": {
+    "no": "KI Energi – forbruk nå",
+    "en": "KI Energi – consumption now"
+  },
+  "height": 230,
+  "settings": [],
+  "api": {
+    "forbruk": {
+      "method": "GET",
+      "path": "/"
+    }
+  }
+}

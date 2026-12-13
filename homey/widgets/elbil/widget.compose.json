@@ -1,0 +1,14 @@
+{
+  "name": {
+    "no": "KI Energi – elbil",
+    "en": "KI Energi – EV"
+  },
+  "height": 170,
+  "settings": [],
+  "api": {
+    "elbil": {
+      "method": "GET",
+      "path": "/"
+    }
+  }
+}
