@@ -7,7 +7,7 @@
  * Hvert tick (én gang i minuttet):
  *   1. Timens grense: det høyeste timen kan ende på uten at fastleddet går opp et trinn.
  *   2. Hvor mye effekt som kan brukes resten av timen, etter det som alt er brukt.
- *   3. Prognose for det motoren ikke styrer (lært per ukedag og time).
+ *   3. Prognose for det motoren ikke styrer: snittet for resten av timen (lært per ukedag og time).
  *   4. Mål for hvert rom: fra den prisoptimale varmeplanen når rommet er lært, ellers fra programmet.
  *   5. Fordeling: rommene får effekt etter prioritet. Rekker det ikke til alle, senkes de
  *      minst viktige noen grader til timen har rom igjen.
@@ -684,7 +684,7 @@ class Motor {
   fordel(laster, budsjett, prognoseKw, ms, reservertKw = 0, forrangKw = 0) {
     const i = this.i;
     // Reserven følger hvor godt forbruksprognosen pleier å treffe: uforutsigbart hus, større reserve.
-    const reserve = this.profil.reserve(Number(i.reserveUregulertKw));
+    const reserve = this.profil.reserve(Number(i.reserveUregulertKw), ms);
     const start = budsjett.tillatt_kw - prognoseKw - reserve - reservertKw;
     let holdtAv = forrangKw > 0 ? forrangKw : 0;
     let svar = this._fordel(laster, budsjett, start - holdtAv, ms);
@@ -746,12 +746,15 @@ class Motor {
     const forrangKw = Number.isFinite(inn.forrangKw) ? Math.max(0, inn.forrangKw) : 0;
     const kontekst = inn.kontekst || {};
     const uregulertKw = totalKw === null ? null : Math.max(totalKw - (styrtW + annetStyrtW) / 1000, 0);
+    // Forbruksprognosen ser lasten hvert tick: den lærer mønsteret av femminutters snitt, og
+    // sjekker ved timeslutt hvor godt den traff.
+    if (uregulertKw !== null) this.profil.observer(ms, uregulertKw);
     if (uregulertKw !== null && (!this.t.sist_profil_ms || ms - this.t.sist_profil_ms >= 5 * 60000)) {
-      this.profil.laer(ms, uregulertKw);
       if (inn.vaner) inn.vaner.last(ms, uregulertKw);
       this.t.sist_profil_ms = ms;
     }
-    const prognose = this.profil.prognose(ms, uregulertKw ?? 0.5, 15);
+    // Snittet for resten av timen: det er timens kWh som teller for kapasitetsleddet.
+    const prognose = this.profil.prognose(ms, uregulertKw ?? 0.5);
     const budsjett = this.budsjett(ms, kalk, inn.timeKwh, totalKw);
     const styrer = Boolean(i.aktiv) && !i.skygge;
     const nominellAlle = soner.reduce((sum, x) => sum + (Number(x.nominell) || 1), 0);
@@ -1001,7 +1004,7 @@ class Motor {
       plan_spart_kr: rund(spart),
       spart: this.sparing.bilde(maaned, forrigeMaaned, { med: spareRom.length, totalt: soner.length }),
       reservert_kw: rund(reservertKw + holdtAvBil),
-      reserve_kw: this.profil.reserve(Number(i.reserveUregulertKw)),
+      reserve_kw: this.profil.reserve(Number(i.reserveUregulertKw), ms),
       prognose_treff: this.profil.treffsikkerhet(),
       vind: rund(vindNaa, 1),
       sol: solNaa,

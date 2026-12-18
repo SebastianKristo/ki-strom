@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const kal = require('../lib/kalender');
 const { Motor, sonefarge } = require('../lib/motor');
 const { kravVed } = require('../lib/program');
-const { Lastprofil } = require('../lib/profil');
+const { Lastprofil, snittfaktor } = require('../lib/profil');
 const { ferdigLaert } = require('../lib/rommodell');
 const { Stromkalkulator } = require('../lib/stromkalkulator');
 const { Spotpriser } = require('../lib/spotpris');
@@ -47,12 +47,12 @@ test('programmet: dag, natt, konstant, sjelden og overstyring', () => {
   assert.equal(kravVed(SONER[0], oslo(2026, 11, 23, 14, 1), innst, o).min, 22);
 });
 
-test('lastprofilen læres per ukedag og time og brukes lenger fram', () => {
+test('lastprofilen læres per ukedag og time, og et avvik dør ut jo lenger fram det regnes', () => {
   const p = new Lastprofil({});
   const mandag12 = oslo(2026, 11, 23, 12);
   assert.equal(p.prognose(mandag12, 2.0, 15), 2.0);             // ulært: lasten nå
   for (let n = 0; n < 12; n++) p.laer(mandag12 + n * 300000, 1.0);
-  // Rett fram veier avviket fra mønsteret tungt; lenger fram dør det ut mot mønsteret.
+  // Snittet over det neste kvarteret ligger nær lasten nå; over tre kvarter nærmere mønsteret.
   const kort = p.prognose(mandag12, 2.0, 15);
   const lang = p.prognose(mandag12, 2.0, 45);
   assert.ok(kort > 1.5 && kort < 2.0, `kort: ${kort}`);
@@ -62,20 +62,113 @@ test('lastprofilen læres per ukedag og time og brukes lenger fram', () => {
   assert.equal(p.monster(oslo(2026, 11, 28, 3)), null);         // lørdag natt: ingenting lært
 });
 
-test('forbruksprognosen måler sine egne bom, og reserven følger dem', () => {
+test('prognosen gjelder snittet for resten av timen', () => {
+  const p = new Lastprofil({});
+  const kl12 = oslo(2026, 11, 23, 12);
+  for (let n = 0; n < 12; n++) p.laer(kl12 + n * 300000, 1.0);
+  // Samme avvik (huset bruker 2 kW mot vanlig 1): tidlig i timen rekker det å dø ut, sent ikke.
+  const tidlig = p.prognose(kl12 + 2 * 60000, 2.0);
+  const sent = p.prognose(kl12 + 55 * 60000, 2.0);
+  assert.ok(tidlig > 1.0 && tidlig < sent && sent < 2.0, `tidlig ${tidlig}, sent ${sent}`);
+  naer(tidlig, 1 + snittfaktor(0.75, 58), 1e-9);
+  naer(sent, 1 + snittfaktor(0.75, 5), 1e-9);
+  // Et avvik som varer hele veien teller fullt; et som dør ut med en gang, nesten ikke.
+  naer(snittfaktor(1, 60), 1, 1e-9);
+  assert.ok(snittfaktor(0.2, 60) < 0.2);
+});
+
+/** Kjør en profil minutt for minutt, slik motoren gjør. */
+function kjorProfil(p, fra, dogn, last) {
+  for (let n = 0; n < dogn * 1440; n++) p.observer(fra + n * 60000, last(n));
+}
+
+test('forbruksprognosen måler sine egne bom ved timeslutt, og reserven følger dem', () => {
   const jevn = new Lastprofil({});
   const ujevn = new Lastprofil({});
   assert.equal(jevn.reserve(0.35), 0.35);                       // til nok er lært gjelder standarden
-  let ms = oslo(2026, 11, 23, 0);
-  for (let n = 0; n < 7 * 288; n++) {
-    jevn.laer(ms, 1.0 + 0.05 * Math.sin(n));
-    // Et hus der store laster slår inn og ut uten mønster
-    ujevn.laer(ms, 1.0 + ((n * 7919) % 13 < 3 ? 2.5 : 0));
-    ms += 300000;
-  }
+  const start = oslo(2026, 11, 23, 0);
+  kjorProfil(jevn, start, 7, (n) => 1.0 + 0.05 * Math.sin(n / 7));
+  // Et hus der store laster slår inn og ut i tre kvarter om gangen, uten mønster
+  kjorProfil(ujevn, start, 7, (n) => 1.0 + ((Math.floor(n / 45) * 7919) % 13 < 3 ? 2.5 : 0));
   assert.ok(jevn.reserve() <= 0.2, `jevn: ${jevn.reserve()}`);
-  assert.ok(ujevn.reserve() >= 0.8, `ujevn: ${ujevn.reserve()}`);
+  assert.ok(ujevn.reserve() >= 0.5, `ujevn: ${ujevn.reserve()}`);
+  assert.ok(ujevn.reserve() >= 3 * jevn.reserve(), `ujevn ${ujevn.reserve()} mot jevn ${jevn.reserve()}`);
   assert.ok(jevn.treffsikkerhet().feil_kw < 0.1);
+  assert.ok(jevn.treffsikkerhet().n > 7 * 24 * 8, 'omtrent ti prognoser i timen blir etterprøvd');
+  // Reserven holder seg alltid innenfor de faste grensene
+  const vill = new Lastprofil({});
+  kjorProfil(vill, start, 3, (n) => ((n * 7919) % 97 < 30 ? 9 : 0));
+  assert.ok(vill.reserve() <= 1.5 && vill.reserve() >= 0.15, `vill: ${vill.reserve()}`);
+});
+
+test('reserven følger tiden på døgnet: uforutsigbar middagstime, rolig natt', () => {
+  const p = new Lastprofil({});
+  const start = oslo(2026, 11, 2, 0);
+  // Natta er helt jevn. Mellom kl. 16 og 18 slår en stor last inn annenhver dag, på ulike tidspunkt.
+  kjorProfil(p, start, 42, (n) => {
+    const dag = Math.floor(n / 1440);
+    const minutt = n % 1440;
+    const fra = 16 * 60 + ((dag * 37) % 90);
+    const middag = dag % 2 === 0 && minutt >= fra && minutt < fra + 40;
+    return 0.6 + (middag ? 3.0 : 0);
+  });
+  const natt = p.reserve(0.35, oslo(2026, 12, 14, 3, 10));
+  const middag = p.reserve(0.35, oslo(2026, 12, 14, 16, 10));
+  assert.ok(natt <= 0.25, `natt: ${natt}`);
+  assert.ok(middag >= natt + 0.3, `middag ${middag} mot natt ${natt}`);
+  const o = p.oversikt();
+  assert.equal(o.length, 24);
+  assert.equal(o[3].reserve_kw, natt);
+  assert.ok(o[16].feil_kw > o[3].feil_kw);
+  naer(o[3].monster_kw, 0.6, 0.02);
+});
+
+test('hull i målingene regnes ikke som målt tid, og en halvmålt time gir ingen fasit', () => {
+  const p = new Lastprofil({});
+  const kl = oslo(2026, 11, 23, 12);
+  for (let n = 0; n < 12; n++) p.laer(kl + n * 300000, 1.0);
+  // Målinger de første ti minuttene, så er måleren borte til timen er slutt.
+  for (let n = 0; n <= 10; n++) p.observer(kl + n * 60000, 1.0);
+  assert.ok(p.m._.vent.length >= 2);
+  p.observer(kl + 61 * 60000, 5.0);
+  assert.equal(p.m._.n, 0, 'ingen prognose ble dømt på ti minutters måling');
+  assert.equal(p.m._.vent.length, 1, 'bare den nye timens prognose venter');
+  // Samme tick to ganger, og en klokke som stilles tilbake, velter ingenting
+  p.observer(kl + 61 * 60000, 5.0);
+  p.observer(kl + 30 * 60000, 1.0);
+  assert.ok(Number.isFinite(p.prognose(kl + 30 * 60000, 1.0)));
+});
+
+test('tilstand fra forrige utgave tas over: mønster og varighet beholdes, gammel bom gir reserven', () => {
+  const gammel = {
+    '0-12': { kw: 1.2, n: 30, v: 0.04 }, 'hverdag-12': { kw: 1.1, n: 90, v: 0.05 }, 't-12': { kw: 1.0, n: 120, v: 0.06 },
+    _: { rho: 0.62, feil: 0.4, skjev: 0.05, n: 200, ventende: [{ ms: 1, kw: 1, avvik: 0, monster: 1 }] },
+  };
+  const p = new Lastprofil(gammel);
+  naer(p.monster(oslo(2026, 11, 23, 12)).kw, 1.2, 1e-9);
+  assert.equal(p.treffsikkerhet().varighet, 0.62);
+  assert.equal(p.treffsikkerhet().feil_kw, 0.4);
+  assert.equal(p.reserve(0.35), 0.49);                          // 1,1 × 0,4 + 0,05
+  assert.equal(gammel._.ventende, undefined);
+  assert.equal(gammel._.feil, undefined);
+  assert.equal(gammel._.time.length, 24);
+  // Ødelagt tilstand gir standardverdier, ikke en krasj
+  const rar = new Lastprofil({ _: { rho: 'x', feil2: null, time: [1, 2], vent: 'nei' } });
+  assert.equal(rar.reserve(0.35), 0.35);
+  assert.equal(rar.m._.rho, 0.75);
+  rar.observer(oslo(2026, 11, 23, 12), 1.0);
+});
+
+test('motoren mater prognosen hvert minutt og bruker reserven for timen', () => {
+  const m = new Motor({}, { soner: SONER, skygge: false });
+  const start = oslo(2026, 11, 23, 0);
+  const maalt = { stue: maaling(22.1, 0, 22), gang: maaling(20.2, 0, 20), bad: maaling(24.2, 0, 24) };
+  let b;
+  for (let n = 0; n < 3 * 1440; n++) b = tick(m, start + n * 60000, maalt, { totalW: 800, timeKwh: 0.1 });
+  assert.ok(m.t.profil._.n > 100, `etterprøvd: ${m.t.profil._.n}`);
+  naer(b.prognose_uregulert_kw, 0.8, 0.02);
+  assert.ok(b.reserve_kw <= 0.2, `jevnt hus: ${b.reserve_kw}`);
+  assert.equal(b.prognose_treff.feil_kw, 0);
 });
 
 test('fargene følger andelen av tillatt effekt', () => {
