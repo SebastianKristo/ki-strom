@@ -128,8 +128,30 @@ releet er av — krever auto-på i releet (`docs/BEREDER.md`).
 - ☑ **V3 Lært prognoseavvik** per time på døgnet mot uteføleren. *Bygget (`45fa393`):*
   `Varselavvik` i `lib/vaer.js` — høyst ±3 °C, forsiktig til 30 observasjoner, bare når huset
   har egen utemåler og varselet er ferskt. `test/vaer.test.js` (8 tester; alle feiler mot koden før).
-- ☐ **U1 Læringsoversikt** i innstillingene: forbruksmønster, treffsikkerhet, hva som er lært.
-- ☐ **P1 Helligdager** regnes som helg i forbruksmønsteret.
+- ◐ **U1 Læringsoversikt**: forbruksmønster, treffsikkerhet, hva som er lært.
+  *Bygget (`dd3948f`):* `lib/laeringsoversikt.js` og `GET /laering` — datagrunnlag, prognosefeil
+  siste 1/7/30 døgn mot de enkle reglene «som nå» og «mønster», utvikling i presisjon, rom med
+  gode modeller, rom som trenger data, modeller som ikke brukes, bruksmønstre, værmønstre,
+  forslag og driftstall i klartekst. Leser bare, og tier om mønstre det ikke er målt nok til.
+  `test/laeringsoversikt.test.js` (7 tester). *Gjenstår:* visningen i innstillingene.
+- ☑ **P1 Helligdager** regnes som helg i forbruksmønsteret. *Rettet (`ee1114c`):*
+  `Lastprofil.nokler` — en helligdag på en hverdag læres og varsles som helg og rører ikke
+  ukedagens mønster. `test/helligdag.test.js` (feiler mot koden før).
+- ☑ **M4 Ingen objektive tall fra virkelig drift.** *Bygget:* (1) **Driftstall** (`5c1a782`,
+  `lib/driftstall.js`): per døgn og rom — målt tid, gradminutter under kravet, minutter mer enn
+  1,0 °C under og mer enn 1,5 °C over, største overskyting, minutter uten temperatur; dessuten
+  styrt tid, tid uten måler, timer over grensen, og skrivinger som feilet. 35 døgn huskes. Bare
+  observasjon. `test/driftstall.test.js` (6 tester). (2) **Etterprøving per døgn** (`dd3948f`,
+  `lib/profil.js`): prognosens bom føres per døgn sammen med hva «som nå» og «mønster» ville
+  bommet med på de samme prognosene — laget før fasiten fantes. `test/prognose-treff.test.js`
+  (5 tester). Tallene finnes først når appen har gått på en ekte Homey; ingenting er målt ennå.
+- ☑ **M5 Et settpunkt som ikke lot seg skrive, ble ikke prøvd igjen før etter ti minutter**
+  (like lenge som et som gikk bra). *Rettet (`5c1a782`):* prøves igjen etter to minutter.
+- ☑ **M6 Simulert etterprøving av forbruksprognosen** (`1e09235`, `scripts/simuler-prognose.js`):
+  70 døgn syntetisk last, 14 døgn innkjøring, resten test, frø 7/21/99. Appens prognose mot
+  «som nå» og «mønster»: RMSE 0,364/0,337/0,374 kW mot 0,481/0,443/0,495 og 0,488/0,459/0,490;
+  MAE 0,153/0,147/0,168 mot 0,189/0,178/0,201 og 0,223/0,220/0,250; andel timer over reserven
+  5,0/5,3/5,5 % mot 8,3/7,7/8,2 % og 8,8/8,6/9,0 %. Simulert, ikke målt i et ekte hus.
 
 ### P4 — senere
 
@@ -359,3 +381,8 @@ den dynamiske programmeringen i `varmeplan.js`.
 | 2026-12-18 | `npm test` på det som ble sjekket inn i `12697f0` (uthentet indeks) | 276 bestått, 0 feilet |
 | 2026-12-18 | `npm test` på det som ble sjekket inn i `f8ee5e0` (uthentet indeks) | 288 bestått, 0 feilet. Første forsøk på å legge utvalgte endringer i indeksen plasserte to linjer feil (17 tester feilet på indeksen); oppdaget av denne kontrollen og rettet før innsjekk |
 | 2026-12-18 | `test/avgifter.test.js` + `test/stromkalkulator.test.js` etter 2027-satsene (arbeidstreet, med gransker A sine uferdige endringer) | 32 bestått, 0 feilet |
+| 2026-12-18 | `test/helligdag.test.js` mot koden før `ee1114c` | 0 bestått, 1 feilet (som ventet); etter: bestått |
+| 2026-12-18 | `node scripts/simuler-prognose.js` (frø 7/21/99) | se M6 |
+| 2026-12-18 | `npm test` på det som ble sjekket inn i `5c1a782` (uthentet indeks) | 297 bestått, 0 feilet |
+| 2026-12-18 | `npm test` på det som ble sjekket inn i `dd3948f` (uthentet indeks) | 309 bestått, 0 feilet |
+| 2026-12-18 | Nytt søk etter Stortingets vedtak om elavgiften for 2027 | ikke funnet; satsen står fortsatt som foreløpig (se `docs/KILDER.md`) |
