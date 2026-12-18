@@ -294,11 +294,12 @@ class MotorKobling {
     const lat = this.homey.geolocation.getLatitude();
     const lon = this.homey.geolocation.getLongitude();
     const brukeragent = `Stromstyrer-Homey/${this.app.manifest.version} github.com/SebastianKristo/ki-strom`;
+    const foer = [this.vaer.hentetMs, this.vaer.ventTilMs];
     const antall = await hentVaer(this.vaer, lat, lon, naa, (adresse, valg) => fetch(adresse, valg), brukeragent);
-    if (antall) {
-      this.homey.settings.set('vaer', [this.vaer.punkter.slice(0, 72), this.vaer.hentetMs]);
-      this.app.log(`Hentet værvarsel: ${antall} punkter`);
-    }
+    // Lagres også når varselet bare er bekreftet uendret, eller MET har bedt oss vente: da
+    // spør ikke appen på nytt med en gang etter en omstart.
+    if (antall || foer[0] !== this.vaer.hentetMs || foer[1] !== this.vaer.ventTilMs) this.homey.settings.set('vaer', this.vaer.lagring());
+    if (antall) this.app.log(`Hentet værvarsel: ${antall} punkter`);
   }
 
   // ------------------------------------------------------------------

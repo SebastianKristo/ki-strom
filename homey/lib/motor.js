@@ -23,6 +23,7 @@ const { Rommodeller, innsikt, innsiktTekst, blokkVed } = require('./rommodell');
 const { planlegg, settpunktNaa } = require('./varmeplan');
 const { kravVed, erDag, klokke } = require('./program');
 const { Lastprofil } = require('./profil');
+const { Varselavvik } = require('./vaer');
 const { solmot } = require('./sol');
 
 const TIME_MS = 3600000;
@@ -111,6 +112,8 @@ class Motor {
     this.sparing = new Sparing(this.t.sparing);
     this.synket = new Set();                       // rom der termostatens settpunkt er lest siden oppstart (lagres ikke)
     this.profil = new Lastprofil(this.t.profil);
+    this.t.varselavvik = this.t.varselavvik || {};  // egen utemåler mot værvarselet, per time på døgnet
+    this.varselavvik = new Varselavvik(this.t.varselavvik);
     this.settInnstillinger(innstillinger);
   }
 
@@ -723,7 +726,11 @@ class Motor {
     const totalKw = Number.isFinite(inn.totalW) ? inn.totalW / 1000 : null;
     const ute = Number.isFinite(inn.uteMaalt) ? inn.uteMaalt : (vaer ? vaer.tempVed(ms) : null);
     const antallTimer = Number(i.planTimer) || 36;
-    const uteTimer = vaer ? vaer.timer(ms, antallTimer, ute, ute ?? 0) : null;
+    // Egen utemåler mot varselet: det den pleier å avvike med på hver tid av døgnet, læres og
+    // brukes i temperaturene planen regner med framover.
+    const varsletNaa = vaer ? vaer.tempVed(ms) : null;
+    if (Number.isFinite(inn.uteMaalt) && varsletNaa !== null && !vaer.utdatert(ms)) this.varselavvik.laer(ms, inn.uteMaalt, varsletNaa);
+    const uteTimer = vaer ? vaer.timer(ms, antallTimer, ute, ute ?? 0, Number.isFinite(inn.uteMaalt) ? this.varselavvik : null) : null;
     // Vind og sol: nå (til læringen) og time for time framover (til planen).
     const sted = inn.sted || {};
     const vindMaalt = Number.isFinite(inn.vindMaalt) ? inn.vindMaalt : null;
@@ -1001,6 +1008,7 @@ class Motor {
       styrt_w: Math.round(styrtW),
       ute: rund(ute, 1),
       vaervarsel: Boolean(vaer && vaer.punkter.length && !vaer.utdatert(ms)),
+      varselavvik: Number.isFinite(inn.uteMaalt) ? rund(this.varselavvik.ved(ms), 1) : null,   // lært: egen utemåler minus varselet, nå
       plan_spart_kr: rund(spart),
       spart: this.sparing.bilde(maaned, forrigeMaaned, { med: spareRom.length, totalt: soner.length }),
       reservert_kw: rund(reservertKw + holdtAvBil),
