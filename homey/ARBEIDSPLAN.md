@@ -26,11 +26,11 @@ Sist oppdatert: 2026-12-18.
 | 1 | Kildesøk: legionella, DSB, Norgespris/strømstøtte/avgifter 2027, MET-vilkår, Homey SDK | Gjort (elavgift 2027 ikke bekreftet vedtatt) |
 | 2 | P0 bereder: vern, ærlig status, slipp-regel, ferie, forutsetninger | Ferdig og testet (se `docs/BEREDER.md`) |
 | 3 | P1–P2 motor: fordeling (varme rom som trekker), prognose resten av timen, reserve per time | Ferdig og testet (`318ce4e`, `a3b6f03`) |
-| 4 | Satser 2027 og årsskiftet | Venter |
+| 4 | Satser 2027 og årsskiftet | Satsene er lagt inn og testet; sjekkes inn sammen med kalkulatoren når gransker A er etterprøvd |
 | 5 | Vær: vilkår, posisjon, lært prognoseavvik | Ferdig og testet (`45fa393`) |
-| 6 | Lært trinn og råd, læringsoversikt i innstillingene | Pågår |
+| 6 | Lært trinn og råd, læringsoversikt i innstillingene | Holdbar timegrense (`12697f0`) og råd om effekttrinn (`f8ee5e0`) ferdig og testet; visningen i innstillingene gjenstår (U1) |
 | 7 | Bekreftede funn fra granskerne | Pågår: hver gransker retter sine egne funn i egne filer; jeg etterprøver og fører inn |
-| 8 | Scenariotester og simulering før/etter | Venter |
+| 8 | Scenariotester og simulering før/etter | Pågår: `scripts/simuler-trinn.js` ferdig; de 40 scenarioene skrives av en egen agent i nye filer |
 | 9 | Dokumentasjon, versjon 0.8.18, validering, push, sluttrapport | Venter |
 
 ## Funn (P0 kritisk sikkerhet … P4 senere)
@@ -77,8 +77,19 @@ releet er av — krever auto-på i releet (`docs/BEREDER.md`).
   *Rettet (`318ce4e`):* målt trekk glattes (τ 20 min, fryses mens rommet holdes nede) og regnes
   med; varme rom som trekker fordeles og senkes som andre, etter rom som trenger varme i samme
   prioritet. `test/fordeling.test.js` (15 tester; 14 feiler mot koden før).
-- ☐ **S1 Satsene for 2027 mangler.** Norgespris 45 øre og strømstøtteterskel 79 øre er fastsatt
+- ☑ **K1 En enhet Homey melder som utilgjengelig, leses som om den lever** (eget funn, og
+  granskernes CD). Termostat, føler og effektmåler som har falt ut, ga sin siste verdi videre
+  som en måling: motoren styrte og lærte på en temperatur som kunne være timer gammel, og regnet
+  en ovn som «trekker» uten at noe ble målt. *Rettet (`b9c5519`):* `MotorKobling.verdi` gir
+  `null` for utilgjengelige enheter og for tomme verdier, effekt fra kWh-teller likeså, og
+  settpunktet leses fra første termostat som svarer. `test/kobling-motor.test.js` (7 tester;
+  alle feiler mot koden før).
+- ◐ **S1 Satsene for 2027 mangler.** Norgespris 45 øre og strømstøtteterskel 79 øre er fastsatt
   i forskrift 15.12.2026. Uten dem regner appen 2027 med 2026-terskelen og uten Norgespris-pris.
+  *Bygget (ikke sjekket inn ennå):* 2027 i tabellene i `lib/avgifter.js`. Elavgiften (7,32 øre)
+  er regjeringens forslag og merket `forelopig`: appen regner med den og viser forbeholdet.
+  2028 og senere har ingen sats: da er Norgespris-beløpene ukjente, aldri fjorårets.
+  `test/avgifter.test.js` (5 tester) og årsskiftetestene i `test/stromkalkulator.test.js`.
 
 ### P2 — svakheter
 
@@ -100,8 +111,20 @@ releet er av — krever auto-på i releet (`docs/BEREDER.md`).
 ### P3 — forbedringer
 
 - ☐ **A1 `timeforbruk` skrives til innstillingene hvert minutt** (unødig slitasje/last).
-- ☐ **M3 Ved månedsstart forsvares et trinn huset ikke klarer.** Lær husets uunngåelige topper,
-  og gi råd når grensen står lavere enn trinnet tåler.
+- ☑ **M3 Ved månedsstart forsvares et trinn huset ikke klarer.** Lær husets uunngåelige topper,
+  og gi råd når grensen står lavere enn trinnet tåler. *Bygget i to deler:*
+  (1) **Holdbar timegrense** (`12697f0`): grensen er det hver gjenstående dag i måneden kan ende
+  på uten at snittet av de tre høyeste går over trinnet (`fastledd.holdbarGrense`,
+  `kalk.holdbartTak`), ikke det dagen i dag tåler alene. Før brukte de to første dagene opp
+  slakken, og resten av måneden lå på «Laveste grense». Simulert (`scripts/simuler-trinn.js`,
+  300 syntetiske måneder per tilfelle, ikke målt): et lite hus uten elbil holder trinnet under
+  5 kW i 25 → 43 % av månedene i mildt vær, 6 → 21 % i normalt, 1 → 6 % i kaldt. Hus som ikke
+  kan holde trinnet uansett, får litt mer utsatt varme (14,5 → 16,6 kWh i måneden) — det er
+  dem rådene under er til for. `test/trinn.test.js` (5 tester).
+  (2) **Råd om effekttrinn** (`f8ee5e0`, `lib/trinnraad.js`): regnskap over hvor lenge varmen
+  senkes og for hvilken grense, hvor lenge bilen venter, døgnets høyeste time av det appen ikke
+  styrer, og hvordan månedene endte. Seks råd i klartekst med tallene bak. Rådene endrer ingen
+  innstilling; de viktige gir én melding i måneden. `test/trinnraad.test.js` (12 tester).
 - ☑ **V3 Lært prognoseavvik** per time på døgnet mot uteføleren. *Bygget (`45fa393`):*
   `Varselavvik` i `lib/vaer.js` — høyst ±3 °C, forsiktig til 30 observasjoner, bare når huset
   har egen utemåler og varselet er ferskt. `test/vaer.test.js` (8 tester; alle feiler mot koden før).
@@ -331,3 +354,8 @@ den dynamiske programmeringen i `varmeplan.js`.
 | 2026-12-18 | `npm test` etter M2 | 256 bestått, 0 feilet |
 | 2026-12-18 | `test/vaer.test.js` mot koden før V1–V3 | 0 bestått, 8 feilet (som ventet) |
 | 2026-12-18 | `npm test` etter V1–V3 | 264 bestått, 0 feilet |
+| 2026-12-18 | `test/kobling-motor.test.js` mot koden før `b9c5519` (utilgjengelige enheter) | 0 bestått, 7 feilet (som ventet); etter: 7 bestått |
+| 2026-12-18 | `scripts/simuler-trinn.js 300` (syntetiske måneder, gammel mot ny grenseregel) | se M3 |
+| 2026-12-18 | `npm test` på det som ble sjekket inn i `12697f0` (uthentet indeks) | 276 bestått, 0 feilet |
+| 2026-12-18 | `npm test` på det som ble sjekket inn i `f8ee5e0` (uthentet indeks) | 288 bestått, 0 feilet. Første forsøk på å legge utvalgte endringer i indeksen plasserte to linjer feil (17 tester feilet på indeksen); oppdaget av denne kontrollen og rettet før innsjekk |
+| 2026-12-18 | `test/avgifter.test.js` + `test/stromkalkulator.test.js` etter 2027-satsene (arbeidstreet, med gransker A sine uferdige endringer) | 32 bestått, 0 feilet |
