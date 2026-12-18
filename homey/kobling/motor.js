@@ -4,6 +4,8 @@ const { Motor, STANDARD } = require('../lib/motor');
 const { Vaer, hent: hentVaer } = require('../lib/vaer');
 const { Reservasjoner } = require('../lib/reservasjon');
 const { Driftstall } = require('../lib/driftstall');
+const { laeringsoversikt } = require('../lib/laeringsoversikt');
+const { osloDato } = require('../lib/kalender');
 
 const TREG_NAVN = /gulv|varmekabel|floor/i;
 const VANNBAAREN_NAVN = /oljefyr|radiator|vannb/i;
@@ -494,6 +496,27 @@ class MotorKobling {
       logg: (this.motor.t.logg || []).slice(-15).reverse(),
     };
     return { ...d, tekst: somTekst(d) };
+  }
+
+  /**
+   * Læringsoversikten: hva appen har lært, hvor godt det treffer, og hva som mangler
+   * (se lib/laeringsoversikt.js). Leser bare — ingenting endres og ingenting styres herfra.
+   */
+  laering(naa = Date.now()) {
+    const profil = this.motor.profil;
+    const i = this.innstillinger();
+    const hus = (this.app.hus && this.app.hus.bilde) || null;
+    return laeringsoversikt({
+      ms: naa,
+      idag: osloDato(naa),
+      motor: { aktiv: Boolean(i.aktiv), skygge: Boolean(i.skygge) },
+      laert: this.motor.laert(this.app.kalkulator || null),
+      treff: { dogn1: profil.treff(naa, 1), dogn7: profil.treff(naa, 7), dogn30: profil.treff(naa, 30) },
+      perDogn: profil.treffPerDogn(),
+      rom: this.motor.romlaering(),
+      drift: this.drift.oversikt(naa),
+      vaner: hus && hus.vaner ? { bilde: hus.vaner, forslag: hus.forslag || [] } : null,
+    });
   }
 
   glem(hva, key) {

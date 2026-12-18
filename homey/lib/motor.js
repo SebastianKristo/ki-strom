@@ -1105,6 +1105,33 @@ class Motor {
     };
   }
 
+  /**
+   * Det som er lært om hvert rom, til læringsoversikten: hvor godt modellen treffer, hvorfor den
+   * eventuelt ikke er lært, og det appen har lært av egne justeringer og av oppvarming som kom
+   * for sent. Leser bare.
+   */
+  romlaering() {
+    return this.soner().map((s) => {
+      const m = this.modeller.modell(s.key);
+      const d = this.modeller.diagnose(s.key);
+      const effektKw = m.pmaks || Number(s.nominell) || 1;
+      const inn = innsikt(m, effektKw);
+      const j = this.t.justering[s.key] || {};
+      const tr = this.t.treff[s.key] || {};
+      return {
+        key: s.key, navn: s.navn || s.key, styrt: s.styrt !== false,
+        laert: m.laert, mangler: m.mangler, vinduer: m.n, varme_vinduer: m.nVarm, kalde_vinduer: m.nKald,
+        feil3: m.feil3, sikkerhet: m.sikkerhet, omlaeringer: m.omlaeringer,
+        feil_naa: d.feil_naa, feil_vanlig: d.feil_vanlig,
+        vind_pst_ved_5ms: inn.vind_pst_ved_5ms, sol_fra: inn.sol_fra, sol_c_per_t: inn.sol_c_per_t,
+        tidskonstant_t: inn.tidskonstant_t, oppvarming_c_per_t: inn.oppvarming_c_per_t, tap_w_per_grad: inn.tap_w_per_grad,
+        tekst: innsiktTekst(m, effektKw),
+        justering: this.i.laerAvJusteringer ? { dag: Number(j.dag) || 0, natt: Number(j.natt) || 0 } : { dag: 0, natt: 0 },
+        treff: { n: Number(tr.n) || 0, sene: Number(tr.sene) || 0, faktor: Number.isFinite(tr.faktor) ? Math.min(1, tr.faktor) : 1 },
+      };
+    });
+  }
+
   /** Settpunktene som skal skrives nå: [{key, settpunkt}]. Tom liste når motoren er av eller i skyggemodus. */
   static skriveliste(bilde) {
     if (!bilde.aktiv || bilde.skygge) return [];

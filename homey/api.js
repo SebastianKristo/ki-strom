@@ -43,6 +43,11 @@ module.exports = {
     return homey.app.motor.diagnose();
   },
 
+  /** Læringsoversikten: hva appen har lært, hvor godt det treffer, og hva som mangler. Leser bare. */
+  async laering({ homey }) {
+    return homey.app.motor.laering();
+  },
+
   async hentMotorinnstillinger({ homey }) {
     return homey.app.motor.innstillinger();
   },

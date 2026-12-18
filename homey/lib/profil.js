@@ -17,10 +17,15 @@
  *      holder av — for hver time på døgnet for seg, fordi middagstimen er vanskeligere å
  *      forutsi enn natta.
  *
+ * Etterprøvingen føres også per døgn (35 døgn huskes), sammen med hva to enkle regler ville
+ * bommet med på de samme prognosene: «huset fortsetter som nå» og «huset følger mønsteret».
+ * Hver prognose er laget før fasiten fantes, så sammenligningen er ærlig. Den viser om det
+ * lærte faktisk er bedre enn det enkle — og er bare til innsyn: ingenting styres etter den.
+ *
  * Det som læres her, flytter bare på reserven og prognosen. Timens grense settes et annet sted.
  */
 
-const { osloDeler, isoDato, erHelligdag } = require('./kalender');
+const { osloDeler, osloDato, isoDato, erHelligdag } = require('./kalender');
 
 const MIN = 60000;
 const TIME = 60 * MIN;
@@ -32,6 +37,8 @@ const RHO_MAKS = 0.985;
 const RESERVE_MIN = 0.15;
 const RESERVE_MAKS = 1.5;
 const TIMEVEKT_FULL = 40;           // så mange etterprøvde prognoser før en time på døgnet står på egne bein
+const DOGN_HUSKES = 35;             // døgn med etterprøving som huskes
+const TIDLIGST = Date.UTC(2020, 0, 1);   // en klokke som står før dette, er ikke stilt ennå
 
 const klem = (v, lav, hoy) => Math.min(hoy, Math.max(lav, v));
 const rund = (v, n) => Math.round(v * 10 ** n) / 10 ** n;
@@ -47,7 +54,8 @@ function snittfaktor(rho, minutter) {
 
 class Lastprofil {
   /**
-   * @param {object} tilstand { "<nøkkel>": {kw, n, v}, _: {rho, feil2, skjev, n, time, vent, akk, sist} }
+   * @param {object} tilstand { "<nøkkel>": {kw, n, v}, _: {rho, feil2, skjev, n, time, vent, akk, sist, dag} }
+   *   `_.dag` er etterprøvingen per døgn: {"ÅÅÅÅ-MM-DD": [n, Σbom², Σ|bom|, nSomNå, Σ², Σ||, nMønster, Σ², Σ||]}.
    *   Tilstand fra før prognosen gjaldt resten av timen (`_.feil`, `_.ventende`) tas over:
    *   mønsteret og varigheten beholdes, og den gamle bommen er utgangspunktet for reserven.
    */
@@ -66,6 +74,10 @@ class Lastprofil {
     if (!Array.isArray(f.time) || f.time.length !== 24) f.time = Array.from({ length: 24 }, () => ({ f2: null, s: 0, n: 0 }));
     if (f.akk === undefined) f.akk = null;
     if (f.sist === undefined) f.sist = null;
+    if (!f.dag || typeof f.dag !== 'object' || Array.isArray(f.dag)) f.dag = {};
+    for (const [dato, rad] of Object.entries(f.dag)) {
+      if (!Array.isArray(rad) || rad.length !== 9 || !rad.every(Number.isFinite)) delete f.dag[dato];
+    }
   }
 
   static nokler(ms) {
@@ -161,7 +173,7 @@ class Lastprofil {
     const slutt = Math.floor(ms / TIME) * TIME + TIME;
     if (slutt - ms < 10 * MIN) return;                           // for lite igjen av timen til å si noe
     const mo = this.monster(ms);
-    f.vent.push({ fra: ms, slutt, kw: rund(this.prognose(ms, kw), 3), monster: mo ? rund(mo.kw, 3) : null, avvik: mo ? rund(kw - mo.kw, 3) : 0, sum: 0, tid: 0 });
+    f.vent.push({ fra: ms, slutt, kw: rund(this.prognose(ms, kw), 3), naa: rund(kw, 3), monster: mo ? rund(mo.kw, 3) : null, avvik: mo ? rund(kw - mo.kw, 3) : 0, sum: 0, tid: 0 });
     if (f.vent.length > 14) f.vent = f.vent.slice(-14);
   }
 
@@ -179,11 +191,60 @@ class Lastprofil {
     t.f2 = rund(t.f2 === null ? bom * bom : (1 - a) * t.f2 + a * bom * bom, 5);
     t.s = rund((1 - a) * t.s + a * bom, 4);
     t.n += 1;
+    this._forDagen(p, fasit, bom);
     // Varte avviket? Brukte huset mer enn varslet da det lå over mønsteret, varer avvik lenger
     // enn vi trodde; brukte det mindre, dør de fortere ut.
     if (Number.isFinite(p.monster) && Math.abs(p.avvik) > 0.15) {
       f.rho = rund(klem(f.rho + (ETA * bom * p.avvik) / (p.avvik * p.avvik + 0.05), RHO_MIN, RHO_MAKS), 3);
     }
+  }
+
+  /** Etterprøvingen per døgn: appens bom og hva de to enkle reglene ville bommet med. */
+  _forDagen(p, fasit, bom) {
+    if (!(p.fra >= TIDLIGST)) return;
+    const f = this.m._;
+    const dato = osloDato(p.fra);
+    if (!f.dag[dato]) {
+      f.dag[dato] = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+      const alle = Object.keys(f.dag).sort();
+      while (alle.length > DOGN_HUSKES) delete f.dag[alle.shift()];
+      if (!f.dag[dato]) return;                                   // eldre enn alt som huskes
+    }
+    const rad = f.dag[dato];
+    const legg = (i, avvik) => { rad[i] += 1; rad[i + 1] = rund(rad[i + 1] + avvik * avvik, 5); rad[i + 2] = rund(rad[i + 2] + Math.abs(avvik), 4); };
+    legg(0, bom);
+    if (Number.isFinite(p.naa)) legg(3, fasit - p.naa);           // «huset fortsetter som nå»
+    if (Number.isFinite(p.monster)) legg(6, fasit - p.monster);   // «huset følger mønsteret»
+  }
+
+  /**
+   * Hvor godt prognosen har truffet de siste `dogn` døgnene (med i dag), og hva de enkle reglene
+   * ville bommet med på de samme prognosene. null når ingenting er etterprøvd i perioden.
+   * @returns {{n, feil_kw, snittbom_kw, som_naa: {n, feil_kw, snittbom_kw}|null, monster: {...}|null, dogn}|null}
+   *   `feil_kw` er RMSE, `snittbom_kw` er MAE, `dogn` er antall døgn med etterprøving i perioden.
+   */
+  treff(ms, dogn = 7) {
+    const fra = osloDato(ms - (dogn - 1) * 24 * TIME);
+    const til = osloDato(ms);
+    const sum = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+    let dager = 0;
+    for (const [dato, rad] of Object.entries(this.m._.dag)) {
+      if (dato < fra || dato > til || !rad[0]) continue;
+      dager += 1;
+      for (let i = 0; i < 9; i++) sum[i] += rad[i];
+    }
+    if (!sum[0]) return null;
+    const del = (i) => (sum[i] ? { n: sum[i], feil_kw: rund(Math.sqrt(sum[i + 1] / sum[i]), 3), snittbom_kw: rund(sum[i + 2] / sum[i], 3) } : null);
+    return { ...del(0), som_naa: del(3), monster: del(6), dogn: dager };
+  }
+
+  /** Etterprøvingen døgn for døgn (til grafen over prognosefeil): [{dato, n, feil_kw, som_naa_kw, monster_kw}], eldst først. */
+  treffPerDogn() {
+    const rot = (rad, i) => (rad[i] ? rund(Math.sqrt(rad[i + 1] / rad[i]), 3) : null);
+    return Object.keys(this.m._.dag).sort().map((dato) => {
+      const rad = this.m._.dag[dato];
+      return { dato, n: rad[0], feil_kw: rot(rad, 0), som_naa_kw: rot(rad, 3), monster_kw: rot(rad, 6) };
+    }).filter((d) => d.n > 0);
   }
 
   /**
@@ -232,10 +293,13 @@ class Lastprofil {
 
   /**
    * Det som er lært, time for time på døgnet (til læringsoversikten):
-   * [{time, monster_kw, feil_kw, reserve_kw, n}] — `monster_kw` er snittet over ukedagene.
+   * [{time, monster_kw, hverdag_kw, helg_kw, feil_kw, reserve_kw, n, maalinger}] — `monster_kw` er
+   * snittet over alle dager, `hverdag_kw` og `helg_kw` hver for seg (null til de har åtte målinger),
+   * `n` er etterprøvde prognoser og `maalinger` er femminutterssnittene mønsteret bygger på.
    */
   oversikt(standard = 0.35) {
     const f = this.m._;
+    const lagt = (rad) => (rad && rad.n >= 8 ? rund(rad.kw, 2) : null);
     return f.time.map((t, time) => {
       const rad = this.m[`t-${time}`];
       // Et vilkårlig tidspunkt i riktig time: 1. januar 2026 kl. `time` norsk tid er vintertid (UTC+1).
@@ -243,9 +307,12 @@ class Lastprofil {
       return {
         time,
         monster_kw: rad && rad.n ? rund(rad.kw, 2) : null,
+        hverdag_kw: lagt(this.m[`hverdag-${time}`]),
+        helg_kw: lagt(this.m[`helg-${time}`]),
         feil_kw: t.f2 === null ? null : rund(Math.sqrt(t.f2), 2),
         reserve_kw: this.reserve(standard, ms),
         n: t.n,
+        maalinger: rad && Number.isFinite(rad.n) ? rad.n : 0,
       };
     });
   }

@@ -202,6 +202,10 @@
     "diagnose": {
       "method": "GET",
       "path": "/diagnose"
+    },
+    "laering": {
+      "method": "GET",
+      "path": "/laering"
     }
   },
   "capabilities": {
