@@ -985,8 +985,8 @@
     "ki_bereder_dager": {
       "type": "number",
       "title": {
-        "no": "Dager siden berederen var varm",
-        "en": "Days since heater was hot"
+        "no": "Dager siden berederen sist ble ferdig oppvarmet",
+        "en": "Days since the water heater last finished heating"
       },
       "getable": true,
       "setable": false,
@@ -1022,8 +1022,8 @@
     "ki_legionella_ok": {
       "type": "boolean",
       "title": {
-        "no": "Legionellasikret",
-        "en": "Legionella safe"
+        "no": "Bereder: full oppvarming bekreftet",
+        "en": "Water heater: full heat-up confirmed"
       },
       "getable": true,
       "setable": false,
@@ -1031,13 +1031,24 @@
       "icon": "/assets/ikoner/bereder.svg",
       "insights": true,
       "insightsTitleTrue": {
-        "no": "Legionellasikret: ja",
-        "en": "Legionella safe: yes"
+        "no": "Bereder: full oppvarming bekreftet: ja",
+        "en": "Water heater: full heat-up confirmed: yes"
       },
       "insightsTitleFalse": {
-        "no": "Legionellasikret: nei",
-        "en": "Legionella safe: no"
+        "no": "Bereder: full oppvarming bekreftet: nei",
+        "en": "Water heater: full heat-up confirmed: no"
       }
+    },
+    "ki_bereder_tillit": {
+      "type": "string",
+      "title": {
+        "no": "Bereder: oppvarming",
+        "en": "Water heater: heat-up"
+      },
+      "getable": true,
+      "setable": false,
+      "uiComponent": "sensor",
+      "icon": "/assets/ikoner/bereder.svg"
     },
     "ki_skyggemodus": {
       "type": "boolean",
@@ -1379,7 +1390,8 @@
         "ki_lading_status",
         "ki_bereder_dager",
         "ki_bereder_klar",
-        "ki_legionella_ok"
+        "ki_legionella_ok",
+        "ki_bereder_tillit"
       ],
       "capabilitiesOptions": {
         "onoff": {
@@ -2586,7 +2598,7 @@
       {
         "id": "bereder_tving",
         "title": {
-          "no": "Kjør en full oppvarming av berederen (legionella)",
+          "no": "Kjør en full oppvarming av berederen",
           "en": "Run a full water heater cycle"
         }
       }

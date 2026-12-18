@@ -253,11 +253,18 @@ test('på uten strømtrekk, dødt relé, manuell og alltid på', () => {
   assert.deepEqual(a.kall, ['paa']);
 });
 
-test('nyinstallert om kvelden: berederen varmer den første natta', () => {
+test('nyinstallert: releet slås på, og appen later ikke som den vet når vannet sist var varmt', () => {
   const b = new Bereder({}, { bryter: { enhet: 'vvb', kap: 'onoff' } });
-  const r = b.tick({ ms: oslo(2026, 11, 23, 22, 30), bryter: false, effektW: 0, spot: new Spotpriser(), kontekst: {} });
+  const r = b.tick({ ms: oslo(2026, 11, 23, 14, 30), bryter: false, effektW: 0, spot: new Spotpriser(), kontekst: {} });
   assert.equal(r.paa, true);
-  assert.equal(r.bilde.dager_siden_varm, 1);
+  assert.equal(r.bilde.dager_siden_varm, null);
+  assert.equal(r.bilde.sist_varm, null);
+  assert.equal(r.bilde.tillit, 'ukjent');
+  // Med alt bekreftet og ingen historikk: planleggingen antar et døgn, så den første natta varmes det
+  const s = oppsett(oslo(2026, 11, 23, 22, 30), {}, { siste_syklus: null, bekreftet_ms: null });
+  assert.equal(s.tick().paa, true);
+  assert.equal(s.b.m.siste_syklus, oslo(2026, 11, 22, 22, 30));
+  assert.equal(s.b.m.bekreftet_ms, null, 'antakelsen er ikke en bekreftelse');
 });
 
 test('fristen går foran: varmer selv om timen er trang når det ellers ikke rekker', () => {

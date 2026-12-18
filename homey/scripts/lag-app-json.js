@@ -14,7 +14,7 @@ const pakke = require('../package.json');
 const IKON_ID = {
   ki_tariff: 'tariff', ki_kapasitetstrinn: 'trinn', ki_motor_status: 'status', ki_motor_forklaring: 'forklaring',
   ki_modus: 'hus', ki_hjemkomst: 'hus', ki_senkede_rom: 'hus', ki_bereder_status: 'bereder', ki_bereder_dager: 'bereder',
-  ki_bereder_klar: 'bereder', ki_legionella_ok: 'bereder',
+  ki_bereder_klar: 'bereder', ki_legionella_ok: 'bereder', ki_bereder_tillit: 'bereder',
   ki_lading_status: 'lading', ki_norgespris_aktiv: 'status',
 };
 const IKON_ENHET = { 'kr/kWh': 'pris', 'kr/mnd': 'kostnad', kr: 'kostnad', kWh: 'energi', kW: 'effekt', W: 'effekt' };
@@ -429,7 +429,7 @@ const app = {
         args: [{ name: 'tid', type: 'time', placeholder: { no: '06:00', en: '06:00' } }],
       },
       { id: 'bereder_avbryt', title: { no: 'Avbryt overstyringen av berederen', en: 'Cancel the water heater override' } },
-      { id: 'bereder_tving', title: { no: 'Kjør en full oppvarming av berederen (legionella)', en: 'Run a full water heater cycle' } },
+      { id: 'bereder_tving', title: { no: 'Kjør en full oppvarming av berederen', en: 'Run a full water heater cycle' } },
     ],
   },
 };

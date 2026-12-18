@@ -181,7 +181,7 @@ function somTekst(d) {
   linjer.push('', '== Strøm ==');
   for (const [k, v] of Object.entries(d.strom || {})) linjer.push(`${k}: ${typeof v === 'object' && v !== null ? JSON.stringify(v) : v}`);
   if (d.bereder) {
-    linjer.push('', '== Bereder ==', `${d.bereder.status}. ${d.bereder.forklaring}`, `Morgensjekk: ${d.bereder.frist_tekst}`, `Legionella: ${d.bereder.legionella_tekst}`);
+    linjer.push('', '== Bereder ==', `${d.bereder.status}. ${d.bereder.forklaring}`, `Morgensjekk: ${d.bereder.frist_tekst}`, `Oppvarming — ${d.bereder.legionella_tekst}`);
     for (const x of d.bereder.logg || []) linjer.push(`  ${kl(Date.parse(x.tid))}: slått ${x.paa ? 'på' : 'av'} — ${x.grunn}`);
   }
   if ((d.logg || []).length) {

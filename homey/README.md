@@ -216,11 +216,24 @@ oppvarmingen i tide rom for rom. Etter tiden holdes dagtemperatur til noen komme
 Hvert varsel kan slås av under *Hjemme og borte → Varsler*. Flow-kortet «Et varsel ble sendt» gir samme tekst,
 så du kan sende den som push til en bestemt person eller lese den opp på en høyttaler.
 
-**Berederen** varmer i vinduet (standard 22–05) eller i de billigste timene, og slår av når termostaten kobler ut.
+**Berederen** står i utgangspunktet på hele tiden, og dens egen termostat styrer. Appen regner med det den
+trekker, så effektgrensen holdes. Tryggeste tilstand for en bereder er PÅ, og alt som er usikkert, ender der.
 
+- **Flytte oppvarmingen.** Appen kan i stedet varme berederen i vinduet (standard 22–05) eller i de billigste
+  timene, og slå den av når termostaten har koblet ut. Da står berederen avslått store deler av døgnet, og det
+  gjør appen bare når du har bekreftet fire ting under «Bereder, bil og lys»: at termostaten står på minst
+  70 °C, at releet er fast montert av elektriker, at releet måler effekt, og hva som skjer om Homey eller appen
+  stopper mens berederen er av. Bakgrunnen og kildene står i [docs/BEREDER.md](docs/BEREDER.md).
+- **Faste regler.** Når appen flytter oppvarmingen, varmes berederen helt opp én gang i døgnet. Har ikke appen
+  sett termostaten koble ut på 36 timer, blir releet stående på til det skjer — uansett pris, effekt, bortemodus
+  og ferie. Hver av-kommando går gjennom et eget vern (`lib/vvbvern.js`) som ikke kan stilles, og som ingenting
+  i appen lærer seg rundt.
+- **Appen slipper releet.** Slutter appen å styre et relé den selv har slått av (skyggemodus, styringen slått
+  av, «Appen styrer berederen» slått av, releet byttet ut, appen stoppes), slår den releet på først. Ved
+  strømbrudd eller feil på Homey rekker den ikke det; derfor spør appen om releet slår seg på av seg selv.
 - **Tomt hus.** Når huset er i bortemodus, står berederen på hele tiden, og dens egen termostat holder vannet varmt
-  til dere kommer. Den bruker da bare strøm til å dekke varmetapet. Du kan i stedet velge «som ellers» eller «slå av».
-  På ferie hviler den, og varmer igjen tre timer før dere er ventet hjem og uansett før legionellafristen.
+  til dere kommer. Den bruker da bare strøm til å dekke varmetapet. Du kan i stedet velge «som ellers». På ferie
+  varmes den som ellers: Folkehelseinstituttet fraråder å la berederen stå avslått over lengre tid.
 
 - **Overstyring.** Brukt opp varmtvannet? Overstyr berederen så den slås på med en gang og står på i et antall
   timer (for eksempel 10 eller 12) eller til et klokkeslett (for eksempel kl. 06:00). Da gjelder verken pris,
@@ -237,11 +250,15 @@ så du kan sende den som push til en bestemt person eller lese den opp på en h�
   pris og effekt. Hvor lang tid den trenger, lærer appen av berederens egne oppvarminger (tre timer til den vet).
 - **Morgensjekk.** Når fristen passerer, sjekkes det at termostaten har koblet ut siden vinduet åpnet. Hvis ikke,
   får du et varsel med grunnen, og flow-kortet «Berederen ble ikke varm til fristen» utløses.
-- **Legionella.** Vannet skal ha vært varmt minst hver tredje dag. Går det lenger, får du et varsel, og etter sju
-  dager varmes det uansett pris og effekt. Sensoren «Legionellasikret» viser status.
+- **Hva appen vet.** Appen måler ikke vanntemperaturen. Den ser at elementet trekker strøm, og at termostaten
+  deretter kobler ut. Statusen sier derfor ett av fire: *Bekreftet* (termostaten er sett koble ut de siste 36
+  timene, og er oppgitt til minst 70 °C), *Anslått*, *Ukjent* eller *Feil*. Appen sier aldri at vannet er
+  legionellasikkert — det kan bare berederens termostat, riktig innstilt, sørge for.
+- **Feil den sier fra om.** Releet har stått av i 36 timer, elementet trekker ikke strøm på to døgn, elementet
+  trekker strøm i 14 timer uten at termostaten kobler ut, releet svarer ikke, eller oppvarmingen er uvanlig kort
+  to ganger på rad.
 
-Sjekkene trenger et relé med effektmåling, og forutsetter at berederens termostat står på 65–70 °C. Uten
-effektmåling følger berederen bare vinduet, og morgensjekken sier at den ikke kan bekrefte.
+Uten effektmåling på releet kan appen ikke se noe av dette. Da står releet på hele tiden.
 
 **Håndklevarmeren** står på i et morgen- og et kveldsvindu, og av når huset er tomt. Den slås av og på ved skiftene —
 når et vindu åpner eller stenger, og når bortemodus slår inn eller ut. Slår du den av eller på selv i mellomtiden,
@@ -279,9 +296,9 @@ er erstattet av automatisk bortemodus og flow-kort.
 
 - **Strømkalkulator** har 33 sensorer: tariff, energiledd, kapasitetstrinn, de tre toppene, margin til neste trinn,
   spotpris, strømstøtte, totalpris, forbruk og kostnad for timen, dagen og måneden, og forrige måned til å sjekke fakturaen mot.
-- **Energimotor** har av/på, skyggemodus, bortemodus, utetemperatur og 17 sensorer: status og forklaring, timens grense,
+- **Energimotor** har av/på, skyggemodus, bortemodus, utetemperatur og 19 sensorer: status og forklaring, timens grense,
   forventet og brukt, ledig, uregulert og styrt effekt, senkede rom, spart med varmeplanen, modus, hjemkomst,
-  bereder (status, varmt til fristen, legionellasikret) og elbillading.
+  bereder (status, varmt til fristen, hva appen vet om oppvarmingen) og elbillading.
 - **Widgeten** «Oversikt» viser status, timen, prisen nå, måneden, modus og hvert rom.
 - **«Strømpris»** viser prisen time for time i dag og i morgen, farget etter prisnivå (billig, normal, dyr).
 - **«Effekttariff»** viser timen som går mot grensen, kapasitetstrinnet, månedens tre topper og effekt som er holdt av.

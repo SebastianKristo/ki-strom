@@ -555,7 +555,7 @@ class Bereder {
     if (this.lastflytting().ok) m.forutsetning_varslet = false;
     else if (kanStyre && i.prisstyring && !i.alltidPa && !m.forutsetning_varslet) {
       m.forutsetning_varslet = true;
-      hendelser.push({ type: 'forutsetninger', varsle: true, tekst: 'Berederen står nå på hele tiden, og dens egen termostat styrer. Appen flytter ikke oppvarmingen før forutsetningene er bekreftet under Enheter → Varmtvannsbereder.' });
+      hendelser.push({ type: 'forutsetninger', varsle: true, tekst: 'Berederen står nå på hele tiden, og dens egen termostat styrer. Appen flytter ikke oppvarmingen til natt og billige timer før du har bekreftet at det er forsvarlig for din bereder: Innstillinger → Bereder, bil og lys → Varmtvannsbereder.' });
     }
 
     const morgen = this.morgensjekk(ms, bryter, effektW, kontekst);
@@ -644,7 +644,6 @@ class Bereder {
     const m = this.m;
     const i = this.i;
     const k = kontekst || {};
-    const d = this.dagerSiden(ms);
     const lf = this.lastflytting();
     const kanStyre = k.kanStyre !== false;
     const flytter = this.flytter();
@@ -695,12 +694,13 @@ class Bereder {
       timer_siden_bekreftet: siden === null ? null : Math.round(siden * 10) / 10,
       sist_bekreftet: m.bekreftet_ms === null ? null : new Date(m.bekreftet_ms).toISOString(),
       lastflytting: { tillatt: lf.ok, aktiv: flytter, punkter: lf.punkter, mangler: lf.mangler, tak_timer: GRENSER.MAKS_TIMER_MELLOM },
-      dager_siden_varm: d === null ? null : Math.round(d * 10) / 10,
+      // Regnet fra da termostaten sist ble sett koble ut. Er det aldri sett, er svaret «vet ikke».
+      dager_siden_varm: siden === null ? null : Math.round((siden / 24) * 10) / 10,
       // Feltnavnene er beholdt for dem som leser API-et; innholdet er det appen faktisk har sett.
       legionella_ok: tillit === TILLIT.BEKREFTET, forfalt: this.forfalt(ms), tvungen: m.tvungen,
       legionella: tillit,
       legionella_tekst: this.tillitTekst(tillit, tillitTekst),
-      sist_varm: m.siste_syklus === null ? null : new Date(m.siste_syklus).toISOString(),
+      sist_varm: m.bekreftet_ms === null ? null : new Date(m.bekreftet_ms).toISOString(),
       frist: i.klarInnen,
       klar_til_frist: m.morgen ? m.morgen.klar : null,
       frist_tekst: m.morgen ? m.morgen.tekst : 'Ikke sjekket ennå — første sjekk ved neste frist.',

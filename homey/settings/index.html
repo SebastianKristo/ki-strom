@@ -26,6 +26,13 @@
     .rutenett label:has(input[type=checkbox]) { font-size: 13px; opacity: 1; display: flex; align-items: center; padding-top: 14px; }
     .avansert { margin: 6px 0 16px; border-top: 1px solid rgba(128,128,128,.25); padding-top: 10px; }
     .avansert > summary { cursor: pointer; font-size: 13px; opacity: .8; margin-bottom: 10px; }
+    .vern { border: 1px solid rgba(128,128,128,.4); border-radius: 10px; padding: 10px 12px; margin: 4px 0 14px; }
+    .vern h3 { margin: 0 0 4px; font-size: 14px; }
+    .statuslinje { font-size: 13px; white-space: pre-line; opacity: .9; margin-bottom: 6px; }
+    .punkter { list-style: none; margin: 8px 0 0; padding: 0; font-size: 13px; }
+    .punkter li { padding: 3px 0 3px 24px; position: relative; }
+    .punkter li::before { position: absolute; left: 2px; content: '✖'; color: #D32F2F; }
+    .punkter li.ok::before { content: '✓'; color: #2E7D32; }
 
     .topp { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
     .topp svg { width: 44px; height: 44px; flex: none; border-radius: 11px; }
@@ -448,11 +455,15 @@
     <div class="homey-form-group rad">
       <label class="homey-form-label" for="v_bryter">Relé</label>
       <select class="homey-form-select" id="v_bryter"></select>
-      <p class="hjelp">Har releet effektmåling, oppdager appen når termostaten kobler ut. Det bekrefter også legionellasikringen, forutsatt at termostaten står på 65–70 °C.</p>
+      <p class="hjelp">Velg et relé med effektmåling. Da ser appen når elementet trekker strøm, og når berederens termostat kobler ut. Appen måler ikke vanntemperaturen: det er berederens egen termostat som holder vannet varmt, og den skal ikke stilles ned for å spare strøm.</p>
+    </div>
+    <div class="homey-form-group rad">
+      <label class="homey-form-label">Nå</label>
+      <div class="statuslinje" id="v_status">Velg berederens relé først.</div>
     </div>
     <div class="homey-form-group rad">
       <label class="homey-form-label">Overstyr nå</label>
-      <div class="tekst" id="v_overstyrt">Ikke overstyrt.</div>
+      <div class="statuslinje" id="v_overstyrt">Ikke overstyrt.</div>
       <div class="rutenett">
         <button class="homey-button-secondary-small" data-bereder='{"handling":"paa","timer":2}'>På i 2 timer</button>
         <button class="homey-button-secondary-small" data-bereder='{"handling":"paa","timer":6}'>På i 6 timer</button>
@@ -471,7 +482,35 @@
     </div>
     <div class="homey-form-group rad">
       <label class="homey-form-checkbox"><input class="homey-form-checkbox-input" type="checkbox" id="v_prisstyring" /><span class="homey-form-checkbox-checkmark"></span><span class="homey-form-checkbox-text">Appen styrer berederen</span></label>
+      <p class="hjelp">På: releet står på hele tiden, og berederens egen termostat styrer — til alt i ruta under er bekreftet. Først da flytter appen oppvarmingen til natt og billige timer. Av: appen rører ikke releet. Skal berederen tappes eller repareres, slår du av her først.</p>
     </div>
+
+    <div class="vern">
+      <h3>Før appen får slå berederen av</h3>
+      <p class="hjelp">Å flytte oppvarmingen betyr at berederen står avslått store deler av døgnet. Det er bare forsvarlig når alt dette er på plass. Til da står releet på, og du taper ingenting annet enn selve flyttingen: effektgrensen holdes fortsatt, fordi appen regner med det berederen trekker.</p>
+      <div class="rutenett">
+        <div><label for="v_termostatC">Termostaten på berederen står på (°C)</label><input class="homey-form-input" id="v_termostatC" type="number" min="40" max="95" step="1" placeholder="les av på berederen" /></div>
+        <div><label for="v_nominellKw">Berederens effekt (kW)</label><input class="homey-form-input" id="v_nominellKw" type="number" min="0.5" max="6" step="0.1" /></div>
+      </div>
+      <p class="hjelp">Folkehelseinstituttet anbefaler minst 70 °C på termostaten. Står den lavere, må den stilles opp på berederen før appen får flytte oppvarmingen. Er du usikker på hvordan, spør en rørlegger eller elektriker.</p>
+      <div class="homey-form-group rad">
+        <label class="homey-form-checkbox"><input class="homey-form-checkbox-input" type="checkbox" id="v_fastMontert" /><span class="homey-form-checkbox-checkmark"></span><span class="homey-form-checkbox-text">Releet er fast montert av elektriker og beregnet for berederens effekt</span></label>
+        <p class="hjelp">DSB fraråder smartplugger og andre løse adaptere til varmtvannsbereder. Styringen skal være en del av den faste installasjonen.</p>
+      </div>
+      <div class="homey-form-group rad">
+        <label class="homey-form-label" for="v_utfallSikring">Hvis Homey eller appen stopper mens berederen er av</label>
+        <select class="homey-form-select" id="v_utfallSikring">
+          <option value="">Ikke avklart</option>
+          <option value="auto_paa">Releet slår seg på av seg selv</option>
+          <option value="godtatt">Ingen sikring — jeg godtar at berederen da kan bli stående av</option>
+        </select>
+        <p class="hjelp">Appen slår releet på når den stoppes på vanlig måte. Ved strømbrudd eller feil på Homey rekker den ikke det. Mange releer kan stilles til å slå seg på igjen selv etter en viss tid («auto på» / tidsbryter), og til å stå på etter strømbrudd. Det er den sikre løsningen. Velg bare det første når releet faktisk er stilt slik.</p>
+      </div>
+      <ul class="punkter" id="v_punkter"></ul>
+      <p class="hjelp" id="v_byttet"></p>
+    </div>
+
+    <p class="hjelp"><b>Når appen flytter oppvarmingen:</b> berederen varmes helt opp én gang i døgnet, også når huset står tomt og på ferie. En oppvarming som er startet, avbrytes aldri. Har ikke appen sett termostaten koble ut på 36 timer, blir releet stående på til det skjer, uansett pris og effekt. Dette er faste regler som ikke kan stilles.</p>
     <div class="homey-form-group rad">
       <label class="homey-form-checkbox"><input class="homey-form-checkbox-input" type="checkbox" id="v_folgSpotpris" /><span class="homey-form-checkbox-checkmark"></span><span class="homey-form-checkbox-text">Velg de billigste timene (spotpris) i stedet for hele vinduet</span></label>
     </div>
@@ -480,29 +519,17 @@
       <select class="homey-form-select" id="v_borteModus">
         <option value="paa">Stå på hele tiden — termostaten i berederen styrer</option>
         <option value="vindu">Varm som ellers, i vinduet</option>
-        <option value="hvil">Slå av til dere kommer hjem</option>
       </select>
-      <p class="hjelp">«Stå på hele tiden» gir alltid varmt vann når dere kommer, og berederen holder seg varm nok til å være legionellasikker. Den bruker bare strøm til å dekke varmetapet.</p>
-    </div>
-    <div class="homey-form-group rad">
-      <label class="homey-form-checkbox"><input class="homey-form-checkbox-input" type="checkbox" id="v_ferieHvil" /><span class="homey-form-checkbox-checkmark"></span><span class="homey-form-checkbox-text">På ferie: la berederen hvile</span></label>
-      <p class="hjelp">Gjelder når huset regnes som på ferie. Vannet varmes igjen tre timer før dere er ventet hjem, og uansett før legionellafristen.</p>
+      <p class="hjelp">«Stå på hele tiden» gir varmt vann når dere kommer, og bruker bare strøm til å dekke varmetapet. Berederen slås ikke av i dagevis, heller ikke på ferie: Folkehelseinstituttet fraråder å la den stå avslått over lengre tid. Har huset stått tomt i en uke eller mer, bør kranene skylles godt når dere kommer hjem.</p>
     </div>
     <div class="homey-form-group rad">
       <label class="homey-form-checkbox"><input class="homey-form-checkbox-input" type="checkbox" id="v_fristSjekk" /><span class="homey-form-checkbox-checkmark"></span><span class="homey-form-checkbox-text">Sørg for at vannet er varmt til «Ferdig innen»</span></label>
-      <p class="hjelp">Rekker ikke berederen å bli ferdig, varmer den uansett pris og effekt. Hver morgen sjekkes det at vannet ble varmt, og du får et varsel hvis ikke. En oppvarming som er startet, avbrytes aldri: releet slås først av når berederens egen termostat har koblet ut, også om det er etter fristen.</p>
-    </div>
-    <div class="homey-form-group rad">
-      <label class="homey-form-checkbox"><input class="homey-form-checkbox-input" type="checkbox" id="v_legionellaAktiv" /><span class="homey-form-checkbox-checkmark"></span><span class="homey-form-checkbox-text">Legionellasikring</span></label>
-      <p class="hjelp">Vannet varmes til termostaten kobler ut minst så ofte som «Varm minst hver», og tvinges etter «Tving etter». Forutsetter at berederens termostat står på 65–70 °C.</p>
+      <p class="hjelp">Rekker ikke berederen å bli ferdig, varmer den uansett pris og effekt. Hver morgen sjekkes det at termostaten koblet ut i løpet av natta, og du får et varsel hvis ikke.</p>
     </div>
     <div class="rutenett">
       <div><label for="v_vinduStart">Vinduet åpner</label><input class="homey-form-input" id="v_vinduStart" type="time" /></div>
       <div><label for="v_klarInnen">Ferdig innen</label><input class="homey-form-input" id="v_klarInnen" type="time" /></div>
       <div><label for="v_billigsteTimer">Antall billigste timer</label><input class="homey-form-input" id="v_billigsteTimer" type="number" min="1" max="12" step="1" /></div>
-      <div><label for="v_nominellKw">Effekt (kW)</label><input class="homey-form-input" id="v_nominellKw" type="number" min="0.5" max="6" step="0.1" /></div>
-      <div><label for="v_intervallDager">Varm minst hver (dager)</label><input class="homey-form-input" id="v_intervallDager" type="number" min="1" max="7" step="1" /></div>
-      <div><label for="v_maksDager">Tving etter (dager)</label><input class="homey-form-input" id="v_maksDager" type="number" min="2" max="14" step="1" /></div>
     </div>
   </fieldset>
 
@@ -869,9 +896,17 @@
     // ---------------- Huset ----------------
     const H_KRYSS = ['borteAuto', 'borteAutoTemp', 'forvarmHjemkomst', 'vanerStyrer'];
     const H_TALL = ['borteAutoTimer', 'borteMinTemp', 'borteTempPanel', 'borteTempGulv', 'borteTempBad'];
-    const V_KRYSS = ['prisstyring', 'folgSpotpris', 'ferieHvil', 'fristSjekk', 'legionellaAktiv'];
-    const V_TALL = ['billigsteTimer', 'nominellKw', 'intervallDager', 'maksDager'];
+    const V_KRYSS = ['prisstyring', 'folgSpotpris', 'fristSjekk', 'fastMontert'];
+    const V_TALL = ['billigsteTimer', 'nominellKw'];
     const V_TEKST = ['vinduStart', 'klarInnen', 'borteModus'];
+    // Hva appen vet om berederens oppvarming. Den måler ikke temperatur, og lover ikke mer enn den har sett.
+    const TILLIT = { bekreftet: ['✓', 'Bekreftet oppvarmet'], anslatt: ['·', 'Anslått'], ukjent: ['?', 'Ukjent'], feil: ['⚠', 'Feil'] };
+    /** Forutsetningene for lastflytting inn i skjemaet — også etter lagring, når appen kan ha nullstilt dem. */
+    function visForutsetninger(v) {
+      el('v_termostatC').value = v.termostatC ?? '';
+      el('v_fastMontert').checked = v.fastMontert === true;
+      el('v_utfallSikring').value = v.utfallSikring || '';
+    }
     const K_TEKST = ['morgenStart', 'morgenSlutt', 'kveldStart', 'kveldSlutt'];
     const N_KRYSS = ['helg', 'hjemkomst', 'ferie'];
     const N_STANDARD = { helg: true, hjemkomst: true, ferie: true, helgDag: 3, helgTid: '17:00' };
@@ -1017,12 +1052,18 @@
           const til = h.bereder && h.bereder.overstyrt_til;
           el('v_overstyrt').textContent = til
             ? `Overstyrt: står på til ${new Date(til).toLocaleString('no', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}.`
-            : h.bereder ? `Ikke overstyrt. ${h.bereder.status}.` : 'Velg berederens relé først.';
+            : h.bereder ? 'Ikke overstyrt.' : 'Velg berederens relé først.';
         }
         if (h.bereder) {
-          linjer.push(`Bereder: ${h.bereder.status}. ${h.bereder.forklaring}`);
-          linjer.push(`${h.bereder.klar_til_frist === false ? '⚠' : h.bereder.klar_til_frist ? '✓' : '·'} Varmt til kl. ${h.bereder.frist}: ${h.bereder.frist_tekst}`);
-          linjer.push(`${h.bereder.legionella === 'sikret' ? '✓' : '⚠'} Legionella: ${h.bereder.legionella_tekst}`);
+          const b = h.bereder;
+          // Forklaringen begynner ofte med statusen («Varmer. …»): da skrives den ikke to ganger
+          const status = b.forklaring.startsWith(`${b.status}.`) ? b.forklaring : `${b.status}. ${b.forklaring}`;
+          const [merke, navn] = TILLIT[b.tillit] || TILLIT.ukjent;
+          linjer.push(`Bereder: ${status}`);
+          linjer.push(`${b.klar_til_frist === false ? '⚠' : b.klar_til_frist ? '✓' : '·'} Varmt til kl. ${b.frist}: ${b.frist_tekst}`);
+          linjer.push(`${merke} Oppvarming — ${navn.toLowerCase()}: ${b.tillit_tekst}`);
+          if (el('v_status')) el('v_status').textContent = `${status}\n${merke} ${navn}: ${b.tillit_tekst}`;
+          if (el('v_punkter')) el('v_punkter').innerHTML = b.lastflytting.punkter.map((p) => `<li class="${p.ok ? 'ok' : ''}">${tekst(p.tekst)}</li>`).join('');
           for (const x of (h.bereder.logg || []).slice(-6)) linjer.push(`   ${new Date(x.tid).toLocaleString('no', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}: slått ${x.paa ? 'på' : 'av'} — ${x.grunn}`);
         }
         if (h.hanklevarmer) linjer.push(`Håndklevarmer: ${h.hanklevarmer.paa ? 'på' : 'av'} (${h.hanklevarmer.grunn})`);
@@ -1044,6 +1085,9 @@
         const v = h.vvb || {};
         for (const k of V_KRYSS) el(`v_${k}`).checked = Boolean(v[k]);
         for (const k of V_TALL.concat(V_TEKST)) el(`v_${k}`).value = v[k] ?? '';
+        // «Slå av til dere kommer hjem» finnes ikke lenger: berederen varmes daglig også i tomt hus
+        if (v.borteModus === 'hvil') el('v_borteModus').value = 'vindu';
+        visForutsetninger(v);
         const k2 = h.hanklevarmer || {};
         for (const k of K_TEKST) el(`k_${k}`).value = k2[k] ?? '';
         el('k_etterMin').value = k2.etterMin ?? 90;
@@ -1079,6 +1123,12 @@
         hend.preventDefault();
         bereder(JSON.parse(knapp.dataset.bereder));
       }));
+      // Et annet relé er et annet anlegg: bekreftelsene som gjelder releet, må gis på nytt
+      el('v_bryter').addEventListener('change', () => {
+        el('v_fastMontert').checked = false;
+        el('v_utfallSikring').value = '';
+        el('v_byttet').textContent = 'Nytt relé valgt. Bekreft at det er fast montert, og hva som skjer om Homey stopper, før appen får slå det av.';
+      });
       el('v_paaStart').addEventListener('click', (hend) => {
         hend.preventDefault();
         const timer = Number(el('v_paaTimer').value);
@@ -1125,15 +1175,23 @@
         for (const k of V_KRYSS) ny.vvb[k] = el(`v_${k}`).checked;
         for (const k of V_TALL) if (el(`v_${k}`).value !== '') ny.vvb[k] = Number(el(`v_${k}`).value);
         for (const k of V_TEKST) if (el(`v_${k}`).value) ny.vvb[k] = el(`v_${k}`).value;
+        ny.vvb.termostatC = el('v_termostatC').value === '' ? null : Number(el('v_termostatC').value);
+        ny.vvb.utfallSikring = el('v_utfallSikring').value || null;
         for (const k of K_TEKST) if (el(`k_${k}`).value) ny.hanklevarmer[k] = el(`k_${k}`).value;
         const kilde = (id) => { const [enhet, kap] = el(id).value.split('|'); return el(id).value ? { enhet, kap } : null; };
         ny.hanklevarmer.naervaer = kilde('k_naervaer');
         ny.hanklevarmer.fukt = kilde('k_fukt');
         ny.hanklevarmer.etterMin = Number(el('k_etterMin').value) || 90;
         ny.hanklevarmer.laerVaner = el('k_laerVaner').checked;
-        Homey.api('PUT', '/husinnstillinger', ny, (feil) => {
+        Homey.api('PUT', '/husinnstillinger', ny, (feil, lagret) => {
           if (feil) return Homey.alert(feil.message || String(feil));
           meld('Lagret ✓');
+          // Byttes releet, nullstiller appen de to bekreftelsene som gjelder releet selv
+          if (lagret && lagret.vvb) {
+            const nullstilt = (ny.vvb.fastMontert && !lagret.vvb.fastMontert) || (ny.vvb.utfallSikring && !lagret.vvb.utfallSikring);
+            visForutsetninger(lagret.vvb);
+            el('v_byttet').textContent = nullstilt ? 'Releet er byttet. Bekreft punktene over på nytt for det nye releet, og lagre. Til da står det på.' : '';
+          }
           tilstand.personer = personer.length;
           tegnPersoner(); tegnRom(); tegnLys();
           setTimeout(() => visHus(Homey), 2000);
@@ -1254,7 +1312,7 @@
           : `<h2>Velg rom.</h2><p>Kryss av rommene appen skal styre varmen i. Forslagene er hentet fra sonene og termostatene i Homey.</p>
           ${v.forslag.map((r) => `<label class="kryss"><input type="checkbox" data-rom="${tekst(r.key)}"${v.rom[r.key] ? ' checked' : ''} /><span>${tekst(r.navn || r.key)}<small>${(r.termostater || []).length} termostat(er) · dag ${tekst(r.dag ?? 21)} °C</small></span></label>`).join('') || '<p class="hjelp">Fant ingen termostater i Homey. Du kan legge til rom under «Varme» senere.</p>'}
           <p class="hjelp">Fjerner du et kryss, tas rommet bare ut av Strømstyrer. Enhetene beholdes i Homey.</p>`),
-        () => `<h2>Velg varmtvannsbereder.</h2><p>Velg releet eller bryteren berederen står på, hvis du har en. Appen kan la oppvarmingen vente ved høyt forbruk og legge den til billige timer. Berederens egen termostat bestemmer vanntemperaturen.</p>
+        () => `<h2>Velg varmtvannsbereder.</h2><p>Velg releet berederen står på, hvis du har et. Til å begynne med står releet på hele tiden, og berederens egen termostat styrer. Appen regner med det berederen trekker, så effektgrensen holdes. Den kan også flytte oppvarmingen til natt og billige timer, men først når du under «Bereder, bil og lys» har bekreftet at det er forsvarlig for din bereder.</p>
           <label class="felt" for="vv_bereder">Berederens relé</label>
           <select class="homey-form-select" id="vv_bereder"><option value="">Ingen bereder</option>${v.brytere.map((x) => `<option value="${tekst(x.id)}"${x.id === v.bereder ? ' selected' : ''}>${tekst(x.harEffekt ? `${x.navn} (måler effekt)` : x.navn)}</option>`).join('')}</select>
           <p class="hjelp">Elbillader, håndklevarmer og lys setter du opp under «Bereder, bil og lys».</p>`,

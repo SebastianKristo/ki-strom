@@ -20,7 +20,7 @@ function nesteKlokkeslett(tid, naa) {
   return naa + 24 * 3600000;
 }
 
-const VARSLES = new Set(['borte_paa', 'kom_hjem', 'kom_ikke', 'legionella', 'ikke_klar', 'feil', 'bereder_av']);
+const VARSLES = new Set(['borte_paa', 'kom_hjem', 'kom_ikke', 'ikke_klar', 'feil', 'bereder_av']);
 const UTFALLSVALG = new Set(['auto_paa', 'godtatt']);
 
 /** Forutsetningene for lastflytting lagres som det de er: et tall, et ja og ett av to valg. */

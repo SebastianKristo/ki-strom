@@ -56,6 +56,9 @@ module.exports = { SENSORER };
 const STATUSTEKST = { gronn: 'God margin', gul: 'Følger med', oransje: 'Nær grensen', rod: 'På grensen', kritisk: 'Over grensen', av: 'Av' };
 
 /** Sensorene på Energimotor-enheten. hent(b) får bildet fra Motor.tick(). */
+/** Hvor godt appen vet at berederen er varmet opp — som tekst på enheten og i Flow. */
+const TILLITNAVN = { bekreftet: 'Bekreftet', anslatt: 'Anslått', ukjent: 'Ukjent', feil: 'Feil' };
+
 const MOTOR_SENSORER = [
   { id: 'ki_motor_status', type: 'string', no: 'Status', en: 'Status', hent: (b) => STATUSTEKST[b.status] || b.status },
   { id: 'ki_motor_forklaring', type: 'string', no: 'Forklaring', en: 'Explanation', hent: (b) => b.forklaring },
@@ -73,9 +76,12 @@ const MOTOR_SENSORER = [
   { id: 'ki_hjemkomst', type: 'string', no: 'Huset er varmt til', en: 'House warm by', hent: (b) => (b.hus ? b.hus.hjemkomst_kl : null) },
   { id: 'ki_bereder_status', type: 'string', no: 'Bereder', en: 'Water heater', hent: (b) => (b.hus && b.hus.bereder ? b.hus.bereder.status : null) },
   { id: 'ki_lading_status', type: 'string', no: 'Elbillading', en: 'EV charging', hent: (b) => (b.hus && b.hus.lading ? b.hus.lading.forklaring : null) },
-  { id: 'ki_bereder_dager', type: 'number', no: 'Dager siden berederen var varm', en: 'Days since heater was hot', enhet: 'd', desimaler: 1, hent: (b) => (b.hus && b.hus.bereder ? b.hus.bereder.dager_siden_varm : null) },
+  { id: 'ki_bereder_dager', type: 'number', no: 'Dager siden berederen sist ble ferdig oppvarmet', en: 'Days since the water heater last finished heating', enhet: 'd', desimaler: 1, hent: (b) => (b.hus && b.hus.bereder ? b.hus.bereder.dager_siden_varm : null) },
   { id: 'ki_bereder_klar', type: 'boolean', no: 'Varmtvann klart til fristen', en: 'Hot water ready by deadline', hent: (b) => (b.hus && b.hus.bereder ? b.hus.bereder.klar_til_frist : null) },
-  { id: 'ki_legionella_ok', type: 'boolean', no: 'Legionellasikret', en: 'Legionella safe', hent: (b) => (b.hus && b.hus.bereder ? b.hus.bereder.legionella_ok : null) },
+  // Id-en er fra før og beholdes. Innholdet er det appen har sett: at termostaten koblet ut etter en
+  // oppvarming, nylig nok, med termostaten oppgitt til minst 70 °C. Appen måler ikke vanntemperatur.
+  { id: 'ki_legionella_ok', type: 'boolean', no: 'Bereder: full oppvarming bekreftet', en: 'Water heater: full heat-up confirmed', hent: (b) => (b.hus && b.hus.bereder ? b.hus.bereder.legionella_ok : null) },
+  { id: 'ki_bereder_tillit', type: 'string', no: 'Bereder: oppvarming', en: 'Water heater: heat-up', hent: (b) => (b.hus && b.hus.bereder ? TILLITNAVN[b.hus.bereder.tillit] || null : null) },
 ];
 
 module.exports.MOTOR_SENSORER = MOTOR_SENSORER;

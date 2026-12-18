@@ -159,8 +159,8 @@ class Hus {
       t.varslet.ferie = true;
       const hjem = t.hjemkomst;
       hendelser.push({ type: 'ferie', varsle: v.ferie, tekst: hjem !== null
-        ? `Feriemodus: huset holder bortetemperatur og berederen hviler. Det er varmt igjen ${UKEDAGER[osloDeler(hjem).ukedag]} ${osloDeler(hjem).dag}.${osloDeler(hjem).mnd}. kl. ${kl(hjem)}.`
-        : 'Huset har stått tomt lenge og regnes som på ferie: det holder bortetemperatur og berederen hviler. Si fra når dere kommer med «Vi kommer hjem kl. …», så er det varmt.' });
+        ? `Feriemodus: huset holder bortetemperatur. Berederen varmes som ellers. Det er varmt igjen ${UKEDAGER[osloDeler(hjem).ukedag]} ${osloDeler(hjem).dag}.${osloDeler(hjem).mnd}. kl. ${kl(hjem)}.`
+        : 'Huset har stått tomt lenge og regnes som på ferie: det holder bortetemperatur. Berederen varmes som ellers. Si fra når dere kommer med «Vi kommer hjem kl. …», så er det varmt.' });
     }
 
     // --- Hjemkomst: si fra når oppvarmingen starter, og når huset er klart ---
