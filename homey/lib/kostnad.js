@@ -63,7 +63,9 @@ function kronerForIntervall(intervall, satser, kwhFor = 0) {
   if (satser.harNorgespris && !npKjent) return { ...grunn, kwh_uten_pris: kwh };
   if (intervall.prisEksMva === null || intervall.prisEksMva === undefined) {
     // Uten spotpris: kjent Norgespris under taket bokføres, resten står synlig som «uten pris».
-    return { ...grunn, strom_kr: satser.harNorgespris ? satser.norgesprisInklMva * kwhMedNorgespris : 0, kwh_uten_pris: kwh };
+    // Det som er priset med Norgespris, mangler ingen pris — bare det over taket gjør det.
+    if (satser.harNorgespris) return { ...grunn, strom_kr: satser.norgesprisInklMva * kwhMedNorgespris, kwh_uten_pris: kwh - kwhMedNorgespris };
+    return { ...grunn, kwh_uten_pris: kwh };
   }
   const spot = intervall.prisEksMva * (1 + satser.mvaSats);
   const stotteSats = stromstottePerKwh(spot, satser.stromstotteTerskel);

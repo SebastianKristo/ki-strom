@@ -23,4 +23,20 @@ function oppdater(logg, dato, kwh, kr) {
   return true;
 }
 
-module.exports = { oppdater, DAGER };
+/**
+ * Rett opp en dag som er over. En måler som melder registeret én gang i timen, leverer dagens
+ * siste time like ETTER midnatt — da har loggen alt begynt på den nye dagen, og raden for
+ * dagen som gikk mangler den timen. Tallene for en dag går bare oppover. Returnerer true når
+ * loggen ble endret.
+ */
+function rett(logg, dato, kwh, kr) {
+  if (!dato || !Number.isFinite(kwh)) return false;
+  const rad = logg.find((r) => r.dato === dato);
+  const avrundet = Math.round(kwh * 100) / 100;
+  if (!rad || !(avrundet > rad.kwh)) return false;
+  rad.kwh = avrundet;
+  if (Number.isFinite(kr)) rad.kr = Math.round(kr * 100) / 100;
+  return true;
+}
+
+module.exports = { oppdater, rett, DAGER };

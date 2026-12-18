@@ -82,6 +82,10 @@ class Stromkalkulator {
     if (t.sist === undefined) t.sist = null;
     if (t.forrige === undefined) t.forrige = null;
     if (t.sist_effekt === undefined) t.sist_effekt = null;
+    // Felt som kom til etter 0.8.16. Tilstand lagret før da mangler dem og får standardverdien:
+    if (t.maalt === undefined) t.maalt = null;             // hva nullpunktet er målt med — se _maalt()
+    if (t.hvilende === undefined) t.hvilende = null;       // registerets stand mens effekten brukes — se settKilde()
+    if (t.forrige_dag === undefined) t.forrige_dag = null; // dagen før `dag`: {dato, energi_kr, kwh}
     this.maler = new Timemaler(t.maler);
   }
 
@@ -115,16 +119,18 @@ class Stromkalkulator {
       dso.energiledd_natt_eks_mva = Number(i.energileddNattEksMva);
       delete dso.energiledd_perioder;
     }
+    // Feilen gjelder trinnene slik de står nå: er feltet tømt, er det ingen feil igjen å vise.
+    let trinnfeil = null;
     if (i.egneTrinn && String(i.egneTrinn).trim()) {
       try {
-        this.trinnfeil = null;
         dso.kapasitetstrinn = fl.parseKapasitetstrinn(i.egneTrinn);
         delete dso.kapasitetstrinn_per_boligtype;
         delete dso.kjent_fastledd_maks_kw;
       } catch (e) {
-        this.trinnfeil = e.message;
+        trinnfeil = e.message;
       }
     }
+    this.trinnfeil = trinnfeil;
     return dso;
   }
 
@@ -207,26 +213,40 @@ class Stromkalkulator {
    * Riemann-summeres til et syntetisk register og går samme vei som et ekte.
    */
   effekt(ms, watt, spot) {
-    if (!Number.isFinite(watt) || watt < 0 || watt > MAKS_EFFEKT_W) return [];
+    if (!Number.isFinite(watt) || watt > MAKS_EFFEKT_W) return [];
+    // Negativ effekt er strøm UT av huset (sol): da er forbruket fra nettet null. Ble målingen
+    // bare hoppet over, sto den forrige positive verdien og talte videre gjennom eksporten.
+    const w = Math.max(0, watt);
     const forrige = this.t.sist_effekt;
     if (forrige && ms > forrige.ms) {
       const timer = (ms - forrige.ms) / TIME_MS;
       // Venstre Riemann: effekten som gjaldt i perioden som gikk.
       if (timer <= MAKS_RIEMANN_TIMER) this.t.syntetisk_kwh += (forrige.w / 1000) * timer;
     }
-    this.t.sist_effekt = { ms, w: watt };
-    return this.energi(ms, this.t.syntetisk_kwh, spot);
+    this.t.sist_effekt = { ms, w };
+    return this.energi(ms, this.t.syntetisk_kwh, spot, true, true);
   }
 
   /**
    * Registerprøve (kWh). Bokfører forbruket siden forrige prøve og lukker ferdige timer.
    * Returnerer timene som ble lukket: [{start, kwh, kvalitet}].
+   *
+   * `stilleOk`: et uendret register er bare en måling når den som kaller VET at huset ikke
+   * bruker strøm (se «Står registeret stille lenge» under). Appen sier nei når den ikke vet.
+   * `syntetisk` settes av effekt(): verdien er effektsummen, ikke målerens register.
    */
-  energi(ms, kwh, spot) {
+  energi(ms, kwh, spot, stilleOk = true, syntetisk = false) {
     if (!Number.isFinite(kwh) || kwh < 0) return [];
     const t = this.t;
     if (t.maaned === null) t.maaned = kal.osloMaaned(ms);
     if (!t.startet_ms) t.startet_ms = ms;      // første måling noensinne: herfra kjenner vi forbruket
+    // Registeret har rørt seg etter en tid på effekten: det som manglet er ført (se _avstem), og
+    // regnskapet begynner på nytt herfra. Som ved et sprang får timen ingen topp.
+    if (!syntetisk && t.hvilende && this._avstem(ms, kwh, spot)) {
+      t.sist = null;
+      t.fall = null;
+      this.maler.m.reset = ms / 1000;
+    }
     const sist = t.sist;
     // Uendret register er ikke en ny måling. Mange HAN-målere oppdaterer registeret bare én
     // gang i timen; flyttet vi nullpunktet fram hvert minutt, ville hele timens forbruk blitt
@@ -234,9 +254,11 @@ class Stromkalkulator {
     this.idag = kal.osloDato(ms);
     if (sist && kwh === sist.kwh) {
       t.fall = null;
-      // Står registeret stille lenge (ingen last, eller en måler som sover), får timemåleren
-      // likevel en prøve i ny og ne — ellers blir hullet for langt til å interpolere over.
-      if (ms - (t.sist_prove_ms || 0) >= STILLE_PROVE_MS) {
+      // Står registeret stille lenge fordi huset ikke bruker strøm, får timemåleren likevel en
+      // prøve i ny og ne — ellers blir hullet for langt til å interpolere over. Men bare da: står
+      // det stille fordi måleren sover eller en melding gikk tapt, sier prøven «ingenting brukt»
+      // om tid huset brukte strøm, og alt havner i timen etter — en døgnmaks som aldri fantes.
+      if (stilleOk && ms - (t.sist_prove_ms || 0) >= STILLE_PROVE_MS) {
         this.maler.prove(ms / 1000, kwh);
         t.sist_prove_ms = ms;
       }
@@ -278,7 +300,11 @@ class Stromkalkulator {
     if (sprang) this.maler.m.reset = ms / 1000;       // timen spranget ligger i får ingen topp
     this.maler.prove(ms / 1000, kwh);
     t.sist_prove_ms = ms;
-    if (!sprang && delta > 0) this._bokfor(fra.ms, ms, delta, spot);
+    if (!sprang && delta > 0) {
+      this._bokfor(fra.ms, ms, delta, spot);
+      // Mens registeret hviler, huskes det effekten fører — det trekkes fra når registeret er tilbake.
+      if (syntetisk && t.hvilende) t.hvilende.bokfort += delta;
+    }
     if (sprang || delta > 0) t.sist_okning = ms;
     t.sist = { ms, kwh };
     return this.tikk(ms);
@@ -294,6 +320,83 @@ class Stromkalkulator {
     // Prøvene fra den gamle kilden kan ikke sammenlignes med de nye: de fjernes.
     this.maler.m.prover = [];
     this.maler.m.reset = ms / 1000;
+  }
+
+  /**
+   * Hva nullpunktet (`sist`) er målt med: {type: 'register'|'effekt', nokkel}. `nokkel` er
+   * registeret som er valgt («enhet|kapabilitet»), også mens det hviler og effekten brukes.
+   * Tilstand lagret før dette ble husket (til og med 0.8.16) mangler feltet: da leses typen ut av
+   * det som er lagret, og nøkkelen er ukjent. null = ingenting er målt ennå.
+   */
+  _maalt() {
+    const t = this.t;
+    if (t.maalt) return t.maalt;
+    if (!t.sist && !t.sist_effekt) return null;
+    // I effektmodus er nullpunktet effektsummen selv.
+    const effekt = Boolean(t.sist_effekt) && (!t.sist || t.sist.kwh === t.syntetisk_kwh);
+    return { type: effekt ? 'effekt' : 'register', nokkel: null };
+  }
+
+  /** Måles forbruket fra denne kilden nå? Før noe er målt, og mens nøkkelen er ukjent, er svaret ja. */
+  maalerFra(type, nokkel = null) {
+    const m = this._maalt();
+    if (!m) return true;
+    return m.type === type && (!m.nokkel || !nokkel || m.nokkel === nokkel);
+  }
+
+  /**
+   * Si fra hva forbruket måles fra nå. Er det noe annet enn nullpunktet er målt med — en annen
+   * type, eller et annet register — settes nullpunktet på nytt (byttKilde). Det som måles ligger
+   * i tilstanden, så verken en omstart, en pause uten målinger eller et nytt valg i
+   * innstillingene får registeret trukket fra en effektsum, eller ett register fra et annet.
+   *
+   * `hvilende`: vi går fra registeret til effekten mens det samme registeret fortsatt er valgt —
+   * det står bare stille. Da huskes standen det sto på, så det registeret har telt i mellomtiden,
+   * minus det effekten har ført, kan bokføres når det melder seg igjen (se _avstem).
+   *
+   * @param {number} ms
+   * @param {'register'|'effekt'} type
+   * @param {string|null} nokkel registeret som er valgt («enhet|kapabilitet»), eller null
+   * @param {boolean} hvilende
+   * @returns {boolean} true når kilden ble byttet
+   */
+  settKilde(ms, type, nokkel = null, hvilende = false) {
+    const t = this.t;
+    const foer = this._maalt();
+    const byttet = Boolean(foer) && (foer.type !== type
+      || (type === 'register' && Boolean(foer.nokkel) && Boolean(nokkel) && foer.nokkel !== nokkel));
+    // En hvilende stand gjelder bare registeret den ble tatt fra.
+    if (t.hvilende && t.hvilende.nokkel !== nokkel) t.hvilende = null;
+    if (byttet) {
+      const sammeRegister = foer.type === 'register' && Boolean(nokkel) && (!foer.nokkel || foer.nokkel === nokkel);
+      // Et register på null er ikke en stand (se velgKilde). En stand som alt hviler, beholdes.
+      if (hvilende && type === 'effekt' && sammeRegister && t.sist && t.sist.kwh > 0 && !t.hvilende) {
+        t.hvilende = { ms: t.sist.ms, kwh: t.sist.kwh, nokkel, bytte_ms: ms, bokfort: 0 };
+      }
+      this.byttKilde(ms);
+    }
+    t.maalt = { type, nokkel };
+    return byttet;
+  }
+
+  /**
+   * Registeret viser noe nytt etter at forbruket en stund er regnet fra effekten. Det registeret
+   * har telt siden det sist rørte seg, minus det effekten alt har ført, er forbruk som ikke er
+   * bokført: det hører til tiden fra registeret stoppet til effekten tok over, og føres der.
+   * Returnerer true når standen er gjort opp (registeret har økt), false når den står urørt.
+   */
+  _avstem(ms, kwh, spot) {
+    const t = this.t;
+    const hv = t.hvilende;
+    if (kwh < hv.kwh - FALL_SLAKK_KWH) { t.hvilende = null; return false; }   // nullstilt eller ny måler: ingenting å hente
+    if (kwh <= hv.kwh + FALL_SLAKK_KWH) return false;                         // står der det sto
+    const rest = kwh - hv.kwh - hv.bokfort;
+    // Samme rimelighetskrav som for et sprang, målt mot tiden resten skal føres på.
+    const timer = (hv.bytte_ms - hv.ms) / TIME_MS;
+    const urimelig = rest > MAKS_DELTA_KWH && rest > MAKS_SNITTEFFEKT_KW * timer;
+    if (rest > 0 && !urimelig && hv.bytte_ms > hv.ms) this._bokfor(hv.ms, hv.bytte_ms, rest, spot);
+    t.hvilende = null;
+    return true;
   }
 
   /** Klokka går uten ny måling: månedsskifte og timer som kan lukkes. Returnerer lukkede timer. */
@@ -317,15 +420,49 @@ class Stromkalkulator {
       this._maanedsskifte(a);
       const satser = this.satser(a);
       const pris = spot ? spot.snitt(a, b) : null;
-      const kroner = kost.kronerForIntervall({ kwh: del, dag: satser.dag, prisEksMva: pris }, satser, t.kroner.kwh);
-      t.kroner = kost.pluss(t.kroner, kroner);
-      if (satser.dag) t.kwh_dag += del; else t.kwh_natt += del;
       const dato = kal.osloDato(a);
-      if (t.dag.dato !== dato) t.dag = { dato, energi_kr: 0, kwh: 0 };
-      t.dag.energi_kr += kost.energiKr(kroner);
-      t.dag.kwh += del;
+      // Klokka kan ha rundet måneden (tikk) før forbruket fra slutten av den kom inn: en måler som
+      // melder registeret én gang i timen, leverer månedens siste time like etter midnatt. Det
+      // hører til måneden som gikk — med dens kWh-teller for taket på strømstøtte og Norgespris.
+      const m = t.forrige && dato.slice(0, 7) === t.forrige.maaned ? t.forrige : t;
+      const kroner = kost.kronerForIntervall({ kwh: del, dag: satser.dag, prisEksMva: pris }, satser, m.kroner.kwh);
+      m.kroner = kost.pluss(m.kroner, kroner);
+      if (satser.dag) m.kwh_dag += del; else m.kwh_natt += del;
+      const dag = this._dag(dato);
+      if (dag) {
+        dag.energi_kr += kost.energiKr(kroner);
+        dag.kwh += del;
+      }
       a = b;
     }
+  }
+
+  /**
+   * Dagsregnskapet en dato føres i: dagens, eller dagen før — den er ferdig, men kan få
+   * etterslep (forbruk som kommer inn like etter midnatt). Eldre datoer har ikke noe dagsregnskap.
+   */
+  _dag(dato) {
+    const t = this.t;
+    if (t.dag.dato === dato) return t.dag;
+    if (!t.dag.dato || dato > t.dag.dato) {
+      if (t.dag.dato) t.forrige_dag = t.dag;
+      t.dag = { dato, energi_kr: 0, kwh: 0 };
+      return t.dag;
+    }
+    return t.forrige_dag && t.forrige_dag.dato === dato ? t.forrige_dag : null;
+  }
+
+  /** En hel dags andel av fastleddet i måneden dagen ligger i. 0 når fastleddet ikke er kjent. */
+  _fastleddForDag(dato, fastleddNaa) {
+    const t = this.t;
+    const mnd = dato.slice(0, 7);
+    let pris = null;
+    if (mnd === t.maaned) pris = fastleddNaa.pris;
+    else if (t.forrige && t.forrige.maaned === mnd && t.forrige.fastledd) pris = t.forrige.fastledd.pris;
+    const [aar, maaned, dag] = dato.split('-').map(Number);
+    const start = kal.osloTilUtc(aar, maaned, dag);
+    const [mndStart, mndSlutt] = kal.maanedsvindu(start);
+    return kost.fastleddBelop(pris, (kal.osloTilUtc(aar, maaned, dag + 1) - start) / (mndSlutt - mndStart));
   }
 
   /** Ny kalendermåned i Oslo: arkiver måneden som gikk og begynn på null. */
@@ -531,8 +668,11 @@ class Stromkalkulator {
     const total = kraft === null || kraft === undefined ? null : kraft + energiledd + fastleddPerKwh;
     // Forløpt del av måneden i timer, til estimatet. De første seks timene regnes som seks,
     // så én times forbruk like etter midnatt den 1. ikke ganges opp til en hel måned.
+    // Begynte målingen midt i måneden, er det tiden siden da som er målt — ikke hele måneden
+    // hittil: ellers ville fem dagers forbruk blitt delt på tjuefem, og estimatet altfor lavt.
     const [mndFra, mndTil] = kal.maanedsvindu(ms);
-    const andelTimer = Math.max(ms - mndFra, 6 * TIME_MS) / (mndTil - mndFra);
+    const maaltFraMs = Math.max(mndFra, t.startet_ms || 0);
+    const andelTimer = Math.max(ms - maaltFraMs, 6 * TIME_MS) / (mndTil - mndFra);
 
     const andel = kal.forloptAndelAvMaaned(ms);
     const fastleddHittil = kost.fastleddBelop(f.pris, andel);
@@ -542,7 +682,11 @@ class Stromkalkulator {
     const d = kal.osloDeler(ms);
     const sekunderIdag = (ms - kal.osloTilUtc(d.aar, d.mnd, d.dag)) / 1000;
     const dagensFastledd = kost.fastleddBelop(f.pris, (sekunderIdag * 1000) / (mndSlutt - mndStart));
-    const idag = t.dag.dato === kal.osloDato(ms) ? t.dag : { energi_kr: 0, kwh: 0 };
+    const idag = t.dag.dato === dato ? t.dag : { energi_kr: 0, kwh: 0 };
+    // Dagen som sist ble ferdig, slik den står nå. Etterslep føres hit, så historikken kan rettes.
+    let ferdig = null;
+    if (t.dag.dato && t.dag.dato < dato) ferdig = t.dag;
+    else if (t.forrige_dag && t.forrige_dag.dato < dato) ferdig = t.forrige_dag;
     const [timeKwh, timeKvalitet] = this.maler.forelopig(ms / 1000, naaKwh ?? (t.sist ? t.sist.kwh : null));
 
     const problemer = [];
@@ -563,6 +707,17 @@ class Stromkalkulator {
     }
     if (harNp && satser.norgesprisInklMva === null) problemer.push(`Norgespris-satsen for ${dato.slice(0, 4)} er ikke lagt inn ennå — beløpene er ukjente til den er vedtatt`);
     if (!satser.avgifterKjent) merknader.push(`avgiftene for ${dato.slice(0, 4)} er ikke lagt inn ennå — regner med fjorårets satser`);
+    else if (satser.avgifterForelopig) merknader.push(satser.avgifterForelopig);
+    // Katalogen har nettleien for ett år. Er forbruket fra et senere år, og nettselskapet ikke har
+    // fått en tariff som gjelder fra det året, er det gamle satser som brukes — og de fleste
+    // nettselskap endrer satsene ved årsskiftet. Har brukeren lagt inn alle satsene selv, er det
+    // deres egne tall som gjelder.
+    const katalogAar = Math.max(Number(this.tariffer.satser_gjelder_aar) || 0, Number(String(dsoNaa.gyldig_fra || '').slice(0, 4)) || 0);
+    const erSatt = (v) => v !== null && v !== undefined && String(v).trim() !== '';
+    const alleSatserEgne = erSatt(i.energileddDagEksMva) && erSatt(i.energileddNattEksMva) && erSatt(i.egneTrinn);
+    if (oppforing && i.nettselskap !== EGENDEFINERT && !alleSatserEgne && katalogAar > 0 && Number(dato.slice(0, 4)) > katalogAar) {
+      merknader.push(`nettleien for ${dato.slice(0, 4)} er ikke lagt inn ennå — regner med satsene fra ${katalogAar}, som nettselskapet kan ha endret`);
+    }
     if (!harNp && !satser.stromstotteKjent) merknader.push(`strømstøtteterskelen for ${dato.slice(0, 4)} er ikke lagt inn ennå — regner med fjorårets`);
     if (!harNp && i.harNorgespris === true && np.avtaleaar(ms) > np.FOERSTE_AAR) {
       merknader.push(`Norgespris må bestilles på nytt for ${np.avtaleaar(ms)}. Registrer avtalens startdato under Strøm; til da regnes det strømstøtte`);
@@ -650,6 +805,11 @@ class Stromkalkulator {
         kwh: rund(idag.kwh, 3),
         kostnad_kr: rund(idag.energi_kr + dagensFastledd),
       },
+      forrige_dag: ferdig ? {
+        dato: ferdig.dato,
+        kwh: rund(ferdig.kwh, 3),
+        kostnad_kr: rund(ferdig.energi_kr + this._fastleddForDag(ferdig.dato, f)),
+      } : null,
       time: { kwh: rund(timeKwh, 3), kvalitet: timeKvalitet },
       forrige_maaned: forrige,
       problemer,
@@ -681,4 +841,4 @@ class Stromkalkulator {
   }
 }
 
-module.exports = { Stromkalkulator, STANDARD_INNSTILLINGER, EGENDEFINERT, MAKS_DELTA_KWH };
+module.exports = { Stromkalkulator, STANDARD_INNSTILLINGER, EGENDEFINERT, MAKS_DELTA_KWH, STILLE_PROVE_MS };

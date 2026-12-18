@@ -8,7 +8,8 @@
  *
  * Tilstand (vanlig objekt, lagres av appen):
  *   prover:      [[ts, kwh], ...]  stigende ts
- *   timer:       { "<utc-iso timestart>": {kwh, kvalitet, start, slutt, start_kv, slutt_kv} }
+ *   timer:       { "<utc-iso timestart>": {kwh, kvalitet, start, slutt, start_kv, slutt_kv, venter?} }
+ *                venter = lukket uten en prøve etter timen; regnes på nytt hvis prøven kommer
  *   reset:       ts for siste registrerte nullstilling
  *   sist_lukket: ts for siste timegrense som er behandlet
  * kvalitet: "malt" | "estimert" | "mangler"
@@ -103,6 +104,10 @@ class Timemaler {
     if (v0 === null || v1 === null || (reset !== null && startTs < reset && reset <= sluttTs)) {
       rad.kwh = null;
       rad.kvalitet = 'mangler';
+      // Finnes det ingen prøve etter timen ennå, kan en som kommer senere gjøre timen regnbar
+      // (måleren var borte over timeskiftet). Raden venter på den — se oppdater().
+      const p = this.m.prover;
+      if (!p.length || p[p.length - 1][0] < sluttTs - TOL_MALT_SEK) rad.venter = true;
     } else {
       rad.kwh = Math.round(Math.max(0, v1 - v0) * 10000) / 10000;
       rad.kvalitet = k0 === 'malt' && k1 === 'malt' ? 'malt' : 'estimert';
@@ -124,6 +129,18 @@ class Timemaler {
         sist = Math.min(sist, sisteGrense);
       } else {
         sist = sisteGrense;
+      }
+    }
+    // Timer som ble lukket uten en prøve etter seg: regn dem på nytt når prøven er kommet. Kommer
+    // den ikke før hullet er for langt til å interpolere over, blir timen stående som «mangler».
+    for (const rad of Object.values(this.m.timer)) {
+      if (!rad.venter) continue;
+      if (p.length > 0 && p[p.length - 1][0] >= rad.slutt - TOL_MALT_SEK) {
+        const ny = this.lukkTime(rad.start);
+        delete ny.venter;
+        if (ny.kwh !== null) lukket.push(ny);
+      } else if (naaTs - rad.slutt > MAKS_GAP_SEK) {
+        delete rad.venter;
       }
     }
     let start = sist;
