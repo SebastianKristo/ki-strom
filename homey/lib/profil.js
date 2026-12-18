@@ -8,7 +8,7 @@
  *
  *   1. Mønsteret: snitt og spredning per ukedag og time, av femminutters snitt. Nye
  *      installasjoner har lite data per ukedag, så prognosen lener seg på «hverdag/helg + time»
- *      og «time» til ukedagen er lært.
+ *      og «time» til ukedagen er lært. Helligdager på hverdager regnes som helg.
  *   2. Hvor lenge et avvik varer: bruker huset mer enn mønsteret akkurat nå (noen lager
  *      middag), holder det seg en stund. Hvor fort det dør ut (rho per kvarter), læres av
  *      hvordan det faktisk gikk.
@@ -20,7 +20,7 @@
  * Det som læres her, flytter bare på reserven og prognosen. Timens grense settes et annet sted.
  */
 
-const { osloDeler } = require('./kalender');
+const { osloDeler, isoDato, erHelligdag } = require('./kalender');
 
 const MIN = 60000;
 const TIME = 60 * MIN;
@@ -70,6 +70,10 @@ class Lastprofil {
 
   static nokler(ms) {
     const d = osloDeler(ms);
+    // En helligdag på en hverdag ligner en helgedag: den læres og varsles som helg, og holdes
+    // utenfor ukedagens eget mønster. Ellers ville 17. mai på en mandag farget alle mandager,
+    // og selve dagen blitt varslet som en arbeidsdag.
+    if (d.ukedag < 5 && erHelligdag(isoDato(d.aar, d.mnd, d.dag))) return [`helg-${d.time}`, `t-${d.time}`];
     return [`${d.ukedag}-${d.time}`, `${d.ukedag >= 5 ? 'helg' : 'hverdag'}-${d.time}`, `t-${d.time}`];
   }
 
