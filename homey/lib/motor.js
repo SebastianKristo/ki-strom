@@ -720,7 +720,7 @@ class Motor {
       const maks = TREGE.has(p.type) ? i.shedGulvMaks : p.type === 'varmepumpe' ? Math.min(i.shedPanelMaks, 1) : i.shedPanelMaks;
       const mangel = Math.min(p.effekt, -balanse);
       const trinn = Math.min(maks, halv(Math.max(0.5, (mangel / Math.max(p.effekt, 0.1)) * maks)));
-      Object.assign(p, { handling: 'senket', settpunkt: halv(p.mal - trinn), senket: trinn, tildelt: false, forklaring: `Senket ${trinn.toFixed(1)} °C — elbilen er under minstenivået og går foran varmen` });
+      Object.assign(p, { handling: 'senket', settpunkt: halv(p.mal - trinn), senket: trinn, tildelt: false, for_bilen: true, forklaring: `Senket ${trinn.toFixed(1)} °C — elbilen er under minstenivået og går foran varmen` });
       balanse += p.effekt * 0.7;
       tilgjengelig += p.effekt * 0.7;
     }
@@ -735,6 +735,13 @@ class Motor {
    * bilen faktisk får ladet med den. Rekker det ikke selv med all varme senket, senkes ingen
    * rom for bilens skyld.
    *
+   * Det gjelder også når bilen kan lade en del av timen (Lading, `delAvTimen`): da tar den det
+   * som blir til overs, men varmen viker ikke for det. Det ble prøvd og forkastet: termostater
+   * som står senket time etter time, frigjør bare noen prosent av varmen (rommet finner seg en
+   * ny, lavere temperatur og trekker nesten det samme), mens rommene ble kaldere og motoren
+   * ikke lenger hadde noe å senke når en time ble trang (simulert: to timer over grensen på
+   * tre døgn, mot ingen uten).
+   *
    * Returnerer {plan, ledig, balanse, forrang_kw}.
    */
   fordel(laster, budsjett, prognoseKw, ms, reservertKw = 0, forrangKw = 0) {
@@ -748,6 +755,13 @@ class Motor {
       const flere = this._senkForBilen(svar);
       if (flere.balanse >= 0) svar = flere;
       else { holdtAv = 0; svar = this._fordel(laster, budsjett, start, ms); }
+    }
+    // Rom som står senket fordi plassen er holdt av til bilen, skal si det: uten bilen hadde
+    // de fått varme, og «timen har lite igjen» er da ikke hele forklaringen.
+    if (holdtAv > 0 && svar.plan.some((p) => p.handling === 'senket')) {
+      const uten = new Map(this._fordel(laster, budsjett, start, ms).plan.map((p) => [p.key, p.handling]));
+      svar = { ...svar, plan: svar.plan.map((p) => (p.handling === 'senket' && !p.venter && !p.for_bilen && uten.get(p.key) === 'normal'
+        ? { ...p, for_bilen: true, forklaring: `Senket ${(p.senket || 0.5).toFixed(1)} °C — elbilen er under minstenivået og går foran varmen` } : p)) };
     }
     if (svar.frigitt) this.t.sist_frigitt = ms;
     this.t.senket = Object.fromEntries(svar.plan.filter((p) => p.handling === 'senket').map((p) => [p.key, p.senket || 0.5]));
@@ -1031,6 +1045,8 @@ class Motor {
     const forventetKw = prognose + styrtKw + reservertKw + holdtAvBil;
     const farge = sonefarge(forventetKw, budsjett.tillatt_kw);
     const senket = plan.filter((p) => p.handling === 'senket');
+    // Husets time. Bilen som lader med det som er til overs, er ikke med her (bare plassen som
+    // er holdt av til den): det den ventes å ta, legges til i visningen etterpå (HusKobling.etterMotor).
     const forventetTime = budsjett.forbrukt + forventetKw * Math.max(budsjett.minutter_igjen / 60, 0);
 
     // Alt som kan senkes er senket, og timen ligger likevel an til å gå over: da er det bare
@@ -1065,6 +1081,7 @@ class Motor {
     let forklaring;
     if (!i.aktiv) forklaring = 'Motoren er slått av.';
     else if (!soner.length) forklaring = 'Ingen rom er satt opp ennå.';
+    else if (senket.length && senket.some((p) => p.for_bilen)) forklaring = `${senket.map((p) => p.navn).join(', ')} er senket — elbilen er under minstenivået og går foran varmen. Timen ligger an til ${rund(forventetTime)} kWh av ${budsjett.grense}.`;
     else if (senket.length) forklaring = `${senket.map((p) => p.navn).join(', ')} er senket — timen ligger an til ${rund(forventetTime)} kWh av ${budsjett.grense}.`;
     else if (farge === 'gronn') forklaring = `God margin: timen ligger an til ${rund(forventetTime)} kWh av ${budsjett.grense}.`;
     else forklaring = `Følger med: timen ligger an til ${rund(forventetTime)} kWh av ${budsjett.grense}.`;

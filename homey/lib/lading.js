@@ -49,6 +49,7 @@ const STANDARD = {
   dodbandKw: 0.6,             // en økning må gi minst så mye
   minSoc: 0,                  // prosent: under dette har bilen forrang foran varmen (0 = av)
   fastKw: 3.7,                // ladeeffekt når laderen bare kan slås av og på
+  delAvTimen: false,          // lad en del av timen når laveste trinn ikke får plass hele timen (se DEL_*)
 };
 
 const BARE_BRYTER = 1;        // «trinnet» til en lader uten strømstyring
@@ -66,6 +67,27 @@ const FORRANG_TREKK_KW = 0.5; // trekker bilen så mye mens forrangen hviler, st
 // med en gang, som før.
 const MIN_AV_MS = 15 * 60000;
 const MIN_PAA_MS = 5 * 60000;
+
+// Lading en del av timen (valgfritt, `delAvTimen`). Timegrensen er en energimengde per
+// klokketime, ikke en effekt: en lader på 7,4 kW får aldri plass som jevn effekt under en grense
+// på 5 kWh, men den kan gå i tjue minutter i en time der huset lar 2,5 kWh stå igjen.
+// Får ikke laveste trinn plass som jevn effekt resten av timen, startes derfor en økt når timen
+// har energi til den. Energien er det som er igjen under grensen når huset har fått det det
+// ventes å bruke resten av timen og et kvarter til (se Lading.friKwh) — bufferen motoren selv
+// holder, så varmen ikke senkes for ladingens skyld.
+//
+// Økten legges helt sist i timen. Da er det meste av timens forbruk kjent, og setter noen på
+// en kokeplate mens bilen lader, er det bilen som stopper: energien den ikke rakk å bruke,
+// står igjen til huset. Lagt tidligere i timen var energien alt brukt når kokeplaten kom, og
+// da var det varmen som måtte vike (simulert: 54 trange minutter på 376 timer med økten
+// slutt fem på hel, 3 med økten slutt ett minutt før hel — og ingen timer over grensen i noen
+// av dem). Økten varer til energien er brukt, og fortsetter ikke inn i neste time uten at den
+// timen har plass til en økt derfra.
+const DEL_START_MIN = 10;     // en økt må kunne vare minst så lenge for å være verdt en start
+const DEL_START_FORRANG_MIN = 5;   // … og halvparten når batteriet er under minstenivået (det samme som minste på-tid)
+const DEL_SLUTT_MIN = 1;      // økten startes så energien er brukt opp omtrent så lenge før timeskiftet
+const DEL_STOPP_MIN = 2;      // stoppes når timen har energi til mindre enn så mange minutters lading
+const DEL_BUFFER_T = 0.25;    // timer av husets forbruk som holdes igjen i tillegg (motorens kvarter, se Motor.budsjett)
 
 /** Effekten et trinn gir i kW: målt hvis vi har sett den, ellers regnet fra faser og spenning. */
 function trinnKw(ampere, faser = 1, volt = 230, maalt = null) {
@@ -107,6 +129,9 @@ class Lading {
       forrang_paa_siden: null,     // siden når laderen har stått på med forrang (se forrang())
       var_tilkoblet: null,         // sist kjente svar fra «tilkoblet»-sensoren
       ned_bedt: null,              // når laderen ble bedt ned til laveste trinn i minste på-tid, til det er bokført
+      del_time: null,              // klokketimen laderen står på i som en økt i en del av timen (se DEL_*)
+      forrang_tom_ms: 0,           // samlet tid laderen har stått på med forrang uten at bilen trakk noe (se forrang())
+      forrang_sett_ms: null,       // forrige gang forrang() så laderen stå på uten å trekke
     })) {
       if (this.m[k] === undefined) this.m[k] = v;
     }
@@ -149,6 +174,45 @@ class Lading {
     return fra !== null && fra !== undefined && ms >= fra && ms - fra < varighet;
   }
 
+  /** Minutter igjen av klokketimen. */
+  static minutterIgjen(ms) {
+    return (TIME_MS - (((ms % TIME_MS) + TIME_MS) % TIME_MS)) / 60000;
+  }
+
+  /**
+   * Energien bilen kan ta i resten av klokketimen (kWh) når motoren har `bilensKw` til overs
+   * til den som jevn effekt — uten at varmen må vike. Det som er igjen under timegrensen, minus
+   * det huset ventes å bruke resten av timen (forbruksprognosen med reserve, rommene som får
+   * varme, og det som er holdt av til annet) og et kvarters forbruk i tillegg. Motoren regner
+   * aldri med mindre enn et kvarter igjen av timen (Motor.budsjett): uten det kvarteret ville
+   * det motoren tillater, falt under det huset trenger i timens siste minutter, og rommene
+   * ville blitt senket for ladingens skyld. Null når timeregnskapet ikke er sikkert.
+   *
+   * @param {object} budsjett motorens timeregnskap: {igjen, tillatt_kw, usikker}
+   * @param {number} minutterIgjen av klokketimen
+   * @param {number} bilensKw kan være under null (timen er alt for full)
+   */
+  static friKwh(budsjett, minutterIgjen, bilensKw) {
+    const b = budsjett;
+    if (!b || b.usikker || !Number.isFinite(b.igjen) || !Number.isFinite(b.tillatt_kw) || !Number.isFinite(bilensKw) || !Number.isFinite(minutterIgjen)) return null;
+    const husKw = Math.max(b.tillatt_kw - bilensKw, 0);
+    return Math.round((b.igjen - husKw * (minutterIgjen / 60 + DEL_BUFFER_T)) * 1000) / 1000;
+  }
+
+  /**
+   * Hva klokketimen ventes å ende på (kWh) når bilen lader en del av timen: grensen, minus det
+   * som holdes igjen til huset (kvarteret i friKwh) og de siste minuttene laderen ikke bruker —
+   * eller mindre, når økten ikke rekker å bruke energien før timen er over. Et anslag til
+   * visningen «timen ligger an til», ikke noe det styres etter.
+   */
+  static timenMedOkt(budsjett, minutterIgjen, bilensKw, ladeKw) {
+    const b = budsjett;
+    if (!b || b.usikker || ![b.grense, b.forbrukt, b.tillatt_kw, bilensKw, minutterIgjen].every(Number.isFinite) || !(ladeKw > 0)) return null;
+    const husKw = Math.max(b.tillatt_kw - bilensKw, 0);
+    const t = Math.max(minutterIgjen, 0) / 60;
+    return Math.round(Math.min(b.forbrukt + (husKw + ladeKw) * t, b.grense - husKw * DEL_BUFFER_T - (ladeKw * DEL_STOPP_MIN) / 60) * 100) / 100;
+  }
+
   /**
    * Effekten som skal holdes av til bilen foran varmen (kW), eller 0. Gjelder når batteriet er
    * under minstenivået og bilen står i laderen. Vet vi ikke om den er tilkoblet, kreves en
@@ -161,26 +225,42 @@ class Lading {
    *
    * `maalerUte`: effektmåleren er satt opp, men har falt ut. Da går det ikke an å se om bilen
    * lader, og det holdes ikke av noe før måleren svarer igjen.
+   *
+   * Tiden laderen har stått på uten at bilen trakk noe, legges også sammen på tvers av
+   * avbrudd: blir laderen stoppet og startet oftere enn hvert kvarter (en trang kveld), ville en
+   * bil som ikke er hjemme ellers aldri blitt oppdaget, og varmen stått senket for den.
    */
   forrang({ ms, pa, soc = null, tilkoblet = null, maaltKw = null, maalerUte = false }) {
     const i = this.i;
     const m = this.m;
     // Bilen er trukket ut: neste gang den settes i, begynner forrangen på nytt, uten gammel hvile.
-    if (tilkoblet === false) m.forrang_hviler_til = null;
+    if (tilkoblet === false) { m.forrang_hviler_til = null; m.forrang_tom_ms = 0; }
     const vil = !maalerUte && this._vilHaForrang(ms, pa, soc, tilkoblet);
     // Klokka for «står på uten å trekke» går fra laderen sto på med forrang — ikke fra forrige
     // endring av ladestrømmen: da nullstilte hvert trinnskifte klokka, og en bil som ikke var
     // hjemme kunne holde av plassen foran varmen i timevis.
     if (!vil || !pa) m.forrang_paa_siden = null;
     else if (m.forrang_paa_siden === null) m.forrang_paa_siden = ms;
+    // Samlet tid på uten trekk: telles mens laderen står på med forrang og måleren viser
+    // (nesten) null, og nullstilles når bilen tydelig trekker. Et hull på over to minutter
+    // mellom to målinger telles ikke med.
+    const tom = vil && pa && maaltKw !== null && maaltKw < 0.3;
+    if (tom) {
+      if (m.forrang_sett_ms !== null && ms > m.forrang_sett_ms && ms - m.forrang_sett_ms <= 2 * 60000) m.forrang_tom_ms = (Number(m.forrang_tom_ms) || 0) + (ms - m.forrang_sett_ms);
+      m.forrang_sett_ms = ms;
+    } else {
+      m.forrang_sett_ms = null;
+      if (pa && maaltKw !== null && maaltKw >= FORRANG_TREKK_KW) m.forrang_tom_ms = 0;
+    }
     if (!vil) return 0;
     if (m.forrang_hviler_til && ms < m.forrang_hviler_til) {
       // Trekker bilen tydelig strøm, står den i laderen: da er hvilen over.
       if (!(pa && maaltKw !== null && maaltKw >= FORRANG_TREKK_KW)) return 0;
       m.forrang_hviler_til = null;
     }
-    if (pa && ms - m.forrang_paa_siden >= FORRANG_VENT_MS && maaltKw !== null && maaltKw < 0.3) {
+    if (tom && (ms - m.forrang_paa_siden >= FORRANG_VENT_MS || m.forrang_tom_ms >= FORRANG_VENT_MS)) {
       m.forrang_hviler_til = ms + FORRANG_HVILE_MS;
+      m.forrang_tom_ms = 0;
       return 0;
     }
     // Rett etter en stopp får laderen ikke starte igjen: da holdes det heller ikke av plass.
@@ -285,14 +365,19 @@ class Lading {
    * den husker om bilen står i laderen (en modus er over når bilen trekkes ut), og merket for at
    * laderen er bedt ned til laveste trinn i minste på-tid.
    *
-   * @param {object} inn {ms, ledigKw, pa: boolean|null, maaltKw: number|null, soc: number|null, tilkoblet: boolean|null, forrang: boolean, trangt: boolean}
+   * @param {object} inn {ms, ledigKw, pa: boolean|null, maaltKw: number|null, soc: number|null, tilkoblet: boolean|null, forrang: boolean, trangt: boolean, friKwh: number|null, minutterIgjen: number|null}
    *   `forrang`: batteriet er under minstenivået, og plassen til laveste trinn er holdt av foran varmen.
    *   `ledigKw` er effekten bilen kan bruke i alt (det som er igjen etter hus og varme).
    *   `trangt`: timen er i ferd med å sprekke (motoren er rød eller kritisk) — da stoppes det uten å vente på minste på-tid.
+   *   `friKwh`: energien bilen kan ta i resten av klokketimen uten at varmen må vike (det som er
+   *   igjen under grensen, minus det huset ventes å bruke — aldri mindre enn et kvarters forbruk),
+   *   og `minutterIgjen` av timen. Brukes bare når `delAvTimen` er slått på.
    * @returns {{handling: string, trinn: number|null, kw: number, forklaring: string}}
    *   handling: ingen | manuell | utilgjengelig | borte | av | start | stopp | hold | endre
+   *   `okt: true` når timen har en økt i en del av timen: den går, eller den kommer senere i timen.
+   *   `del: true` på starten av en slik økt (bokføres i utfort()).
    */
-  vurder({ ms, ledigKw, pa, maaltKw = null, soc = null, tilkoblet = null, forrang = false, trangt = false }) {
+  vurder({ ms, ledigKw, pa, maaltKw = null, soc = null, tilkoblet = null, forrang = false, trangt = false, friKwh = null, minutterIgjen = null }) {
     const i = this.i;
     const m = this.m;
     const svar = (handling, trinn, kw, forklaring) => ({ handling, trinn, kw, forklaring });
@@ -336,24 +421,72 @@ class Lading {
     const under = forrang ? ` Batteriet er under ${i.minSoc} %, så bilen går foran varmen.` : '';
     const paa = (a) => (this.bareBryter() ? `${this.kwFor(a).toFixed(1)} kW` : `${a} A`);
     const onsket = this._velg(ledig);
+    // Får laveste trinn plass som jevn effekt, er det ingen økt i en del av timen lenger.
+    if (onsket !== null) m.del_time = null;
     if (onsket === null) {
-      const trengs = `${this.kwFor(i.trinn[0]).toFixed(1)} kW trengs${this.bareBryter() ? '' : ' for laveste trinn'}`;
+      const lavest = i.trinn[0];
+      const trengs = `${this.kwFor(lavest).toFixed(1)} kW trengs${this.bareBryter() ? '' : ' for laveste trinn'}`;
       const husetAlene = forrang ? ' Huset bruker for mye uten varmen akkurat nå — lader når timen har plass.' : '';
-      if (!pa) return svar('av', null, 0, `Ingen ledig effekt (${ledig.toFixed(1)} kW) — ${trengs}.${husetAlene}`);
+      // I en økt går ikke bilen foran varmen (se over): under minstenivået er forskjellen bare
+      // at også korte økter tas med.
+      const underOkt = forrang ? ` Batteriet er under ${i.minSoc} %, så også korte økter tas med.` : '';
+      // En del av timen (se DEL_*): så mange minutter på laveste trinn har timen energi til.
+      const time = Math.floor(ms / TIME_MS) * TIME_MS;
+      const kanMin = Number.isFinite(friKwh) && Number.isFinite(minutterIgjen) && minutterIgjen > 0 ? (Math.max(friKwh, 0) / this.kwFor(lavest)) * 60 : null;
+      const del = Boolean(i.delAvTimen) && kanMin !== null && !trangt;
+      // En økt startes når den er lang nok til å være verdt det, og sent nok til å vare timen ut.
+      // Under minstenivået er også en kort økt verdt det: varmen viker ikke for en lader som
+      // ikke får plass som jevn effekt, så det som er til overs i timen, er alt bilen får.
+      const minst = forrang ? DEL_START_FORRANG_MIN : DEL_START_MIN;
+      const kanStarteOkt = del && kanMin >= Math.max(minst, minutterIgjen - DEL_SLUTT_MIN);
+      const paaLavest = this.bareBryter() ? `${this.kwFor(lavest).toFixed(1)} kW` : `${lavest} A`;
+      if (!pa) {
+        const ingen = `Ingen ledig effekt (${ledig.toFixed(1)} kW) — ${trengs}.`;
+        if (kanStarteOkt) {
+          if (Lading.innen(ms, m.sist_stoppet, MIN_AV_MS)) {
+            return svar('av', null, 0, `Timen har plass til ca. ${Math.floor(kanMin)} min lading, men laderen ble slått av kl. ${kl(m.sist_stoppet)} og hviler til kl. ${kl(m.sist_stoppet + MIN_AV_MS)} før den slås på igjen.`);
+          }
+          return { ...svar('start', lavest, this.kwFor(lavest), `Timen har plass til ca. ${Math.floor(kanMin)} min lading på ${paaLavest} — starter en økt.${underOkt}`), del: true, okt: true };
+        }
+        if (del && kanMin >= minst) {
+          // Lang nok, men for tidlig: økten kommer når den rekker timen ut.
+          const start = time + TIME_MS - (DEL_SLUTT_MIN + kanMin) * 60000;
+          return { ...svar('av', null, 0, `${ingen} Timen har plass til ca. ${Math.floor(kanMin)} min lading: økten starter senere i timen, rundt kl. ${kl(Math.max(start, ms))}.${underOkt}`), okt: true };
+        }
+        if (del) return svar('av', null, 0, `${ingen} Timen har plass til ${Math.floor(kanMin)} min lading — for lite til en økt (minst ${minst} min).${husetAlene}`);
+        // Ikke slått på: si fra når det ville hjulpet, så valget er til å finne.
+        const tips = !i.delAvTimen && !trangt && kanMin !== null && kanMin >= minst
+          ? ` Timen har likevel energi til ca. ${Math.floor(kanMin)} min lading: slå på «Lad en del av timen» i innstillingene for å bruke den.` : '';
+        return svar('av', null, 0, `${ingen}${tips}${husetAlene}`);
+      }
+      // Laderen står på. Som økt i en del av timen står den til timens energi er brukt. I en ny
+      // time fortsetter den bare hvis den timen har plass til en økt herfra.
+      let iOkt = false;
+      if (del) {
+        if (m.del_time === null || (m.del_time !== time && kanStarteOkt)) m.del_time = time;
+        iOkt = m.del_time === time && kanMin >= DEL_STOPP_MIN;
+      }
       // Minste på-tid: en lader appen nettopp har slått på, slås ikke av igjen i neste minutt
       // fordi noen satte på en kokeplate. Den går ned til laveste trinn og står der tiden ut.
       // Er timen i ferd med å sprekke, gjelder ikke dette: da stoppes det med en gang.
-      if (!trangt && Lading.innen(ms, m.sist_startet, MIN_PAA_MS)) {
-        const lavest = i.trinn[0];
-        const tekst = `Bare ${ledig.toFixed(1)} kW ledig, men laderen ble slått på kl. ${kl(m.sist_startet)} og står på${this.bareBryter() ? '' : ' laveste trinn'} til kl. ${kl(m.sist_startet + MIN_PAA_MS)} — stoppes før hvis timen blir for full.${husetAlene}`;
+      const minstePaa = Lading.innen(ms, m.sist_startet, MIN_PAA_MS);
+      if (!trangt && (iOkt || minstePaa)) {
+        const tekst = iOkt
+          ? `Lader en del av timen: timen har plass til ca. ${Math.floor(kanMin)} min til på ${paaLavest}.${underOkt}`
+          : `Bare ${ledig.toFixed(1)} kW ledig, men laderen ble slått på kl. ${kl(m.sist_startet)} og står på${this.bareBryter() ? '' : ' laveste trinn'} til kl. ${kl(m.sist_startet + MIN_PAA_MS)} — stoppes før hvis timen blir for full.${husetAlene}`;
         const hoyere = m.satt_trinn !== null && this.kwFor(lavest) < this.kwFor(m.satt_trinn);
-        if (!hoyere) return svar('hold', m.satt_trinn ?? lavest, maaltKw !== null ? maaltKw : this.kwFor(m.satt_trinn ?? lavest), tekst);
+        if (!hoyere) return { ...svar('hold', m.satt_trinn ?? lavest, maaltKw !== null ? maaltKw : this.kwFor(m.satt_trinn ?? lavest), tekst), okt: iOkt };
         // Ned til laveste trinn bokføres i utfort(). Ble det bedt om i et tidligere tick uten å bli
         // bokført, tok ikke laderen imot ladestrømmen: da stoppes den som før, heller enn å stå
         // tiden ut på et høyere trinn enn det laveste.
-        const tokIkke = m.ned_bedt !== null && m.ned_bedt >= m.sist_startet && m.ned_bedt < ms;
-        if (!tokIkke) { m.ned_bedt = ms; return svar('endre', lavest, this.kwFor(lavest), tekst); }
+        const siden = m.sist_startet ?? m.sist_endret ?? 0;
+        const tokIkke = m.ned_bedt !== null && m.ned_bedt >= siden && m.ned_bedt < ms;
+        if (!tokIkke) { m.ned_bedt = ms; return { ...svar('endre', lavest, this.kwFor(lavest), tekst), okt: iOkt }; }
       }
+      if (del && m.del_time !== null && m.del_time !== time) {
+        return svar('stopp', null, 0, `Ny time: økten fra forrige time er over. ${kanMin >= minst ? `Timen har plass til ca. ${Math.floor(kanMin)} min lading senere i timen.` : 'Lader igjen når en time har plass.'}`);
+      }
+      if (del && m.del_time === time) return svar('stopp', null, 0, 'Timens plass til lading er brukt — stopper til en time har plass igjen.');
       return svar('stopp', null, 0, `Bare ${ledig.toFixed(1)} kW ledig — stopper ladingen.${husetAlene}`);
     }
     if (!pa) {
@@ -390,8 +523,8 @@ class Lading {
     else if (v.handling === 'stopp') { this.m.satt_trinn = null; this.m.sist_endret = ms; }
     // Når laderen ble slått på og av: minste på- og av-tid regnes herfra, og forrangens klokke
     // for «står på uten å trekke» starter i det laderen slås på.
-    if (v.handling === 'start') { this.m.sist_startet = ms; this.m.forrang_paa_siden = ms; }
-    else if (v.handling === 'stopp') { this.m.sist_stoppet = ms; this.m.sist_startet = null; this.m.forrang_paa_siden = null; }
+    if (v.handling === 'start') { this.m.sist_startet = ms; this.m.forrang_paa_siden = ms; this.m.del_time = v.del ? Math.floor(ms / TIME_MS) * TIME_MS : null; }
+    else if (v.handling === 'stopp') { this.m.sist_stoppet = ms; this.m.sist_startet = null; this.m.forrang_paa_siden = null; this.m.del_time = null; }
     if (v.handling === 'start' || v.handling === 'endre' || v.handling === 'stopp') this.m.ned_bedt = null;
   }
 
@@ -403,4 +536,4 @@ class Lading {
   }
 }
 
-module.exports = { Lading, STANDARD, MIN_AV_MS, MIN_PAA_MS, trinnKw, velgTrinn, billigsteTimer };
+module.exports = { Lading, STANDARD, MIN_AV_MS, MIN_PAA_MS, DEL_START_MIN, DEL_START_FORRANG_MIN, DEL_SLUTT_MIN, DEL_STOPP_MIN, trinnKw, velgTrinn, billigsteTimer };

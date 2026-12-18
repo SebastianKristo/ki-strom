@@ -275,7 +275,8 @@ class MotorKobling {
    */
   _reservasjonerEtterTick(naa) {
     const b = this.bilde;
-    const holder = !b.aktiv || b.skygge || !b.budsjett || b.forventet_time_kwh <= b.budsjett.grense;
+    // Husets eget tall: bilen som lader tar bare det som er til overs, og viker for lasten (se HusKobling.etterMotor).
+    const holder = !b.aktiv || b.skygge || !b.budsjett || (b.forventet_time_hus_kwh ?? b.forventet_time_kwh) <= b.budsjett.grense;
     const hendelser = this.reservasjoner.tick(naa, { holder, uregulertKw: b.uregulert_kw });
     for (const h of hendelser) {
       if (h.type === 'klar') {

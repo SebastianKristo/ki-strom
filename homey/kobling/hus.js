@@ -286,6 +286,17 @@ class HusKobling {
   }
 
   /**
+   * Energien bilen kan ta i resten av klokketimen uten at varmen må vike: {friKwh, minutterIgjen}
+   * (se Lading.friKwh). Ukjent (null) når motoren ikke har et sikkert timeregnskap.
+   * @param {number} bilensKw effekten motoren har til overs til bilen som jevn effekt (kan være under null)
+   */
+  static timensEnergi(naa, motorbilde, bilensKw) {
+    const minutterIgjen = Lading.minutterIgjen(naa);
+    const friKwh = Lading.friKwh(motorbilde && motorbilde.budsjett, minutterIgjen, bilensKw);
+    return friKwh === null ? { friKwh: null, minutterIgjen: null } : { friKwh, minutterIgjen };
+  }
+
+  /**
    * Det laderen og bilen melder. En lader Homey melder som utilgjengelig, har ikke svart: det som
    * står igjen på den, er det siste den meldte før den falt ut — ikke en måling. Da er bryteren
    * ukjent (laderen røres ikke, ingen ladeeffekt holdes utenfor husets forbruk, og ingenting
@@ -325,7 +336,7 @@ class HusKobling {
       const underMinste = (this.ladeForrangKw || 0) > 0;
       const forrangKw = motorbilde.forrang_kw ?? (this.ladeForrangKw || 0);
       const igjen = motorbilde.balanse_kw ?? motorbilde.ledig_kw ?? 0;
-      const v = this.lading.vurder({ ms: naa, ledigKw: Math.max(0, igjen + forrangKw), forrang: underMinste, ...l });
+      const v = this.lading.vurder({ ms: naa, ledigKw: Math.max(0, igjen + forrangKw), forrang: underMinste, ...l, ...HusKobling.timensEnergi(naa, motorbilde, igjen + forrangKw) });
       let skrevet = true;
       if ((v.handling === 'start' || v.handling === 'endre') && !this.lading.bareBryter()) skrevet = await this._bryter(enheter, innst.lading.strom, v.trinn, 'lading_strom', naa, true);
       // Lot ikke ladestrømmen seg sette, slås ikke laderen på: da ville den startet på strømmen
@@ -333,6 +344,21 @@ class HusKobling {
       if (v.handling === 'start' && skrevet) skrevet = await this._bryter(enheter, innst.lading.bryter, true, 'lading', naa, true);
       if (v.handling === 'stopp') skrevet = await this._bryter(enheter, innst.lading.bryter, false, 'lading', naa, true);
       if (skrevet) this.lading.utfort(v, naa);
+      // «Timen ligger an til» er motorens tall for huset. Bilen tar det som er til overs, og er
+      // ikke med der (annet enn plassen som er holdt av til laveste trinn). Det den ventes å ta
+      // resten av timen, legges til her — husets eget tall står igjen ved siden av.
+      const husTime = motorbilde.forventet_time_kwh;
+      if (Number.isFinite(husTime)) {
+        const t = Lading.minutterIgjen(naa) / 60;
+        const lader = v.handling === 'start' || v.handling === 'hold' || v.handling === 'endre';
+        let medBil = husTime;
+        if (v.okt) medBil = Math.max(husTime, Lading.timenMedOkt(motorbilde.budsjett, t * 60, igjen + forrangKw, this.lading.kwFor(this.lading.i.trinn[0])) ?? husTime);
+        else if (lader) medBil = husTime + Math.max(v.kw - forrangKw, 0) * t;
+        medBil = Math.round(medBil * 100) / 100;
+        motorbilde.forventet_time_hus_kwh = husTime;
+        motorbilde.forventet_time_kwh = medBil;
+        if (medBil - husTime >= 0.05 && typeof motorbilde.forklaring === 'string') motorbilde.forklaring += ` Med ladingen av bilen: ca. ${medBil} kWh.`;
+      }
       const md = this.lading.modus(naa);
       this.bilde.lading = {
         ...v, satt_trinn: this.lading.m.satt_trinn, soc: l.soc, maalt_kw: l.maaltKw, forrang: underMinste, min_soc: Number(innst.lading.minSoc) || 0,
