@@ -183,9 +183,55 @@ test('billigste timer innen en frist: lader bare i de valgte timene, og avslutte
   // Bilen trekkes ut: modusen er over
   const u = lag();
   u.billigste(NAA, 2, NAA + 10 * TIME);
-  u.vurder({ ms: NAA, ledigKw: 4, pa: false, tilkoblet: false });
-  assert.equal(u.modus(NAA), null);
+  u.vurder({ ms: NAA, ledigKw: 4, pa: false, tilkoblet: true });
+  assert.equal(u.modus(NAA).type, 'billigst');
+  u.vurder({ ms: NAA + MIN, ledigKw: 4, pa: false, tilkoblet: false });
+  assert.equal(u.modus(NAA + MIN), null);
   u.vanlig();
+});
+
+test('en modus satt før bilen er plugget i, står og venter på den — den er over først når bilen trekkes ut', () => {
+  const kl18 = kal.osloTilUtc(2026, 11, 23, 18, 0);
+  const l = lag({ tilkoblet: { enhet: 'bil', kap: 'alarm_connected' } });
+  // Fast flow kl. 18: «lad i de 4 billigste timene innen kl. 07». Bilen er ikke hjemme ennå.
+  l.billigste(kl18, 4, kl18 + 13 * TIME);
+  l.settTimer(kl18, l.vindustimer(kl18).map((t, n) => ({ start: t, pris: n >= 8 && n <= 11 ? 0.2 : 1.5 })));   // billigst kl. 02–06
+  assert.equal(l.vurder({ ms: kl18 + MIN, ledigKw: 4, pa: false, soc: 40, tilkoblet: false }).handling, 'borte');
+  assert.equal(l.modus(kl18 + MIN).type, 'billigst', 'modusen står selv om bilen ikke er plugget i');
+  // Kl. 19 plugges bilen i: den venter på de billige timene i stedet for å lade i den dyre
+  const v = l.vurder({ ms: kl18 + 60 * MIN, ledigKw: 4, pa: false, soc: 40, tilkoblet: true });
+  assert.equal(v.handling, 'av');
+  assert.match(v.forklaring, /4 billigste timene innen kl\. 07:00 — neste kl\. 02:00/);
+  assert.equal(l.vurder({ ms: kl18 + 8 * TIME + MIN, ledigKw: 4, pa: false, soc: 40, tilkoblet: true }).handling, 'start');
+  // Så trekkes den ut: da er modusen over
+  assert.equal(l.vurder({ ms: kl18 + 9 * TIME, ledigKw: 4, pa: true, soc: 60, tilkoblet: false }).handling, 'borte');
+  assert.equal(l.modus(kl18 + 9 * TIME), null);
+
+  // «Lad nå» før innplugging gjelder når bilen kommer; pause står uansett
+  const naa = lag({ kunNatt: true });
+  naa.ladNaa(NAA, 12);
+  naa.vurder({ ms: NAA, ledigKw: 4, pa: false, tilkoblet: false });
+  assert.equal(naa.modus(NAA).type, 'naa');
+  assert.equal(naa.vurder({ ms: NAA + 30 * MIN, ledigKw: 4, pa: false, tilkoblet: true }).handling, 'start');
+  naa.vurder({ ms: NAA + 40 * MIN, ledigKw: 4, pa: true, tilkoblet: false });
+  assert.equal(naa.modus(NAA + 40 * MIN), null, 'trukket ut: «lad nå» er over');
+  const p = lag();
+  p.vurder({ ms: NAA - MIN, ledigKw: 4, pa: false, tilkoblet: true });
+  p.pauseTil(NAA + TIME);
+  p.vurder({ ms: NAA, ledigKw: 4, pa: false, tilkoblet: false });
+  assert.equal(p.modus(NAA).type, 'pause', 'en pause står selv om bilen trekkes ut');
+  // Sensoren faller ut et øyeblikk (ukjent) mellom tilkoblet og frakoblet: fortsatt en frakobling
+  const s = lag();
+  s.billigste(NAA, 2, NAA + 10 * TIME);
+  s.vurder({ ms: NAA, ledigKw: 4, pa: false, tilkoblet: true });
+  s.vurder({ ms: NAA + MIN, ledigKw: 4, pa: false, tilkoblet: null });
+  assert.equal(s.modus(NAA + MIN).type, 'billigst');
+  s.vurder({ ms: NAA + 2 * MIN, ledigKw: 4, pa: false, tilkoblet: false });
+  assert.equal(s.modus(NAA + 2 * MIN), null);
+  // Lagret tilstand fra 0.8.16 kjenner ikke forrige svar fra sensoren: frakoblet i første tick avslutter ikke modusen
+  const gammel = lag({}, JSON.parse(JSON.stringify({ satt_trinn: null, sist_endret: null, soc_full: false, kw_maalt: {}, modus: { type: 'naa', tilMs: NAA + 5 * TIME }, forrang_hviler_til: null })));
+  gammel.vurder({ ms: NAA, ledigKw: 4, pa: false, tilkoblet: false });
+  assert.equal(gammel.modus(NAA).type, 'naa');
 });
 
 // ----------------------------------------------------------------------

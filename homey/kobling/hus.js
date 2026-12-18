@@ -146,8 +146,14 @@ class HusKobling {
     const innst = this.innstillinger();
     // Det motoren sist regnet ut sier om oppvarmingen til hjemkomst er i gang, og om rommene er varme.
     const rom = (this.app.motor.bilde && this.app.motor.bilde.soner) || [];
+    // «Oppvarmingen til hjemkomst har startet» gjelder først når et rom varmes mot temperaturen
+    // det skal ha når dere kommer. Varmeplanen får på egen hånd legge et rom litt over kravet i
+    // en billig time (`planOppGrader`): det er ikke oppvarming til hjemkomst, og ga varselet
+    // nesten et døgn for tidlig. Derfor må målet ligge tydelig over det planen får til alene
+    // (og minst 0,4 °C over kravet, som før).
+    const overPlan = Math.max(0.4, (Number(this.app.motor.innstillinger().planOppGrader) || 0) + 0.25);
     const varme = {
-      forvarmer: rom.some((p) => p.settpunkt !== null && p.mal > p.krav + 0.4 || /Hjemkomst/.test(p.grunn || '')),
+      forvarmer: rom.some((p) => p.settpunkt !== null && p.mal > p.krav + overPlan || /Hjemkomst/.test(p.grunn || '')),
       kalde: rom.filter((p) => p.temp !== null && p.krav !== null && p.temp < p.krav - 0.7).map((p) => ({ navn: p.navn, temp: p.temp, krav: p.krav })),
     };
     const hendelser = this.hus.tick(naa, await this.tilstede(enheter), this.vaner, varme);
@@ -253,11 +259,22 @@ class HusKobling {
     return { kontekst, reservertKw, forrangKw: this.ladeForrangKw || 0, annetStyrtW, rentAnnet: !umaaltStyrt, berederW, vaner: this.vaner };
   }
 
+  /**
+   * Det laderen og bilen melder. En lader Homey melder som utilgjengelig, har ikke svart: det som
+   * står igjen på den, er det siste den meldte før den falt ut — ikke en måling. Da er bryteren
+   * ukjent (laderen røres ikke, ingen ladeeffekt holdes utenfor husets forbruk, og ingenting
+   * holdes av til bilen), og en effektmåler som har falt ut gir ingen måling (`maalerUte`).
+   *
+   * Batterinivå og «tilkoblet» leses som før også når bilen ikke svarer: uten dem ville ladingen
+   * gått uten øvre grense, eller startet for en bil som sist meldte at den ikke sto i laderen.
+   */
   _ladermaalinger(enheter, l) {
     const tall = (kilde) => { const v = HusKobling.verdi(enheter, kilde); return v === null || !Number.isFinite(Number(v)) ? null : Number(v); };
     const jaNei = (kilde) => { const v = HusKobling.verdi(enheter, kilde); return v === null ? null : Boolean(v); };
-    const w = tall(l.effekt);
-    return { pa: jaNei(l.bryter), maaltKw: w === null ? null : w / 1000, soc: tall(l.soc), tilkoblet: l.tilkoblet && l.tilkoblet.enhet ? jaNei(l.tilkoblet) : null };
+    const faltUt = (kilde) => Boolean(kilde && kilde.enhet && enheter[kilde.enhet] && enheter[kilde.enhet].available === false);
+    const maalerUte = faltUt(l.effekt);
+    const w = maalerUte ? null : tall(l.effekt);
+    return { pa: faltUt(l.bryter) ? null : jaNei(l.bryter), maaltKw: w === null ? null : w / 1000, maalerUte, soc: tall(l.soc), tilkoblet: l.tilkoblet && l.tilkoblet.enhet ? jaNei(l.tilkoblet) : null };
   }
 
   /**
@@ -268,6 +285,8 @@ class HusKobling {
     const innst = this.innstillinger();
     if (this.lading.konfigurert()) {
       const l = this._ladermaalinger(enheter, innst.lading);
+      // Er timen i ferd med å sprekke, stoppes laderen uten å vente på minste på-tid (se Lading.vurder).
+      l.trangt = motorbilde.status === 'rod' || motorbilde.status === 'kritisk';
       // «Billigste timer»: velges på nytt hvert tick, så morgendagens priser kommer med når de er publisert.
       const vindu = this.lading.vindustimer(naa);
       if (vindu.length) {
