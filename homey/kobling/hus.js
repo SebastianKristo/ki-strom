@@ -379,12 +379,16 @@ class HusKobling {
     if (!alltid && sist && sist.verdi === paa && naa - sist.ms < 3 * 60000) return false;
     this.sistSkrevet[navn] = { verdi: paa, ms: naa };
     const tekst = typeof paa === 'boolean' ? (paa ? 'på' : 'av') : String(paa);
+    // Driftstallene teller hva appen skrev og hva som feilet (bare observasjon).
+    const drift = this.app.motor && this.app.motor.drift;
     try {
       await e.setCapabilityValue({ capabilityId: kilde.kap || 'onoff', value: paa });
       this.app.log(`${e.name}: ${tekst}`);
+      if (drift) drift.bryter(naa, true);
       return true;
     } catch (feil) {
       this.app.log(`Kunne ikke sette ${e.name} til ${tekst}: ${feil.message}`);
+      if (drift) drift.bryter(naa, false);
       return false;
     }
   }

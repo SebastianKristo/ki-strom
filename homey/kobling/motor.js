@@ -3,6 +3,7 @@
 const { Motor, STANDARD } = require('../lib/motor');
 const { Vaer, hent: hentVaer } = require('../lib/vaer');
 const { Reservasjoner } = require('../lib/reservasjon');
+const { Driftstall } = require('../lib/driftstall');
 
 const TREG_NAVN = /gulv|varmekabel|floor/i;
 const VANNBAAREN_NAVN = /oljefyr|radiator|vannb/i;
@@ -30,6 +31,11 @@ class MotorKobling {
     this.tilstand.reservasjoner = this.tilstand.reservasjoner || {};
     this.reservasjoner = new Reservasjoner(this.tilstand.reservasjoner);
     this.vaer = new Vaer(...(this.homey.settings.get('vaer') || [[], 0]));
+    // Driftstallene (komfort og stabilitet per døgn) er bare observasjon. De lagres for seg og
+    // sjeldnere enn resten: mister appen en halvtime med tellinger, er ingenting tapt.
+    this.driftTilstand = this.homey.settings.get('motor_drift') || {};
+    this.drift = new Driftstall(this.driftTilstand);
+    this.driftLagret = Date.now();
     this.bilde = null;
     this.sistSkrevet = {};      // key → {verdi, ms}
     this.tellere = {};          // enhet → {kwh, ms, w, steg} — effekt regnet fra kWh-telleren
@@ -85,6 +91,10 @@ class MotorKobling {
     if (alt || Date.now() - this.historikkLagret > 2 * 3600000) {
       this.homey.settings.set('motor_historikk', this.historikk);
       this.historikkLagret = Date.now();
+    }
+    if (alt || Date.now() - this.driftLagret > 30 * 60000) {
+      this.homey.settings.set('motor_drift', this.driftTilstand);
+      this.driftLagret = Date.now();
     }
   }
 
@@ -232,6 +242,15 @@ class MotorKobling {
     await this.app.hus.etterMotor(naa, enheter, this.bilde);
     this.bilde.hus = this.app.hus.bilde;
     await this._skriv(enheter, naa);
+    // Driftstall: hvordan det faktisk gikk (komfort, måler, timen mot grensen). Bare observasjon.
+    const b = this.bilde.budsjett;
+    this.drift.tick({
+      ms: naa,
+      styrer: Boolean(this.bilde.aktiv) && !this.bilde.skygge,
+      harMaaler: Number.isFinite(this.app.siste.effekt),
+      soner: this.bilde.soner,
+      time: b && !b.usikker ? { forbrukt: b.forbrukt, grense: b.grense } : null,
+    });
     this._reservasjonerEtterTick(naa);
     for (const h of this.bilde.hendelser || []) {
       this.app.log(`Læring: ${h.tekst}`);
@@ -287,7 +306,9 @@ class MotorKobling {
     for (const { key, settpunkt } of Motor.skriveliste(this.bilde)) {
       const sist = this.sistSkrevet[key];
       // Samme verdi skrives ikke på nytt før det har gått ti minutter — termostaten kan være treg med å melde tilbake.
-      if (sist && sist.verdi === settpunkt && naa - sist.ms < 10 * 60000) continue;
+      // Feilet forrige forsøk, prøves det igjen etter to.
+      if (sist && sist.verdi === settpunkt && naa - sist.ms < (sist.feilet ? 2 : 10) * 60000) continue;
+      let feilet = false;
       for (const id of soner[key].termostater || []) {
         const e = enheter[id];
         const kap = e && e.capabilitiesObj && e.capabilitiesObj.target_temperature;
@@ -297,11 +318,14 @@ class MotorKobling {
         const verdi = Math.min(kap.max ?? 35, Math.max(kap.min ?? 5, settpunkt + forskyvning));
         try {
           await e.setCapabilityValue({ capabilityId: 'target_temperature', value: verdi });
+          this.drift.settpunkt(naa, true);
         } catch (feil) {
+          feilet = true;
+          this.drift.settpunkt(naa, false);
           this.app.log(`Kunne ikke sette ${e.name} til ${verdi} °C: ${feil.message}`);
         }
       }
-      this.sistSkrevet[key] = { verdi: settpunkt, ms: naa };
+      this.sistSkrevet[key] = { verdi: settpunkt, ms: naa, feilet };
     }
   }
 
