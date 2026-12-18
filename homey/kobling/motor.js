@@ -42,8 +42,10 @@ class MotorKobling {
    */
   effektFraTeller(enheter, id, naa) {
     const e = enheter[id];
-    const k = e && e.capabilitiesObj && e.capabilitiesObj.meter_power;
-    const kwh = k ? Number(k.value) : NaN;
+    // En utilgjengelig enhet har en teller som står fordi den ikke melder, ikke fordi ovnen står.
+    if (!e || e.available === false) return null;
+    const k = e.capabilitiesObj && e.capabilitiesObj.meter_power;
+    const kwh = k && k.value !== null && k.value !== undefined && k.value !== '' ? Number(k.value) : NaN;
     if (!Number.isFinite(kwh)) return null;
     const meldt = k.lastUpdated ? Date.parse(k.lastUpdated) : NaN;
     const ms = Number.isFinite(meldt) && meldt <= naa ? meldt : naa;
@@ -89,11 +91,21 @@ class MotorKobling {
   // ------------------------------------------------------------------
   //  Lesing
   // ------------------------------------------------------------------
+  /**
+   * Tallverdien til en kapabilitet, eller null når den ikke finnes.
+   *
+   * En enhet Homey melder som utilgjengelig gir ingen verdi: det som står der, er det siste den
+   * meldte før den falt ut — ikke en måling. Ble det brukt, ville en ovn «trukket» det samme i
+   * timevis og rommet «holdt» samme temperatur mens ingen visste hva som skjedde. Heller ikke en
+   * kapabilitet som aldri har meldt noe (null) er en måling; den må ikke leses som 0.
+   */
   static verdi(enheter, kilde) {
     if (!kilde || !kilde.enhet) return null;
     const e = enheter[kilde.enhet];
-    const k = e && e.capabilitiesObj && e.capabilitiesObj[kilde.kap];
-    const v = k ? Number(k.value) : NaN;
+    if (!e || e.available === false) return null;
+    const k = e.capabilitiesObj && e.capabilitiesObj[kilde.kap];
+    if (!k || k.value === null || k.value === undefined || k.value === '') return null;
+    const v = Number(k.value);
     return Number.isFinite(v) ? v : null;
   }
 
@@ -137,9 +149,10 @@ class MotorKobling {
     for (const s of this.motor.soner()) {
       const termostater = (s.termostater || []).map((id) => enheter[id]).filter(Boolean);
       const levende = termostater.length > 0 && termostater.some((e) => e.available !== false);
-      const forste = termostater[0];
+      // Settpunktet leses fra den første termostaten som svarer.
+      const forste = termostater.find((e) => e.available !== false) || termostater[0];
       const { temp, kilde: tempKilde } = MotorKobling.romtempMed(enheter, s, termostater);
-      // Rommets settpunkt leses fra den første termostaten, uten dens egen forskyvning.
+      // Rommets settpunkt leses uten termostatens egen forskyvning.
       const raattSettpunkt = forste ? MotorKobling.verdi(enheter, { enhet: forste.id, kap: 'target_temperature' }) : null;
       const settpunkt = raattSettpunkt === null ? null : raattSettpunkt - (Number((s.forskyvning || {})[forste.id]) || 0);
       const tt = forste && forste.capabilitiesObj && forste.capabilitiesObj.target_temperature;
