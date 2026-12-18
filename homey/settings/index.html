@@ -78,6 +78,16 @@
     .lagrehjelp:empty { display: none; }
     .homey-button-primary-full:disabled { opacity: .45; cursor: default; }
     .npfra { margin-top: 8px; }
+    /* Råd og læringsoversikt */
+    .raad { padding: 8px 0; border-top: 1px solid rgba(128,128,128,.25); }
+    .raad:first-child { border-top: 0; padding-top: 0; }
+    .raad b { display: block; font-size: 13px; }
+    .raad p { margin: 4px 0 0; font-size: 13px; opacity: .85; }
+    .raad button { margin-top: 8px; }
+    .laering h3 { margin: 12px 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; opacity: .7; }
+    .laering h3:first-child { margin-top: 0; }
+    .laering ul { margin: 0; padding-left: 18px; font-size: 13px; opacity: .85; }
+    .laering li { padding: 2px 0; }
 
     /* Hjem: levende kort øverst i oversikten */
     .modus { display: flex; gap: 6px; margin-bottom: 12px; }
@@ -196,6 +206,10 @@
       </div>
       <div class="topper" id="h_topper"></div>
     </div>
+    <div class="kort skjult" id="raadkort">
+      <h2>Råd</h2>
+      <div id="raadliste"></div>
+    </div>
     <div class="kort">
       <h2>Oppsett</h2>
       <ul class="sjekk" id="sjekkliste"></ul>
@@ -205,6 +219,10 @@
     <div class="kort"><h2>Varme</h2><div class="tekst" id="motorstatus">Energimotoren har ikke regnet ennå.</div></div>
     <div class="kort"><h2>Spart</h2><div class="tekst" id="spart">Ingen data ennå.</div></div>
     <div class="kort"><h2>Huset</h2><div class="tekst" id="husstatus">Ingen data ennå.</div></div>
+    <div class="kort">
+      <h2>Læringsoversikt</h2>
+      <div class="laering" id="laeringsoversikt"><div class="tekst">Henter …</div></div>
+    </div>
     <div class="kort"><h2>Det appen har lært om rommene</h2><div class="tekst" id="laert">Ingen data ennå.</div></div>
     <div class="kort"><h2>Siste hendelser i læringen</h2><div class="tekst" id="logg">Ingen hendelser ennå.</div></div>
     <div class="kort">
@@ -612,6 +630,10 @@
     </div>
     <div class="homey-form-group rad">
       <label class="homey-form-checkbox"><input class="homey-form-checkbox-input" type="checkbox" id="l_kunNatt" /><span class="homey-form-checkbox-checkmark"></span><span class="homey-form-checkbox-text">Lad bare om natten</span></label>
+    </div>
+    <div class="homey-form-group rad">
+      <label class="homey-form-checkbox"><input class="homey-form-checkbox-input" type="checkbox" id="l_delAvTimen" /><span class="homey-form-checkbox-checkmark"></span><span class="homey-form-checkbox-text">Lad en del av timen</span></label>
+      <p class="hjelp">For en lader som ikke får plass som jevn effekt, typisk en som bare kan slås av og på. Har timen energi igjen, lader bilen en økt mot slutten av timen i stedet for å vente på en time med plass til hele ladeeffekten. En økt varer minst 10 minutter (5 når batteriet er under «Lad minst til»), og stopper før timeskiftet når neste time ikke har plass til å lade hele timen. Laderen slås da på og av omtrent én gang i timen, så laderen og bilen må tåle det. Varmen viker ikke for slike økter, og timegrensen holdes som før. Av til du slår det på.</p>
     </div>
     <details class="avansert">
       <summary>Trinn, faser, batterigrenser og nattvindu</summary>
@@ -1239,7 +1261,7 @@
     // ---------------- Lading og lys ----------------
     const L_TALL = ['volt', 'stoppVed', 'startUnder', 'minSoc', 'fastKw'];
     const L_TEKST = ['nattFra', 'nattTil'];
-    const L_KRYSS = ['automatikk', 'kunNatt'];
+    const L_KRYSS = ['automatikk', 'kunNatt', 'delAvTimen'];
     const L_KAP = ['bryter', 'strom', 'effekt', 'soc', 'tilkoblet'];
     const LYSTYPER = [['glemt', 'Glemt lys'], ['demp', 'Nattdemping']];
     const ANNEN_ENHET = 'annen-enhet:';       // et lagret register som ligger på en annen enhet enn laderen
@@ -1664,6 +1686,108 @@
       visHjem(Homey);
       // Hele oversikten holdes fersk, ikke bare kortene øverst.
       setInterval(() => { visHjem(Homey); visStatus(Homey); visMotor(Homey); visHus(Homey); }, 30000);
+      startLaering(Homey);
+    }
+
+    // ---------------- Råd og læringsoversikt ----------------
+    // Alt kommer fra /laering, som bare leser. Tekstene er skrevet av appen og bygger på tall i
+    // samme svar; her settes de bare inn. Det som er lært endrer seg sakte, så det hentes sjeldnere.
+    const linjer = (liste, felt) => (Array.isArray(liste) ? liste : []).map((x) => (felt ? x && x[felt] : x)).filter((t) => typeof t === 'string' && t);
+
+    /** Avsnittene i læringsoversikten: [overskrift, linjer]. Tomme avsnitt tegnes ikke. */
+    function laeringsavsnitt(o) {
+      const rom = o.rom || {};
+      return [
+        ['Datagrunnlag', linjer(o.datagrunnlag && o.datagrunnlag.tekst)],
+        ['Forbruksprognosen', linjer(o.prognose && o.prognose.tekst)],
+        ['Rom med gode modeller', linjer(rom.gode, 'kort')],
+        ['Rom som trenger mer data', linjer(rom.trenger_data, 'kort')],
+        ['Bruksmønstre', linjer(o.bruksmonstre, 'tekst')],
+        ['Værmønstre', linjer(o.vaermonstre, 'tekst')],
+        ['Komfort og drift', linjer(o.drift && o.drift.tekst)],
+        ['På vent', linjer(o.paa_vent, 'tekst')],
+      ].filter(([, l]) => l.length);
+    }
+
+    /** Knappen til et råd som peker på «Hold snittet under», eller null når rådet ikke har et forslag appen kan sette. */
+    function raadknapp(forslag) {
+      if (!forslag || !Object.prototype.hasOwnProperty.call(forslag, 'maalTrinnKw')) return null;
+      const kw = forslag.maalTrinnKw;
+      if (kw !== null && !(Number(kw) > 0)) return null;
+      return { maalTrinnKw: kw === null ? null : Number(kw), tekst: kw === null ? 'Tøm «Hold snittet under»' : `Sett «Hold snittet under» til ${medKomma(Number(kw))} kW` };
+    }
+
+    function tegnRaad(Homey, raad) {
+      const liste = (Array.isArray(raad) ? raad : []).filter((r) => r && r.tittel && r.tekst);
+      el('raadkort').classList.toggle('skjult', !liste.length);
+      const rot = el('raadliste');
+      rot.textContent = '';
+      for (const r of liste) {
+        const boks = document.createElement('div');
+        boks.className = 'raad';
+        const tittel = document.createElement('b');
+        tittel.textContent = r.tittel;
+        const tekstlinje = document.createElement('p');
+        tekstlinje.textContent = r.tekst;
+        boks.appendChild(tittel);
+        boks.appendChild(tekstlinje);
+        const k = raadknapp(r.forslag);
+        if (k) {
+          const knapp = document.createElement('button');
+          knapp.className = 'homey-button-secondary-small';
+          knapp.textContent = k.tekst;
+          knapp.addEventListener('click', (hend) => {
+            hend.preventDefault();
+            Homey.confirm(`${k.tekst}? Det endrer hvilket kapasitetstrinn appen styrer mot. Du kan endre det igjen under «Varme».`, 'warning', (feil, ja) => {
+              if (!ja) return;
+              Homey.api('PUT', '/motorinnstillinger', { maalTrinnKw: k.maalTrinnKw }, (f2, lagret) => {
+                if (f2) return Homey.alert(f2.message || String(f2));
+                // Varme-fanen skal vise det som nå er lagret, uten at noe annet som er skrevet der går tapt.
+                if (lastet.varme && lagret && typeof lagret === 'object') {
+                  lastet.varme = { ...lastet.varme, maalTrinnKw: lagret.maalTrinnKw ?? null };
+                  const felt = el('m_maalTrinnKw');
+                  if (!rort(felt)) { felt.value = lagret.maalTrinnKw ?? ''; merk(felt); }
+                }
+                meld('Lagret ✓');
+                setTimeout(() => { visMotor(Homey); visHjem(Homey); visLaering(Homey); }, 2000);
+              });
+            });
+          });
+          boks.appendChild(knapp);
+        }
+        rot.appendChild(boks);
+      }
+    }
+
+    let laeringHentet = false;
+
+    function visLaering(Homey) {
+      Homey.api('GET', '/laering', null, (feil, o) => {
+        const rot = el('laeringsoversikt');
+        if (feil || !o || typeof o !== 'object' || Array.isArray(o)) {
+          // Det som alt står der, blir stående. Er ingenting hentet ennå, sies det.
+          if (!laeringHentet) rot.textContent = 'Fikk ikke hentet læringsoversikten. Prøver igjen om noen minutter.';
+          return;
+        }
+        laeringHentet = true;
+        rot.textContent = '';
+        const avsnitt = laeringsavsnitt(o);
+        if (!avsnitt.length) rot.textContent = 'Appen har ikke lært noe ennå.';
+        for (const [overskrift, l] of avsnitt) {
+          const h = document.createElement('h3');
+          h.textContent = overskrift;
+          const ul = document.createElement('ul');
+          for (const t of l) { const li = document.createElement('li'); li.textContent = t; ul.appendChild(li); }
+          rot.appendChild(h);
+          rot.appendChild(ul);
+        }
+        tegnRaad(Homey, o.forslag);
+      });
+    }
+
+    function startLaering(Homey) {
+      visLaering(Homey);
+      setInterval(() => visLaering(Homey), 5 * 60000);
     }
 
     // ---------------- Norgespris ----------------

@@ -445,7 +445,8 @@ async function aapneSiden(b, { lagret = {} } = {}) {
     },
     ready() {},
     alert(t) { s.varsler.push(String(t)); },
-    confirm(t, ikon, cb) { s.spurt.push(String(t)); Promise.resolve().then(() => trygt(cb)(null, true)); },
+    // Brukeren svarer ja, om ikke prøven har satt `s.svarNei`.
+    confirm(t, ikon, cb) { s.spurt.push(String(t)); Promise.resolve().then(() => trygt(cb)(null, !s.svarNei)); },
   };
   // Tidsur går ikke av seg selv: siden oppdaterer seg hvert halve minutt, og det skal ikke skje midt i en prøve.
   const tidsur = (f, ms) => { s.tidere.push({ f, ms }); return s.tidere.length; };
@@ -967,4 +968,142 @@ test('Norgespris: i 2027 lar veiviseren «har Norgespris» for 2026 stå når du
   assert.deepEqual(sendt.norgesprisAvtaler, uten2027, 'bare avtalen for 2027 tas bort');
   assert.equal((await b.kall('GET', '/status')).pris.har_norgespris, false);
   utenFeil(s);
+});
+
+// ---------------------------------------------------------------------------
+//  Lading en del av timen, råd og læringsoversikt
+// ---------------------------------------------------------------------------
+test('«Lad en del av timen» er av til den slås på, lagres med ladingen og kan slås av igjen', async () => {
+  const b = await startApp(fulltHus(), kal.osloTilUtc(2026, 12, 18, 8, 0));
+  const s = await aapneSiden(b);
+  s.fane('enheter');
+  assert.equal(s.el('l_delAvTimen').checked, false, 'av til brukeren slår den på');
+  assert.equal(b.app.hus.lading.i.delAvTimen, false);
+  const foer = kopi(b.lager.hus);
+  s.el('l_delAvTimen').click();
+  await s.trykk('lagreHus2');
+  assert.equal(s.melding(), 'Lagret ✓');
+  assert.equal(b.app.hus.lading.i.delAvTimen, true, 'laderen har fått innstillingen');
+  const ventet = kopi(foer);
+  ventet.lading.delAvTimen = true;
+  assert.deepEqual(forskjeller(ventet, kopi(b.lager.hus)), [], 'ingenting annet er endret');
+  // Siden viser det som er lagret når den åpnes på nytt, og valget kan slås av igjen.
+  const s2 = await aapneSiden(b);
+  s2.fane('enheter');
+  assert.equal(s2.el('l_delAvTimen').checked, true);
+  s2.el('l_delAvTimen').click();
+  await s2.trykk('lagreHus2');
+  assert.equal(b.lager.hus.lading.delAvTimen, false);
+  assert.equal(b.app.hus.lading.i.delAvTimen, false);
+  utenFeil(s);
+  utenFeil(s2);
+});
+
+const RAAD = () => [
+  { id: 'trinn_bil_venter', viktig: true, tittel: 'Bilen får ikke plass til å lade', tekst: 'Bilen har stått under minstenivået i 6 timer denne måneden uten å få lade, fordi timen var full. Skal bilen alltid få lade til minstenivået, kan du sette «Hold snittet under» til 10 kW (165 kr mer i måneden).', forslag: { maalTrinnKw: 10 } },
+  { id: 'trinn_absolutt_lav', viktig: false, tittel: 'Den absolutte grensen er lavere enn trinnet tåler', tekst: 'Tåler hovedsikringen det, kan «Absolutt grense per time» økes. Appen kjenner ikke hovedsikringen din, så det må du vurdere selv.', forslag: null },
+  { id: 'vane_dagstart', viktig: false, tittel: 'Dagen starter på et annet tidspunkt enn huset våkner', tekst: 'Huset våkner vanligvis kl. 06:15 på hverdager.', forslag: { dagstart: '06:15' } },
+  { id: 'trinn_lavere_trinn_mulig', viktig: false, tittel: 'Et lavere trinn ser ut til å være innen rekkevidde', tekst: 'Tømmer du feltet, forsvarer appen det laveste trinnet som kan nås.', forslag: { maalTrinnKw: null } },
+  { id: 'trinn_rart', viktig: false, tittel: 'Et forslag appen ikke kan sette', tekst: 'Tallet er ikke et effekttrinn.', forslag: { maalTrinnKw: 'x<b>' } },
+];
+
+test('råd vises på oversikten, og «Hold snittet under» endres først når brukeren har bekreftet', async () => {
+  const b = await startApp(fulltHus(), kal.osloTilUtc(2026, 12, 18, 8, 0));
+  const laering = await b.kall('GET', '/laering');
+  b.svikter.set('GET /laering', { ...laering, forslag: RAAD() });
+  const s = await aapneSiden(b);
+  assert.equal(s.el('raadkort').classList.contains('skjult'), false);
+  const bokser = s.el('raadliste').querySelectorAll('.raad');
+  assert.deepEqual(bokser.map((x) => x.querySelector('b').textContent), RAAD().map((r) => r.tittel));
+  assert.deepEqual(bokser.map((x) => x.querySelector('p').textContent), RAAD().map((r) => r.tekst));
+  // Bare råd som peker på «Hold snittet under» med et tall (eller tomt) får en knapp.
+  const knapper = () => s.el('raadliste').querySelectorAll('button');
+  assert.deepEqual(knapper().map((k) => k.textContent), ['Sett «Hold snittet under» til 10 kW', 'Tøm «Hold snittet under»']);
+  assert.deepEqual(s.sendt, [], 'ingenting er sendt av å vise rådene');
+  assert.equal(b.lager.motor.maalTrinnKw, 7);
+  const motorFoer = kopi(b.lager.motor);
+
+  // Nei: ingenting skjer.
+  s.svarNei = true;
+  knapper()[0].click();
+  await s.ro();
+  assert.equal(s.spurt.length, 1);
+  assert.match(s.spurt[0], /^Sett «Hold snittet under» til 10 kW\? Det endrer hvilket kapasitetstrinn appen styrer mot\./);
+  assert.deepEqual(s.sendt, []);
+  assert.deepEqual(b.lager.motor, motorFoer);
+
+  // Ja: bare det ene tallet lagres, og Varme-fanen viser det.
+  s.svarNei = false;
+  knapper()[0].click();
+  await s.ro();
+  assert.deepEqual(s.sendt, [['PUT', '/motorinnstillinger', { maalTrinnKw: 10 }]]);
+  assert.deepEqual(forskjeller(motorFoer, kopi(b.lager.motor)), ['maalTrinnKw: 7 → 10']);
+  assert.equal(s.melding(), 'Lagret ✓');
+  assert.equal(s.el('m_maalTrinnKw').value, '10');
+  // En lagring av Varme etterpå, uten å røre noe, lar det nye tallet stå.
+  s.fane('varme');
+  await s.trykk('lagreMotor');
+  assert.equal(b.lager.motor.maalTrinnKw, 10);
+
+  // Har brukeren selv begynt å skrive i feltet, står det hen har skrevet — også etter at et råd er tatt i bruk.
+  s.skriv(s.el('m_maalTrinnKw'), '15');
+  s.fane('oversikt');
+  knapper()[1].click();                      // «Tøm …»
+  await s.ro();
+  assert.equal(b.lager.motor.maalTrinnKw, null);
+  assert.equal(s.el('m_maalTrinnKw').value, '15', 'det brukeren har skrevet, er ikke byttet ut');
+  utenFeil(s);
+});
+
+test('uten råd vises ikke rådkortet, og læringsoversikten viser appens egne setninger som tekst', async () => {
+  const b = await startApp(fulltHus(), kal.osloTilUtc(2026, 12, 18, 8, 0));
+  const laering = await b.kall('GET', '/laering');
+  assert.equal(Array.isArray(laering.forslag), true);
+  const s = await aapneSiden(b);
+  assert.equal(s.hentet.includes('/laering'), true);
+  assert.equal(s.el('raadkort').classList.contains('skjult'), laering.forslag.length === 0);
+  // Avsnittene er de appen har noe å si om, i fast rekkefølge, og hver linje er en setning fra svaret.
+  const rot = s.el('laeringsoversikt');
+  const overskrifter = rot.querySelectorAll('h3').map((h) => h.textContent);
+  const linjer = rot.querySelectorAll('li').map((li) => li.textContent);
+  assert.equal(overskrifter[0], 'Datagrunnlag');
+  assert.deepEqual(linjer.slice(0, laering.datagrunnlag.tekst.length), laering.datagrunnlag.tekst);
+  const iSvaret = new Set([...laering.datagrunnlag.tekst, ...laering.prognose.tekst, ...laering.rom.gode.map((r) => r.kort), ...laering.rom.trenger_data.map((r) => r.kort),
+    ...laering.bruksmonstre.map((x) => x.tekst), ...laering.vaermonstre.map((x) => x.tekst), ...((laering.drift && laering.drift.tekst) || []), ...laering.paa_vent.map((x) => x.tekst)]);
+  assert.equal(linjer.length > 0, true);
+  for (const l of linjer) assert.equal(iSvaret.has(l), true, `«${l}» står ikke i svaret fra appen`);
+  assert.equal(linjer.length, iSvaret.size, 'alt appen sier, vises');
+
+  // Alle avsnittene, i fast rekkefølge, når appen har noe å si om hvert av dem.
+  b.svikter.set('GET /laering', { ...laering, datagrunnlag: { tekst: ['d1', 'd2'] }, prognose: { tekst: ['p1'] },
+    rom: { gode: [{ kort: 'g1' }], trenger_data: [{ kort: 't1' }], pause: [{ kort: 'pause1' }] }, bruksmonstre: [{ id: 'a', tekst: 'b1' }], vaermonstre: [{ id: 'b', tekst: 'v1' }],
+    drift: { tekst: ['k1'] }, paa_vent: [{ id: 'c', tekst: 'pause1' }], forslag: [] });
+  const s4 = await aapneSiden(b);
+  assert.deepEqual(s4.el('laeringsoversikt').querySelectorAll('h3').map((h) => h.textContent),
+    ['Datagrunnlag', 'Forbruksprognosen', 'Rom med gode modeller', 'Rom som trenger mer data', 'Bruksmønstre', 'Værmønstre', 'Komfort og drift', 'På vent']);
+  assert.deepEqual(s4.el('laeringsoversikt').querySelectorAll('li').map((li) => li.textContent), ['d1', 'd2', 'p1', 'g1', 't1', 'b1', 'v1', 'k1', 'pause1']);
+  utenFeil(s4);
+
+  // Tekst fra svaret settes inn som tekst, ikke som HTML, og tomme avsnitt tegnes ikke.
+  const farlig = '<img src=x onerror="window.__x=1">Stue: 80 % sikker.';
+  b.svikter.set('GET /laering', { ...laering, datagrunnlag: { tekst: [] }, prognose: { tekst: [] }, rom: { gode: [{ kort: farlig }], trenger_data: [], pause: [] }, bruksmonstre: [], vaermonstre: [], drift: null, paa_vent: [], forslag: [{ id: 'x', tittel: farlig, tekst: farlig, forslag: null }] });
+  const s2 = await aapneSiden(b);
+  assert.deepEqual(s2.el('laeringsoversikt').querySelectorAll('h3').map((h) => h.textContent), ['Rom med gode modeller']);
+  assert.deepEqual(s2.el('laeringsoversikt').querySelectorAll('li').map((li) => li.textContent), [farlig]);
+  assert.equal(s2.dok.querySelectorAll('#laeringsoversikt img, #raadliste img').length, 0);
+  assert.equal(s2.el('raadliste').querySelector('b').textContent, farlig);
+
+  // Svikter hentingen, sies det — og en senere oppdatering som svikter, lar det som er vist stå.
+  b.svikter.set('GET /laering', new Error('Tidsavbrudd'));
+  const s3 = await aapneSiden(b);
+  assert.equal(s3.el('laeringsoversikt').textContent, 'Fikk ikke hentet læringsoversikten. Prøver igjen om noen minutter.');
+  assert.equal(s3.el('raadkort').classList.contains('skjult'), true);
+  const oppdater = s2.tidere.find((t) => t.ms === 5 * 60000);
+  assert.ok(oppdater, 'læringsoversikten oppdateres hvert femte minutt');
+  oppdater.f();
+  await s2.ro();
+  assert.deepEqual(s2.el('laeringsoversikt').querySelectorAll('li').map((li) => li.textContent), [farlig], 'det som var vist, står');
+  utenFeil(s);
+  utenFeil(s2);
+  utenFeil(s3);
 });
