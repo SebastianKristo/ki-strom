@@ -252,8 +252,18 @@ function regnOm(rader, rammer, naa, gjeldende = 0) {
     // Usikkerheten slik den løpende læringen fører den: P, der varians = s2 · P.
     const P = Array.from({ length: N }, () => new Array(N).fill(0));
     for (let i = 0; i < N; i++) P[i][i] = 1e-9;
-    if (m.Ainv) m.fri.forEach((i, a) => m.fri.forEach((j, c) => { P[i][j] = m.Ainv[a][c]; }));
-    for (let i = 0; i < N; i++) P[i][i] = Math.min(rammer.p0[i], Math.max(1e-9, P[i][i]));
+    // Inversen er symmetrisk på papiret; løst kolonne for kolonne er den det bare nesten.
+    if (m.Ainv) m.fri.forEach((i, a) => m.fri.forEach((j, c) => { P[i][j] = (m.Ainv[a][c] + m.Ainv[c][a]) / 2; }));
+    // Ingen usikkerhet får være større enn startverdien. Rad og kolonne skaleres da sammen:
+    // senkes bare diagonalen, står kovariansene igjen større enn variansene tillater, og P er
+    // ikke lenger en kovarians. Den løpende læringen deler på GLEMSEL + x'Px, som da kan bli
+    // null eller negativ — og tallene for rommet spretter i stedet for å lære.
+    for (let i = 0; i < N; i++) {
+      if (P[i][i] > rammer.p0[i]) {
+        const s = Math.sqrt(rammer.p0[i] / P[i][i]);
+        for (let j = 0; j < N; j++) { P[i][j] *= s; P[j][i] *= s; }
+      } else if (!(P[i][i] >= 1e-9)) P[i][i] = 1e-9;
+    }
     kandidater.push({
       th: m.th, P, s2: m.s2, feil3: feil, ledd: valgt,
       av: [...Array(N).keys()].filter((i) => !aktive.includes(i)),

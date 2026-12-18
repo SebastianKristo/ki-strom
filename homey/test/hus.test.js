@@ -150,8 +150,9 @@ test('lært rom i bortemodus: laveste temperatur som rekker, og oppvarming i tid
   assert.equal(m.bortetemp(m.soner()[0], Array(36).fill(-5)), 15);
   assert.equal(m.bortetemp(m.soner()[0], Array(36).fill(8)), 12);
   assert.ok(m.bortetemp(m.soner()[0], Array(36).fill(-12)) > 15, 'kaldere vær gir høyere bortetemperatur');
-  // −18: ovnen når ikke 22 °C uansett — da gjelder den faste bortetemperaturen
-  assert.equal(m.bortetemp(m.soner()[0], Array(36).fill(-18)), null);
+  // −18: ovnen når ikke 22 °C uansett. Da holdes rommet like under dagtemperaturen — ikke på den
+  // faste bortetemperaturen (16 °C), som det aldri ville kommet opp igjen fra.
+  assert.equal(m.bortetemp(m.soner()[0], Array(36).fill(-18)), 21.5);
 
   const hjem = oslo(2026, 11, 22, 13);
   const kjor = (ms, temp) => m.tick({

@@ -96,7 +96,7 @@ class Motor {
     this.t.omregnet = this.t.omregnet || {};       // key → datoen rommet sist ble regnet på nytt
     this.t.modeller = this.t.modeller || {};
     this.t.profil = this.t.profil || {};
-    this.t.treff = this.t.treff || {};             // key → {faktor, krav, borte, varmFra, n, sene}
+    this.t.treff = this.t.treff || {};             // key → {faktor, krav, borte, n, sene}
     this.t.justering = this.t.justering || {};     // key → {dag, natt, logg: [{ms, delta, periode}]}
     this.t.sp = this.t.sp || {};                   // key → {onsket, onsketMs, sett, settMs}
     this.t.aapent = this.t.aapent || {};
@@ -182,7 +182,8 @@ class Motor {
    */
   planmodell(key) {
     const m = this.modeller.modell(key);
-    const faktor = (this.t.treff[key] && this.t.treff[key].faktor) || 1;
+    // Aldri over 1 (se _treff) — heller ikke når en eldre versjon har lagret noe høyere.
+    const faktor = Math.min(1, (this.t.treff[key] && this.t.treff[key].faktor) || 1);
     return {
       ...m,
       r: Math.max(0.1, (m.laert ? m.rSikker : m.r) * faktor),
@@ -306,12 +307,19 @@ class Motor {
 
   /**
    * Treffsikkerheten: i det kravet stiger på et tidspunkt klokka kunne forutsi, sjekkes det
-   * om rommet var varmt. For sent → ovnen regnes som svakere neste gang. Varmt lenge før →
-   * den regnes som litt sterkere. Uforutsette sprang (noen kom hjem) teller ikke.
+   * om rommet var varmt. For sent → ovnen regnes som svakere neste gang, og straffen trappes
+   * ned igjen når rommet treffer. Uforutsette sprang (noen kom hjem) teller ikke.
+   *
+   * Faktoren går aldri over 1. At rommet var varmt lenge før tiden, sier ikke at ovnen er
+   * sterkere enn lært: planen varmer med vilje tidlig når strømmen er billig da. Før ble det
+   * lest som «sterkere ovn», faktoren krøp mot 1,15 morgen for morgen, og når kulda kom,
+   * startet oppvarmingen for sent.
    */
   _treff(sone, ms, maal, temp, i, kx, senket, ute = null) {
-    const tr = this.t.treff[sone.key] || { faktor: 1, krav: null, borte: false, varmFra: null, n: 0, sene: 0 };
+    const tr = this.t.treff[sone.key] || { faktor: 1, krav: null, borte: false, n: 0, sene: 0 };
     this.t.treff[sone.key] = tr;
+    // Lagret av en eldre versjon kan faktoren stå over 1 (se over): da gjelder 1.
+    if (!(tr.faktor <= 1)) tr.faktor = 1;
     let hendelse = null;
     const borte = Boolean(kx.borte);
     // Straff fra før rommet var lært gjelder gjetningene, ikke den lærte modellen.
@@ -340,20 +348,11 @@ class Motor {
           tr.sene += 1;
           tr.faktor = Math.round(Math.max(0.5, tr.faktor * (1 - Math.min(0.25, 0.08 * mangel))) * 1000) / 1000;
           hendelse = { type: 'for_sent', rom: sone.key, tekst: `${sone.navn || sone.key} var ${mangel.toFixed(1)} °C for kaldt da kravet steg. Starter tidligere neste gang.` };
-        } else if (tr.varmFra && ms - tr.varmFra > 45 * MIN_MS) {
-          // Varmt lenge før tiden: ovnen er sterkere enn planen regner med.
-          tr.faktor = Math.round(Math.min(1.15, tr.faktor * 1.05) * 1000) / 1000;
         } else if (tr.faktor < 1) {
           // Traff: en tidligere straff trappes ned.
           tr.faktor = Math.round(Math.min(1, tr.faktor * 1.05) * 1000) / 1000;
         }
       }
-    }
-    // Under forvarming: når nådde rommet målet?
-    if (maal.mal > maal.krav + 0.4 && temp !== null) {
-      if (temp >= maal.mal - 0.3) { if (!tr.varmFra) tr.varmFra = ms; } else tr.varmFra = null;
-    } else {
-      tr.varmFra = null;
     }
     tr.krav = maal.krav;
     tr.borte = borte;
@@ -469,10 +468,25 @@ class Motor {
   maal(sone, ms, maaling, { kalk, spot, uteTimer, forhold = null, grenseKwh = null, andreKw = 0, kontekst = {}, nabo = null }) {
     const i = { ...this.i, ...(kontekst.husinnst || {}) };
     const o = this._overstyring(sone.key, ms);
+    // Lagret av en eldre versjon kan treff-faktoren stå over 1 (se _treff). Planen leser den
+    // før _treff kommer til, så den rettes her også.
+    const tr = this.t.treff[sone.key];
+    if (tr && tr.faktor > 1) tr.faktor = 1;
     const modell = this.planmodell(sone.key);
     // Bortetemperaturen for dette rommet, hvis huset er i bortemodus og motoren skal velge den.
-    const kx = { ...kontekst, bortetemp: kontekst.borte && i.borteAutoTemp !== false ? this.bortetemp(sone, uteTimer, i) : null };
-    const krav = this.krav(sone, ms, i, o, kx);
+    const borte = {};
+    const kx = { ...kontekst, bortetemp: kontekst.borte && i.borteAutoTemp !== false ? this.bortetemp(sone, uteTimer, i, borte) : null };
+    let krav = this.krav(sone, ms, i, o, kx);
+    // Står bortetemperaturen like under dagtemperaturen fordi rommet ikke rekker opp fra noe
+    // lavere, skal forklaringen si det — ikke at dette er «det laveste rommet rekker opp fra».
+    const ventes = kx.hjemkomstMs !== null && kx.hjemkomstMs !== undefined && ms >= kx.hjemkomstMs;
+    const holdesOppe = Boolean(borte.rekkerIkke) && !krav.fast && !ventes;
+    if (holdesOppe) {
+      krav = { ...krav, grunn: 'Bortemodus — holdes like under dagtemperaturen: i kulda som er varslet, rekker ikke rommet å varme seg opp fra noe lavere' };
+    }
+    // Kjølig natt gjelder når noen sover der. Er huset tomt, finnes det ingen natt å holde
+    // kjølig: da skal rommet varmes i tide til hjemkomsten som alle andre rom.
+    const kjolig = this.kjoligNatt(sone) && !kx.borte;
     const temp = maaling.temp;
     const ut = { krav: krav.min, mal: krav.min, grunn: krav.grunn, plan: null, laert: modell.laert, overstyrt: Boolean(krav.fast), kx };
     if (krav.fast || temp === null || temp === undefined) return ut;
@@ -488,14 +502,21 @@ class Motor {
       const start = kal.timestart(ms);
       const n = Math.min(Number(i.planTimer) || 36, uteTimer.length);
       const opp = sone.profil === 'konstant' ? Math.min(0.5, i.planOppGrader) : Number(i.planOppGrader);
-      const kjolig = this.kjoligNatt(sone);
-      const dagkrav = Math.max(...Array.from({ length: n }, (_, h) => this.krav(sone, start + (h + 1) * TIME_MS, i, o, kx).min));
+      // Kravet gjelder ved timens slutt: da må rommet være varmt når kravet stiger.
+      const kravEtter = Array.from({ length: n + 1 }, (_, h) => this.krav(sone, start + (h + 1) * TIME_MS, i, o, kx).min);
+      const dagkrav = Math.max(...kravEtter.slice(0, n));
       // Timen som ender i det kravet stiger, varmer alltid. Hvor mange timer FØR den som også får det:
       const forvarmTimer = Math.max(0, Math.ceil(Number(i.kjoligNattForvarmMin) / 60) - 1);
       const timer = [];
       for (let h = 0; h < n; h++) {
-        // Kravet gjelder ved timens slutt: da må rommet være varmt når kravet stiger.
-        const k = this.krav(sone, start + (h + 1) * TIME_MS, i, o, kx);
+        const k = { min: kravEtter[h] };
+        // Planen regner i hele timer. Stiger kravet midt i timen etter (dagen begynner 06:15,
+        // ikke 06:00), ville den først sett det kl. 07 — og rommet var kaldt i tre kvarter. Da
+        // må rommet være varmt alt ved timeskiftet før. Rom som skal være kjølige om natta, er
+        // unntatt: der er det meningen at oppvarmingen heller starter sent enn tidlig.
+        if (!kjolig && kravEtter[h + 1] > k.min + 0.2) {
+          for (const q of [15, 30, 45, 59]) k.min = Math.max(k.min, this.krav(sone, start + (h + 1) * TIME_MS + q * MIN_MS, i, o, kx).min);
+        }
         const grunnpris = kalk ? kalk.marginalpris(start + h * TIME_MS, spot) : 1;
         // Timer der huset pleier å bruke mye, er dyre på en annen måte: varmer rommet da, kan
         // timen sprenge kapasitetstrinnet. Planen får et påslag, så den varmer før eller etter.
@@ -528,7 +549,10 @@ class Motor {
       ut.mal = Math.max(krav.min, settpunkt === null ? krav.min : settpunkt);
       if (ut.mal > krav.min + 0.2) {
         const stiger = timer.find((t) => t.min > krav.min + 0.2);
-        ut.grunn = stiger ? 'Forvarming — planen starter i tide til kravet stiger' : 'Forvarming i billig time';
+        const forvarmer = stiger ? 'Forvarming — planen starter i tide til kravet stiger' : 'Forvarming i billig time';
+        // Hvorfor rommet holdes så varmt mens huset er tomt, skal stå der også når planen
+        // legger seg over kravet — ellers ser det ut som bortemodus ikke virker.
+        ut.grunn = holdesOppe ? `${krav.grunn}. ${forvarmer}` : forvarmer;
       } else if (plan.timer[0].u === 0 && temp > krav.min + 0.3) {
         ut.grunn = `${krav.grunn} — lar rommet gli (varmeplan)`;
       }
@@ -544,11 +568,11 @@ class Motor {
         let behov = forvarmingMinutter(modell, temp, neste.min, ute, vilkaarVed(0));
         if (behov === null) behov = maksMin;
         if (TREGE.has(sone.type)) behov = Math.max(behov, 45);
-        const tidligst = this.kjoligNatt(sone) ? Math.min(behov + 10, Number(i.kjoligNattForvarmMin)) : behov + 10;
+        const tidligst = kjolig ? Math.min(behov + 10, Number(i.kjoligNattForvarmMin)) : behov + 10;
         if (m <= tidligst && temp < neste.min - 0.2) {
           ut.mal = neste.min;
           ut.grunn = `Forvarming — trenger ca. ${Math.round(behov)} min for å nå ${neste.min} °C`;
-        } else if (TREGE.has(sone.type) && !this.kjoligNatt(sone) && neste.min - 1.5 > krav.min) {
+        } else if (TREGE.has(sone.type) && !kjolig && neste.min - 1.5 > krav.min) {
           // Et tregt anlegg vi ikke kjenner ennå, senkes bare litt: hvor lang tid det bruker
           // på å hente seg inn, vet vi først når rommet er lært.
           ut.mal = neste.min - 1.5;
@@ -567,8 +591,13 @@ class Motor {
    * Jo lavere rommet står mens huset er tomt, jo mindre strøm går med — også med
    * gjenoppvarmingen regnet med. Det som setter grensen, er tiden: rommene varmes samtidig
    * og deler effektbudsjettet, så hvert rom får en margin (BORTE_MARGIN).
+   *
+   * Rekker ikke rommet opp fra noe lavere — i sterk kulde, eller med en svak ovn — holdes det
+   * en halv grad under dagtemperaturen. Før falt det da tilbake til den faste
+   * bortetemperaturen, den laveste av alle, i nettopp det været rommet har vanskeligst for å
+   * komme tilbake. `svar.rekkerIkke` settes da, så forklaringen kan si hvorfor.
    */
-  bortetemp(sone, uteTimer, innst = null) {
+  bortetemp(sone, uteTimer, innst = null, svar = null) {
     const modell = this.planmodell(sone.key);
     if (!modell.laert || !uteTimer || !uteTimer.length) return null;
     // «Laveste bortetemperatur» ligger i husets innstillinger, som kommer inn med konteksten.
@@ -578,12 +607,15 @@ class Motor {
     const oppgitt = Number(i.borteMinTemp);
     // Aldri under frostsikring, og aldri over dagtemperaturen. Et tomt felt gir standarden.
     const bunn = Number.isFinite(oppgitt) && i.borteMinTemp !== null && i.borteMinTemp !== '' ? Math.min(Math.max(oppgitt, 5), dag) : 12;
+    // Brukerens laveste bortetemperatur ligger på eller over dagtemperaturen: ingenting å velge.
+    if (bunn >= dag) return dag;
     const grense = (Number(i.forvarmingMaksTimer) * 60) / BORTE_MARGIN;
     for (let t = bunn; t < dag; t += 0.5) {
       const behov = forvarmingMinutter(modell, t, dag, ute);
       if (behov !== null && behov <= grense) return t;
     }
-    return null;
+    if (svar) svar.rekkerIkke = true;
+    return Math.max(bunn, dag - 0.5);
   }
 
   // ------------------------------------------------------------------
@@ -866,14 +898,25 @@ class Motor {
         }
       }
       // Sparerapporten: det ovnen bruker nå, mot å holde komforttemperaturen i dette været.
+      // Referansen er det samme huset uten styring. Sola regnes derfor fullt ut (den forsiktige
+      // andelen planen bruker, ville ført solvarmen som sparing), og naborommene som styres står
+      // på sin dagtemperatur — ikke der styringen har senket dem til, for da ble senkingen i ett
+      // rom regnet som sparing i naborommet også.
       if (raa.laert && Number.isFinite(m.effektW) && ute !== null && s.styrt !== false) {
-        const v = this.vilkaar(raa, forhold && forhold[0], { ms, nabo: naboNaa(s.key), ute });
+        const naboRef = snitt(soner.filter((x) => x.key !== s.key && x.key in romtemp).map((x) => (x.styrt === false ? romtemp[x.key] : Number(x.dag) || 21)));
+        const v = this.modeller.vilkaar(raa, { vind: vindNaa, sol: solNaa, nabo: naboRef, ute, ms });
         spareRom.push({ faktiskKw: m.effektW / 1000, refKw: Math.min(1, holdepaadrag(Number(s.dag) || 21, ute, raa, v)) * effektKw });
       }
-      if (ute !== null && m.temp !== null && !antattLufting) {
+      // En termostat som ikke svarer, gir ikke målinger: det som måtte stå der, er det den sist
+      // meldte. Rommet endrer seg mens tallene står stille, så det læres ingenting av dem — og
+      // målevinduet brytes, så tiden uten svar ikke regnes inn når termostaten er tilbake.
+      if (!m.levende) this.modeller.brytVindu(s.key);
+      else if (ute !== null && m.temp !== null && !antattLufting) {
         const foer = raa.omlaeringer;
-        this.modeller.observer(s.key, { ms, temp: m.temp, ute, u, vind: vindNaa, sol: solNaa, aapen: Boolean(m.aapen) && !sensorHenger, nabo: naboNaa(s.key), effektKw: Number.isFinite(m.effektW) ? m.effektW / 1000 : null });
-        if (this.modeller.modell(s.key).omlaeringer > foer) hendelser.push({ type: 'laerer_om', rom: s.key, tekst: `${s.navn || s.key}: modellen bommet mer enn den pleier og lærer rommet på nytt.` });
+        // Settpunktet følger med: mens pådraget er ukjent, er det det eneste som sier om ovnen
+        // trolig står på eller av (varmen i et gulv forsvinner ikke av at vi ikke ser den).
+        this.modeller.observer(s.key, { ms, temp: m.temp, ute, u, vind: vindNaa, sol: solNaa, aapen: Boolean(m.aapen) && !sensorHenger, nabo: naboNaa(s.key), effektKw: Number.isFinite(m.effektW) ? m.effektW / 1000 : null, settpunkt: Number.isFinite(m.settpunkt) ? m.settpunkt : null });
+        if (this.modeller.modell(s.key).omlaeringer > foer) hendelser.push({ type: 'laerer_om', rom: s.key, tekst: `${s.navn || s.key}: modellen har bommet mer enn den pleier i et halvt døgn. Rommet har endret seg, og er lært på nytt.` });
       }
 
       // Har du skrudd på termostaten selv? Verdien den melder har stått stille, og endrer seg
