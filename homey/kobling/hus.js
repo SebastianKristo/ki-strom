@@ -229,9 +229,9 @@ class HusKobling {
     if (this.lading.konfigurert()) {
       const l = this._ladermaalinger(enheter, innst.lading);
       annetStyrtW += this.lading.styrtW(l.pa, l.maaltKw);
-      // Under minstenivået går bilen foran varmen: plassen til laveste trinn holdes av.
+      // Under minstenivået går bilen foran varmen. Plassen til laveste trinn meldes for seg:
+      // motoren holder den av bare når bilen faktisk får ladet med den (se Motor.fordel).
       this.ladeForrangKw = this.lading.forrang({ ms: naa, ...l });
-      reservertKw += this.ladeForrangKw;
     } else {
       this.ladeForrangKw = 0;
     }
@@ -248,7 +248,7 @@ class HusKobling {
       vaner: this.vaner.bilde(),
       forslag: this.vaner.forslag({ dagStart: this.app.motor.innstillinger().dagStart, hjemkomstUkedag: innst.hjemkomstUkedag, hjemkomstTid: innst.hjemkomstTid }),
     };
-    return { kontekst, reservertKw, annetStyrtW, berederW, vaner: this.vaner };
+    return { kontekst, reservertKw, forrangKw: this.ladeForrangKw || 0, annetStyrtW, berederW, vaner: this.vaner };
   }
 
   _ladermaalinger(enheter, l) {
@@ -272,9 +272,13 @@ class HusKobling {
         const spot = this.app.spot;
         this.lading.settTimer(naa, vindu.map((t) => ({ start: t, pris: spot.snitt(t, t + 3600000) === null ? null : this.app.kalkulator.marginalpris(t, spot) })));
       }
-      // Plassen som ble holdt av til bilen foran varmen, er bilens egen: den legges tilbake her.
-      const forrangKw = this.ladeForrangKw || 0;
-      const v = this.lading.vurder({ ms: naa, ledigKw: Math.max(0, (motorbilde.ledig_kw ?? 0) + forrangKw), forrang: forrangKw > 0, ...l });
+      // Plassen motoren holdt av til bilen foran varmen, er bilens egen: den legges tilbake her.
+      // Det regnes fra balansen, ikke fra «ledig»: «ledig» stopper på null, og da ville bilen
+      // fått ladet på effekt som ikke finnes når timen alt er for full.
+      const underMinste = (this.ladeForrangKw || 0) > 0;
+      const forrangKw = motorbilde.forrang_kw ?? (this.ladeForrangKw || 0);
+      const igjen = motorbilde.balanse_kw ?? motorbilde.ledig_kw ?? 0;
+      const v = this.lading.vurder({ ms: naa, ledigKw: Math.max(0, igjen + forrangKw), forrang: underMinste, ...l });
       let skrevet = true;
       if ((v.handling === 'start' || v.handling === 'endre') && !this.lading.bareBryter()) skrevet = await this._bryter(enheter, innst.lading.strom, v.trinn, 'lading_strom', naa, true);
       if (v.handling === 'start') skrevet = (await this._bryter(enheter, innst.lading.bryter, true, 'lading', naa, true)) && skrevet;
@@ -282,11 +286,11 @@ class HusKobling {
       if (skrevet) this.lading.utfort(v, naa);
       const md = this.lading.modus(naa);
       this.bilde.lading = {
-        ...v, satt_trinn: this.lading.m.satt_trinn, soc: l.soc, maalt_kw: l.maaltKw, forrang: forrangKw > 0, min_soc: Number(innst.lading.minSoc) || 0,
+        ...v, satt_trinn: this.lading.m.satt_trinn, soc: l.soc, maalt_kw: l.maaltKw, forrang: underMinste, min_soc: Number(innst.lading.minSoc) || 0,
         modus: md ? { type: md.type, til: new Date(md.tilMs).toISOString(), timer: (md.timer || []).map((t) => new Date(t).toISOString()) } : null,
       };
       motorbilde.lading_kw = v.kw;
-      motorbilde.ledig_kw = Math.max(0, Math.round(((motorbilde.ledig_kw ?? 0) + forrangKw - v.kw) * 100) / 100);
+      motorbilde.ledig_kw = Math.max(0, Math.round((igjen + forrangKw - v.kw) * 100) / 100);
     }
 
     const regler = this.lys.regler;

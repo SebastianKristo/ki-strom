@@ -208,6 +208,7 @@ class MotorKobling {
       maalinger: this.maalinger(enheter),
       kontekst: hus.kontekst,
       reservertKw: (hus.reservertKw || 0) + holdtAvKw,
+      forrangKw: hus.forrangKw || 0,
       annetStyrtW: hus.annetStyrtW,
       berederW: hus.berederW,
       vaner: hus.vaner,
