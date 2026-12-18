@@ -10,10 +10,19 @@ const MIN = 60000;
 const TIME = 3600000;
 const oslo = (...a) => kal.osloTilUtc(...a);
 
-/** En bereder med relé som gjør det styringen ber om. */
-function oppsett(start, innst = {}) {
+/** Forutsetningene for lastflytting, slik eieren bekrefter dem i innstillingene. */
+const BEKREFTET = { termostatC: 75, fastMontert: true, utfallSikring: 'auto_paa' };
+
+/**
+ * En bereder med relé som gjør det styringen ber om. Forutsetningene for lastflytting er
+ * bekreftet, og berederen ble sist sett ferdig oppvarmet for et døgn siden — uten det står
+ * releet bare på (se testene for vernet nederst).
+ */
+function oppsett(start, innst = {}, tilstand = {}) {
   const s = { ms: start, bryter: false, effekt: 0, kall: [], hendelser: [], kontekst: {}, spot: new Spotpriser() };
-  s.b = new Bereder({ siste_syklus: start - 86400000 }, { bryter: { enhet: 'vvb', kap: 'onoff' }, effekt: { enhet: 'vvb', kap: 'measure_power' }, metningMinutter: 8, ...innst });
+  // Releet har stått av siden forrige oppvarming var ferdig, slik det gjør når appen flytter oppvarmingen.
+  s.b = new Bereder({ siste_syklus: start - 86400000, bekreftet_ms: start - 86400000, av_siden: start - 86400000 + 5 * MIN, ...tilstand },
+    { bryter: { enhet: 'vvb', kap: 'onoff' }, effekt: { enhet: 'vvb', kap: 'measure_power' }, metningMinutter: 8, ...BEKREFTET, ...innst });
   s.tick = () => {
     const r = s.b.tick({ ms: s.ms, bryter: s.bryter, effektW: s.effekt, spot: s.spot, kontekst: s.kontekst });
     if (r.paa !== null) { s.kall.push(r.paa ? 'paa' : 'av'); s.bryter = r.paa; }
@@ -54,7 +63,7 @@ test('slås ikke av midt i oppvarmingen selv om vinduet stenger og måleren glip
   s.effekt = 3;
   s.minutter(10);
   assert.equal(s.bryter, false);
-  assert.ok(s.b.dagerSiden(s.ms) < 0.01, 'metning etter vinduet skal bekrefte legionella');
+  assert.ok(s.b.timerSidenBekreftet(s.ms) < 0.2, 'termostaten koblet ut etter vinduet: det teller som en full oppvarming');
 });
 
 test('utenfor vinduet uten strømtrekk slås releet av etter en stund', () => {
@@ -97,33 +106,56 @@ test('tvungen syklus og boost går til vannet er varmt, og releet klikker ikke',
   assert.equal(s.b.boostAktiv(s.ms), false);
 });
 
-test('legionellafristen tvinger oppvarming uansett tid, pris og bortemodus', () => {
+test('taket på 36 timer tvinger oppvarming uansett tid, pris og bortemodus', () => {
   const s = oppsett(oslo(2026, 11, 23, 13));
-  s.b.m.siste_syklus = s.ms - 8 * 86400000;
+  s.b.m.bekreftet_ms = s.ms - 35 * TIME;
   s.kontekst = { borte: true, ferie: true, trangt: true };
-  const r = s.tick();
+  s.minutter(30);
+  assert.equal(s.bryter, false, '35,5 timer: fortsatt innenfor taket');
+  s.minutter(31);
   assert.equal(s.bryter, true);
-  assert.ok(s.hendelser.includes('legionella'));
+  assert.equal(s.hendelser.filter((h) => h === 'bereder_tak').length, 1);
+  const r = s.minutter(1);
   assert.equal(r.bilde.status, 'Tvungen kjøring');
-  assert.deepEqual(s.b.reservasjon(s.ms, true, 0, s.kontekst), { kw: 2, maa: true });
+  assert.equal(r.bilde.tillit, 'ukjent');
+  assert.deepEqual(s.b.reservasjon(s.ms, true, 0, s.kontekst), { kw: 2, maa: true }, 'nettopp slått på: plassen holdes av');
+  // Tanken var varm fra før, og elementet trekker ikke: da er det termostaten som bestemmer, og
+  // det holdes ikke av plass i timevis til en bereder som ikke bruker den
+  const venter = s.minutter(15);
+  assert.equal(venter.bilde.status, 'På — venter på termostaten');
+  assert.deepEqual(s.b.reservasjon(s.ms, true, 0, s.kontekst), { kw: 0, maa: false });
+  assert.equal(s.bryter, true);
+  // Den varmer til termostaten kobler ut, og først da slås den av igjen
+  s.effekt = 2000; s.minutter(120);
+  assert.deepEqual(s.b.reservasjon(s.ms, true, 2000, s.kontekst), { kw: 2, maa: true }, 'trekket regnes med mens den varmer');
+  s.effekt = 3; const etter = s.minutter(9);
+  assert.equal(s.bryter, false);
+  assert.equal(etter.bilde.tillit, 'bekreftet');
+  assert.equal(s.hendelser.filter((h) => h === 'bereder_tak').length, 1, 'én melding per gang');
 });
 
-test('ferie: berederen hviler, men varmer før dere kommer og når fristen nærmer seg', () => {
-  const s = oppsett(oslo(2026, 11, 21, 23));           // lørdag kveld, i vinduet
-  s.kontekst = { borte: true, ferie: true, hjemkomstMs: oslo(2026, 11, 22, 13) };
-  s.tick();
-  assert.equal(s.bryter, false);
-  assert.equal(s.b.bilde(s.ms, false, 0, s.kontekst).status, 'Hviler (borte)');
-  s.ms = oslo(2026, 11, 22, 3);                         // ti timer før: fortsatt hvile
-  s.tick();
-  assert.equal(s.bryter, false);
-  s.ms = oslo(2026, 11, 22, 4, 30);                     // i vinduet, men mer enn 3 t før
-  s.tick();
-  assert.equal(s.bryter, false);
-  // Nær legionellafristen varmes det i vinduet selv om huset er tomt
-  s.b.m.siste_syklus = s.ms - 6.2 * 86400000;
-  s.tick();
-  assert.equal(s.bryter, true);
+test('ferie og tomt hus hindrer ikke den daglige oppvarmingen', () => {
+  const s = oppsett(oslo(2026, 11, 21, 15));           // lørdag ettermiddag, på ferie
+  s.kontekst = { borte: true, ferie: true, hjemkomstMs: oslo(2026, 11, 28, 13) };
+  s.minutter(5);
+  assert.equal(s.bryter, false, 'utenfor vinduet står den av, som ellers');
+  // Hver natt i en uke: på i vinduet, varmer til termostaten kobler ut, av igjen
+  for (let natt = 0; natt < 7; natt++) {
+    s.ms = oslo(2026, 11, 21 + natt, 22, 0);
+    s.minutter(1);
+    assert.equal(s.bryter, true, `natt ${natt + 1}: på i vinduet selv om huset står tomt`);
+    s.effekt = 2000; s.minutter(40);                    // bare varmetapet å hente inn
+    s.effekt = 3; s.minutter(9);
+    assert.equal(s.bryter, false);
+    assert.ok(s.b.timerSidenBekreftet(s.ms) < 0.1);
+  }
+  assert.equal(s.hendelser.filter((h) => h === 'mettet').length, 7);
+  assert.ok(!s.hendelser.includes('bereder_tak'), 'taket nås aldri når den varmer hver natt');
+  // Gamle innstillinger med «hvil på ferie» og dagsgrenser endrer ingenting
+  const gammel = oppsett(oslo(2026, 11, 21, 23), { ferieHvil: true, maksDager: 14, intervallDager: 7, legionellaAktiv: false });
+  gammel.kontekst = { borte: true, ferie: true };
+  gammel.tick();
+  assert.equal(gammel.bryter, true);
 });
 
 test('spotpris: bare de billigste timene fram til fristen, og vinduet når prisene mangler', () => {
@@ -163,21 +195,50 @@ test('trang time utsetter starten, men stopper ikke en oppvarming som går', () 
 });
 
 test('på uten strømtrekk, dødt relé, manuell og alltid på', () => {
-  const s = oppsett(oslo(2026, 11, 23, 22, 30));
-  s.b.m.siste_syklus = s.ms - 5 * 86400000;
+  // Bekreftet varm kl. 23 i går kveld: taket på 36 timer nås først kl. 11 i morgen
+  const s = oppsett(oslo(2026, 11, 23, 22, 30), {}, { bekreftet_ms: oslo(2026, 11, 22, 23, 0) });
   s.tick();
   s.minutter(60);                        // på, men trekker ingenting: blir stående — termostaten bestemmer
   assert.equal(s.bryter, true);
   assert.equal(s.b.bilde(s.ms, true, 0, {}).status, 'På, trekker ikke strøm');
-  s.ms = oslo(2026, 11, 24, 5, 0); s.minutter(2);
+  s.ms = oslo(2026, 11, 24, 5, 0);
+  const morgen = s.minutter(2);
   assert.equal(s.bryter, false, 'slås av når vinduet er slutt');
-  // Uten målt strømtrekk er ingenting bekreftet: legionellatelleren står
-  assert.ok(s.b.dagerSiden(s.ms) > 5);
+  // Uten målt strømtrekk er ingenting bekreftet, og morgensjekken sier det som det er
   assert.ok(!s.hendelser.includes('mettet'));
-  // Gjentar det seg neste natt, sier vi fra: da måler trolig ikke releet berederen
-  s.ms = oslo(2026, 11, 24, 22, 30); s.minutter(30);
-  s.ms = oslo(2026, 11, 25, 5, 0); s.minutter(2);
-  assert.equal(s.hendelser.filter((h) => h === 'ingen_effekt').length, 1);
+  assert.ok(s.b.timerSidenBekreftet(s.ms) > 30);
+  assert.equal(morgen.bilde.klar_til_frist, null);
+  assert.match(morgen.bilde.frist_tekst, /uten å trekke strøm.*ikke bekreftet/);
+  assert.ok(!s.hendelser.includes('ikke_klar'), 'en varm tank som ikke trenger varme, er ikke en alarm');
+  // Kl. 11 er det 36 timer siden sist bekreftede oppvarming: da slås den på og blir stående
+  s.ms = oslo(2026, 11, 24, 11, 0); s.minutter(2);
+  assert.equal(s.bryter, true);
+  assert.equal(s.hendelser.filter((h) => h === 'bereder_tak').length, 1);
+  s.minutter(60 * 30);
+  assert.equal(s.bryter, true, 'ingen av-kommando før en full oppvarming er sett');
+  assert.ok(!s.hendelser.includes('feil'), 'ett døgn uten strømtrekk er ikke nok til å kalle det feil');
+  // To døgn på uten strømtrekk: nå er det en feil, og den blir stående på
+  const r2 = s.minutter(60 * 20);
+  assert.equal(s.hendelser.filter((h) => h === 'feil').length, 1);
+  assert.equal(r2.bilde.tillit, 'feil');
+  assert.equal(r2.bilde.status, 'Feil');
+  assert.equal(s.bryter, true);
+  // Elementet trekker igjen: feilen er borte, og etter metning er alt som før
+  s.effekt = 2000; s.minutter(100);
+  s.effekt = 3; const frisk = s.minutter(9);
+  assert.equal(frisk.bilde.tillit, 'bekreftet');
+  assert.equal(s.bryter, false);
+
+  // To netter på rad uten strømtrekk, innenfor taket: da sier vi fra — releet måler trolig ikke berederen
+  const n = oppsett(oslo(2026, 11, 23, 22, 30), { vinduStart: '22:00', klarInnen: '23:30' }, { bekreftet_ms: oslo(2026, 11, 23, 21, 0) });
+  n.minutter(30);
+  n.ms = oslo(2026, 11, 23, 23, 30); n.minutter(2);
+  assert.equal(n.bryter, false);
+  n.b.m.bekreftet_ms = oslo(2026, 11, 24, 21, 0);        // noen kjørte en full oppvarming i mellomtiden
+  n.ms = oslo(2026, 11, 24, 22, 30); n.minutter(30);
+  n.ms = oslo(2026, 11, 24, 23, 30); n.minutter(2);
+  assert.equal(n.hendelser.filter((h) => h === 'ingen_effekt').length, 1);
+
   // releet svarer ikke: ingenting røres
   const r = s.b.tick({ ms: s.ms, bryter: null, effektW: null, spot: s.spot, kontekst: {} });
   assert.equal(r.paa, null);
@@ -225,8 +286,29 @@ test('behovet læres av berederens egne oppvarminger', () => {
   const s = oppsett(oslo(2026, 11, 23, 22, 30));
   assert.equal(s.b.behovMin(), 180);
   s.tick(); s.effekt = 2000; s.minutter(100); s.effekt = 3; s.minutter(9);
-  assert.equal(s.b.m.varigheter.length, 1);
-  assert.equal(s.b.behovMin(), Math.round(s.b.m.varigheter[0] * 1.2 + 15));
+  assert.deepEqual(s.b.m.varigheter, [100]);
+  assert.equal(s.b.behovMin(), Math.round(100 * 1.2 + 15));
+});
+
+test('oppvarmingstiden er tiden elementet gikk, ikke tiden releet sto på', () => {
+  // Releet slås på kl. 22, men tanken er varm. Først når noen dusjer kl. 04:35 ber termostaten
+  // om varme. Elementet går i 40 minutter. Det er 40 minutter som læres — ikke de 6,5 timene
+  // releet sto og ventet, som ville fått appen til å starte neste natt i panikk.
+  const s = oppsett(oslo(2026, 11, 23, 22, 0));
+  s.tick();
+  assert.equal(s.bryter, true);
+  s.ms = oslo(2026, 11, 24, 4, 34); s.tick();
+  s.effekt = 2000; s.minutter(40);
+  assert.equal(s.bryter, true, 'vinduet er slutt, men en oppvarming avbrytes ikke');
+  s.effekt = 3; s.minutter(9);
+  assert.equal(s.bryter, false);
+  assert.deepEqual(s.b.m.varigheter, [40]);
+  assert.equal(s.b.m.siste_min, 40);
+  assert.ok(s.b.behovMin() < 100, `behov: ${s.b.behovMin()}`);
+  // Etterfylling like etter en full oppvarming læres ikke: releet hadde ikke stått av i timevis
+  s.b.boost(s.ms, 60); s.minutter(1);
+  s.effekt = 2000; s.minutter(12); s.effekt = 3; s.minutter(9);
+  assert.deepEqual(s.b.m.varigheter, [40]);
 });
 
 test('morgensjekken: varm til fristen gir ingen alarm, kald gir varsel én gang', () => {
@@ -258,17 +340,33 @@ test('morgensjekken alarmerer ikke når huset står tomt eller releet mangler ef
   assert.ok(!borte.hendelser.includes('ikke_klar') && !uten.hendelser.includes('ikke_klar'));
 });
 
-test('legionella: status og ett varsel når ønsket intervall er passert', () => {
+test('appen sier hva den har sett: bekreftet, anslått, ukjent eller feil — aldri «legionellasikret»', () => {
+  // Bekreftet: termostaten er sett koble ut nylig, og termostaten er oppgitt til minst 70 °C
   const s = oppsett(oslo(2026, 11, 24, 12, 0));
-  assert.equal(s.tick().bilde.legionella, 'sikret');
-  s.b.m.siste_syklus = s.ms - 3.5 * 86400000;
-  const r = s.minutter(3);
-  assert.equal(r.bilde.legionella, 'bor_varmes');
-  assert.equal(r.bilde.legionella_ok, false);
-  assert.equal(s.hendelser.filter((h) => h === 'legionella_varsel').length, 1);
-  s.b.m.siste_syklus = s.ms - 8 * 86400000;
-  assert.equal(s.minutter(1).bilde.legionella, 'forfalt');
-  assert.ok(s.hendelser.includes('legionella'));
+  let b = s.tick().bilde;
+  assert.equal(b.tillit, 'bekreftet');
+  assert.equal(b.legionella_ok, true);
+  assert.match(b.tillit_tekst, /Termostaten koblet ut for 24 timer siden.*oppgitt til 75 °C/);
+  assert.match(b.legionella_tekst, /^Bekreftet oppvarmet: /);
+  // Anslått: termostaten koblet ut, men innstillingen er ikke oppgitt eller står for lavt
+  for (const termostatC of [null, 60]) {
+    const a = oppsett(oslo(2026, 11, 24, 12, 0), { termostatC });
+    b = a.tick().bilde;
+    assert.equal(b.tillit, 'anslatt');
+    assert.equal(b.legionella_ok, false);
+    assert.match(b.tillit_tekst, /FHI anbefaler minst 70 °C/);
+  }
+  // Ukjent: ingen observert oppvarming, for lenge siden, eller ingen effektmåling
+  assert.equal(oppsett(oslo(2026, 11, 24, 12, 0), {}, { bekreftet_ms: null }).tick().bilde.tillit, 'ukjent');
+  assert.equal(oppsett(oslo(2026, 11, 24, 12, 0), {}, { bekreftet_ms: oslo(2026, 11, 22, 12, 0) }).tick().bilde.tillit, 'ukjent');
+  const uten = oppsett(oslo(2026, 11, 24, 12, 0), { effekt: null });
+  b = uten.tick().bilde;
+  assert.equal(b.tillit, 'ukjent');
+  assert.match(b.tillit_tekst, /ingen effektmåling/);
+  // Ingen tekst lover mer enn appen vet
+  for (const bilde of [s.tick().bilde, uten.tick().bilde]) {
+    assert.doesNotMatch(JSON.stringify(bilde), /legionellasik|[Ss]ikret/);
+  }
 });
 
 test('en oppvarming som er startet, avsluttes bare av berederens egen termostat', () => {
@@ -300,7 +398,7 @@ test('en oppvarming som er startet, avsluttes bare av berederens egen termostat'
   assert.equal(kal.osloDeler(s.ms).minutt, 24);          // 05:24 — tolv minutter etter første måling uten strømtrekk
   assert.equal(s.hendelser.filter((h) => h === 'mettet').length, 1);
   // Loggen viser hva som skjedde og hvorfor
-  assert.deepEqual(r.bilde.logg.map((h) => [h.paa, h.grunn.replace(/\d+ min/, 'N min')]), [[true, 'i vinduet'], [false, 'termostaten koblet ut etter N min']]);
+  assert.deepEqual(r.bilde.logg.map((h) => [h.paa, h.grunn.replace(/\d+ min/, 'N min')]), [[true, 'i vinduet'], [false, 'termostaten koblet ut etter N min oppvarming']]);
   // Og den slår seg ikke på igjen etterpå
   s.minutter(120);
   assert.deepEqual(s.kall, ['paa', 'av']);
@@ -339,7 +437,7 @@ test('tomt hus på helgetur: berederen står på hele tiden, og dens egen termos
     s.effekt = 0; s.minutter(15);
   }
   assert.deepEqual(s.kall, ['paa']);
-  assert.equal(s.hendelser.filter((h) => h === 'mettet').length, 4, 'hver gang termostaten kobler ut, er legionellasikringen bekreftet');
+  assert.equal(s.hendelser.filter((h) => h === 'mettet').length, 4, 'hver gang termostaten kobler ut, er en full oppvarming observert');
   assert.ok(s.b.dagerSiden(s.ms) < 0.05);
   // Lange «oppvarminger» mens den bare sto på, skal ikke lære planleggingen at berederen er treg
   assert.ok(s.b.behovMin() < 200, `behov: ${s.b.behovMin()}`);
@@ -349,18 +447,15 @@ test('tomt hus på helgetur: berederen står på hele tiden, og dens egen termos
   assert.deepEqual(s.kall, ['paa', 'av']);
 });
 
-test('valget for tomt hus: «som ellers» følger vinduet, «slå av» hviler', () => {
-  const vindu = oppsett(oslo(2026, 11, 27, 15, 0), { borteModus: 'vindu' });
-  vindu.kontekst = { borte: true };
-  vindu.minutter(5);
-  assert.deepEqual(vindu.kall, []);
-  vindu.ms = oslo(2026, 11, 27, 22, 0); vindu.minutter(1);
-  assert.deepEqual(vindu.kall, ['paa']);
-  const hvil = oppsett(oslo(2026, 11, 27, 22, 0), { borteModus: 'hvil' });
-  hvil.kontekst = { borte: true };
-  hvil.minutter(30);
-  assert.deepEqual(hvil.kall, []);
-  assert.equal(hvil.b.bilde(hvil.ms, false, 0, hvil.kontekst).status, 'Hviler (borte)');
+test('valget for tomt hus: «som ellers» følger vinduet, og det gamle «slå av» gjør det samme', () => {
+  for (const borteModus of ['vindu', 'hvil']) {
+    const vindu = oppsett(oslo(2026, 11, 27, 15, 0), { borteModus });
+    vindu.kontekst = { borte: true };
+    vindu.minutter(5);
+    assert.deepEqual(vindu.kall, []);
+    vindu.ms = oslo(2026, 11, 27, 22, 0); vindu.minutter(1);
+    assert.deepEqual(vindu.kall, ['paa'], `${borteModus}: varmer i vinduet selv om huset er tomt`);
+  }
   // Gamle innstillinger med «borteSparing» lagret endrer ikke det nye standardvalget
   const gammel = oppsett(oslo(2026, 11, 27, 15, 0), { borteSparing: true });
   gammel.kontekst = { borte: true };

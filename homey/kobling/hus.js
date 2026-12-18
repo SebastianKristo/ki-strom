@@ -20,7 +20,29 @@ function nesteKlokkeslett(tid, naa) {
   return naa + 24 * 3600000;
 }
 
-const VARSLES = new Set(['borte_paa', 'kom_hjem', 'kom_ikke', 'legionella', 'legionella_varsel', 'ikke_klar', 'feil']);
+const VARSLES = new Set(['borte_paa', 'kom_hjem', 'kom_ikke', 'legionella', 'ikke_klar', 'feil', 'bereder_av']);
+const UTFALLSVALG = new Set(['auto_paa', 'godtatt']);
+
+/** Forutsetningene for lastflytting lagres som det de er: et tall, et ja og ett av to valg. */
+function ryddVvb(vvb, forrige) {
+  const v = { ...vvb };
+  const t = v.termostatC === null || v.termostatC === undefined || v.termostatC === '' ? NaN : Number(v.termostatC);
+  v.termostatC = Number.isFinite(t) && t > 0 ? Math.round(t) : null;
+  v.fastMontert = v.fastMontert === true;
+  v.utfallSikring = UTFALLSVALG.has(v.utfallSikring) ? v.utfallSikring : null;
+  // To av bekreftelsene gjelder releet selv. Byttes releet, følger de ikke med over til det nye:
+  // de må bekreftes på nytt, og til da står det nye releet på.
+  const gammelt = forrige && forrige.bryter && forrige.bryter.enhet;
+  if (gammelt && (!v.bryter || v.bryter.enhet !== gammelt)) {
+    if (forrige.fastMontert === true) v.fastMontert = false;
+    if (forrige.utfallSikring) v.utfallSikring = null;
+  }
+  // Når ble de bekreftet? Står til noe av det endres, så det går an å se hva som lå til grunn.
+  const noekkel = JSON.stringify([v.termostatC, v.fastMontert, v.utfallSikring, v.effekt && v.effekt.enhet, v.bryter && v.bryter.enhet]);
+  const foer = forrige ? JSON.stringify([forrige.termostatC, forrige.fastMontert, forrige.utfallSikring, forrige.effekt && forrige.effekt.enhet, forrige.bryter && forrige.bryter.enhet]) : null;
+  if (noekkel !== foer || !v.forutsetningerSatt) v.forutsetningerSatt = new Date().toISOString();
+  return v;
+}
 const klokke = (ms) => { const d = osloDeler(ms); return `${String(d.time).padStart(2, '0')}:${String(d.minutt).padStart(2, '0')}`; };
 
 /**
@@ -60,7 +82,15 @@ class HusKobling {
     for (const k of Object.keys(HUS_STANDARD)) {
       if (endringer && Object.prototype.hasOwnProperty.call(endringer, k)) ny[k] = endringer[k];
     }
-    if (endringer && endringer.vvb) ny.vvb = { ...naa.vvb, ...endringer.vvb };
+    if (endringer && endringer.vvb) {
+      ny.vvb = ryddVvb({ ...naa.vvb, ...endringer.vvb }, naa.vvb);
+      // Byttes eller fjernes releet mens appen har slått det av, skal det gamle ikke bli stående av.
+      const gammel = naa.vvb.bryter;
+      if (gammel && gammel.enhet && (!ny.vvb.bryter || ny.vvb.bryter.enhet !== gammel.enhet) && this.bereder.m.slo_av_ms) {
+        this.tilstand.slippes = { enhet: gammel.enhet, kap: gammel.kap || 'onoff', forsok: 0 };
+        this.bereder.m.slo_av_ms = null;
+      }
+    }
     if (endringer && endringer.hanklevarmer) ny.hanklevarmer = { ...naa.hanklevarmer, ...endringer.hanklevarmer };
     if (endringer && endringer.lading) ny.lading = { ...naa.lading, ...endringer.lading };
     if (endringer && Array.isArray(endringer.lys)) ny.lys = endringer.lys;
@@ -125,17 +155,41 @@ class HusKobling {
     kontekst.trangt = motorstatus === 'rod' || motorstatus === 'kritisk';
     kontekst.norgespris = Boolean(this.app.bilde && this.app.bilde.pris && this.app.bilde.pris.norgespris_aktiv);
     kontekst.husinnst = innst;
+    // Skyggemodus og «styringen av» gjelder alt appen styrer: da observeres det bare.
+    const motorinnst = this.app.motor.innstillinger();
+    const kanStyre = Boolean(motorinnst.aktiv) && !motorinnst.skygge;
+    kontekst.kanStyre = kanStyre;
 
     // --- Bereder ---
     let reservertKw = 0;
     let annetStyrtW = 0;
     let berederW = null;
     let berederbilde = null;
+    // Et relé som er byttet ut i innstillingene mens appen hadde slått det av, slås på igjen.
+    // Svarer det ikke, prøves det hvert minutt i en time før eieren får beskjed.
+    const gammelt = this.tilstand.slippes;
+    if (gammelt) {
+      const ok = await this._slipp(enheter[gammelt.enhet], gammelt, naa, 'releet er byttet ut i innstillingene', false);
+      gammelt.forsok = (gammelt.forsok || 0) + 1;
+      if (ok || gammelt.forsok >= 60) {
+        if (!ok) hendelser.push({ type: 'feil', tekst: 'Releet som før styrte berederen, sto av da det ble byttet ut i innstillingene, og appen har ikke fått slått det på. Slå det på selv hvis det fortsatt er koblet til berederen.' });
+        this.tilstand.slippes = null;
+        this.lagre();
+      }
+    }
     if (this.bereder.konfigurert()) {
       const raa = HusKobling.verdi(enheter, innst.vvb.bryter);
       const bryter = raa === null ? null : Boolean(raa);
       const e = HusKobling.verdi(enheter, innst.vvb.effekt);
       const effektW = e === null || !Number.isFinite(Number(e)) ? null : Number(e);
+      // Appen har ikke lenger hånd om releet (skyggemodus, styringen av, automatikken av), men
+      // det står av fordi appen slo det av: da slås det på, og berederens termostat tar over.
+      if (this.bereder.maaSlippes(bryter) && (!kanStyre || !innst.vvb.prisstyring)) {
+        const hvorfor = !motorinnst.aktiv ? 'styringen er slått av' : motorinnst.skygge ? 'skyggemodus er slått på' : 'automatikken for berederen er slått av';
+        if (await this._slipp(enheter[innst.vvb.bryter.enhet], innst.vvb.bryter, naa, hvorfor)) {
+          hendelser.push({ type: 'bereder_sluppet', varsle: true, tekst: `Appen styrer ikke lenger berederen (${hvorfor}). Releet er slått på, så berederens egen termostat styrer.` });
+        }
+      }
       const r = this.bereder.tick({ ms: naa, bryter, effektW, spot: this.app.spot, kontekst });
       hendelser.push(...r.hendelser);
       berederbilde = r.bilde;
@@ -147,7 +201,10 @@ class HusKobling {
       this.berederUtsatt = Boolean(berederbilde.utsatt);
       if (r.paa !== null) await this._bryter(enheter, innst.vvb.bryter, r.paa, 'vvb', naa);
       reservertKw = this.bereder.reservasjon(naa, r.paa ?? bryter, effektW, kontekst).kw;
-      if (effektW !== null) { berederW = effektW; annetStyrtW += effektW; reservertKw = Math.max(0, reservertKw - effektW / 1000); }
+      // Det berederen trekker, tas ut av husets øvrige forbruk (så mønsteret som læres ikke får
+      // det med). Da er reservasjonen det eneste stedet trekket telles i timen, og den skal stå
+      // urørt: trekkes det målte fra her også, regnes berederen ikke med noe sted.
+      if (effektW !== null) { berederW = effektW; annetStyrtW += effektW; }
     }
 
     // --- Håndklevarmer ---
@@ -256,6 +313,51 @@ class HusKobling {
         else await this._bryter(enheter, { enhet: regel.lys, kap: 'dim' }, h.verdi, `lys_${h.key}`, naa, true);
       }
       this.bilde.lys = r.status;
+    }
+  }
+
+  /**
+   * Slipp berederen: slå releet PÅ og la termostaten styre. Brukes når appen gir fra seg et
+   * relé den selv har slått av. Dette er den ene kommandoen som også sendes i skyggemodus:
+   * å la berederen bli stående av fordi appen sluttet å styre, er verre enn én kommando.
+   * @param {boolean} gjeldende releet er det som er valgt for berederen nå (ikke et som er byttet ut)
+   */
+  async _slipp(enhet, kilde, naa, hvorfor, gjeldende = true) {
+    if (!enhet) return false;
+    try {
+      await enhet.setCapabilityValue({ capabilityId: (kilde && kilde.kap) || 'onoff', value: true });
+      // Bare releet som styrer berederen nå, hører til tilstanden styringen bruker.
+      if (gjeldende) this.bereder.sluppet(naa, `sluppet på — ${hvorfor}`);
+      this.app.log(`${enhet.name}: på (sluppet — ${hvorfor})`);
+      this.lagre();
+      return true;
+    } catch (feil) {
+      this.app.log(`Kunne ikke slippe ${enhet.name} på: ${feil.message}`);
+      return false;
+    }
+  }
+
+  /**
+   * Appen stopper (oppdatering, omstart, avinstallering): et relé den har slått av, slås på.
+   * Etter beste evne — Homey garanterer ikke at dette rekker å gå, og ved krasj eller
+   * strømbrudd kalles det ikke. Derfor trengs en sikring i selve releet også.
+   */
+  async slippVedStopp(fristMs = 4000) {
+    if (!this.bereder.konfigurert() || !this.bereder.m.slo_av_ms) return false;
+    const kilde = this.innstillinger().vvb.bryter;
+    const jobb = (async () => {
+      const api = await this.app.api();
+      const enhet = await api.devices.getDevice({ id: kilde.enhet });
+      const kap = enhet && enhet.capabilitiesObj && enhet.capabilitiesObj[kilde.kap || 'onoff'];
+      if (!kap || kap.value !== false) return false;
+      return this._slipp(enhet, kilde, Date.now(), 'appen stopper');
+    })();
+    let tidtaker;
+    const frist = new Promise((ferdig) => { tidtaker = setTimeout(() => ferdig(false), fristMs); });
+    try {
+      return await Promise.race([jobb.catch(() => false), frist]);
+    } finally {
+      clearTimeout(tidtaker);
     }
   }
 

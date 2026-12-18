@@ -99,7 +99,7 @@ function lagHomey(innstillinger) {
     motorenheter: [],
     drivers: { getDriver: (id) => ({ getDevices: () => (id === 'energimotor' ? homey.motorenheter : homey.enheter) }) },
     falskApi: {
-      devices: { getDevices: async () => enheterIHomey, getDevice: async () => maaler },
+      devices: { getDevices: async () => enheterIHomey, getDevice: async ({ id } = {}) => enheterIHomey[id] || maaler },
       zones: { getZones: async () => ({ z1: { name: 'Gang' }, z2: { name: 'Stue' }, z3: { name: 'Bad' } }) },
       users: { getUsers: async () => ({ u1: { id: 'u1', name: 'Sebastian', present: false } }) },
       logic: { getVariables: async () => variabler },
@@ -268,11 +268,40 @@ test('appen starter, leser måleren, fyller enheten og svarer på API-et', async
   assert.equal(app.hus.innstillinger().vvb.vinduStart, '22:00', 'uendrede bereder-innstillinger beholdes');
   // Skyggemodus står på: berederen vurderes, men releet røres ikke
   assert.equal(app.motor.innstillinger().skygge, true);
-  assert.equal((await api.hus({ homey })).bereder.status, 'Venter på vinduet');
+  let hus = await api.hus({ homey });
+  // Relé og effektmåling er valgt, men ingenting er bekreftet: berederen står på, og termostaten styrer
+  assert.equal(hus.bereder.status, 'På — termostaten styrer');
+  assert.equal(hus.bereder.lastflytting.tillatt, false);
+  assert.equal(hus.bereder.styrer, false);
   assert.deepEqual(homey.skrevet, []);
+  assert.deepEqual(homey.varsler, [], 'i skyggemodus varsles det ikke om styring som ikke skjer');
   await app.motor.settInnstillinger({ skygge: false });
   await app._motorTick(Date.now());
-  let hus = await api.hus({ homey });
+  await app._motorTick(Date.now());
+  // Utenfor skyggemodus: fortsatt ingen av-kommando, og eieren får vite én gang hva som mangler
+  assert.deepEqual(homey.skrevet.filter(([id]) => id === 'vvb'), []);
+  assert.equal(homey.varsler.filter((v) => /Berederen står nå på hele tiden/.test(v)).length, 1);
+  assert.equal(homey.utlost.filter(([id, tok]) => id === 'varsel' && tok.type === 'forutsetninger').length, 1);
+  // Eieren bekrefter forutsetningene. Tull og tomme verdier lagres som «ikke bekreftet».
+  let lagret = await api.settHusinnstillinger({ homey, body: { vvb: { termostatC: 'varm', fastMontert: 'ja', utfallSikring: 'kanskje' } } });
+  assert.deepEqual([lagret.vvb.termostatC, lagret.vvb.fastMontert, lagret.vvb.utfallSikring], [null, false, null]);
+  lagret = await api.settHusinnstillinger({ homey, body: { vvb: { termostatC: '75', fastMontert: true, utfallSikring: 'auto_paa' } } });
+  assert.deepEqual([lagret.vvb.termostatC, lagret.vvb.fastMontert, lagret.vvb.utfallSikring], [75, true, 'auto_paa']);
+  assert.match(lagret.vvb.forutsetningerSatt, /^\d{4}-\d{2}-\d{2}T/);
+  assert.equal(lagret.vvb.maksMinUtenEffekt, 0, 'resten av bereder-innstillingene beholdes');
+  // Appen har ennå ikke sett en full oppvarming: releet står på til termostaten har koblet ut
+  await app._motorTick(Date.now());
+  hus = await api.hus({ homey });
+  assert.equal(hus.bereder.status, 'Venter på første oppvarming');
+  assert.equal(hus.bereder.lastflytting.aktiv, true);
+  assert.equal(hus.bereder.tillit, 'ukjent');
+  assert.deepEqual(homey.skrevet.filter(([id]) => id === 'vvb'), []);
+  // En full oppvarming er observert (styringen selv prøves i vvb-testene): nå flyttes oppvarmingen
+  app.hus.bereder.m.bekreftet_ms = Date.now() - 20 * 3600000;
+  app.hus.bereder.m.siste_syklus = Date.now() - 20 * 3600000;
+  app.hus.bereder.m.tvungen = false;
+  await app._motorTick(Date.now());
+  hus = await api.hus({ homey });
   assert.equal(hus.modus, 'Hjemme');
   assert.deepEqual(hus.personer.map((p) => p.hjemme), [true, false]);
   // Kl. 13 er utenfor vinduet og berederen trekker ingenting: releet slås av
@@ -291,7 +320,7 @@ test('appen starter, leser måleren, fyller enheten og svarer på API-et', async
   assert.equal(hus.borte, true);
   await vent();
   assert.equal(mv.ki_bortemodus, true);
-  assert.match(homey.varsler[0], /bortemodus/);
+  assert.ok(homey.varsler.some((v) => /bortemodus/.test(v)));
   assert.ok(homey.utlost.some(([id, tok]) => id === 'bortemodus_endret' && tok.borte === true));
   assert.equal((await api.motor({ homey })).soner.find((p) => p.key === 'stue').krav, 16);
   assert.equal(await homey.betingelser.bortemodus_er_paa({}), true);

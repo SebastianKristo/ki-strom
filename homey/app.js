@@ -63,6 +63,12 @@ module.exports = class KiEnergiApp extends Homey.App {
   }
 
   async onUninit() {
+    // Berederen først: har appen slått den av, slås den på før appen blir borte.
+    try {
+      await this.hus.slippVedStopp();
+    } catch (e) {
+      this.error('Kunne ikke slippe berederen:', e.message);
+    }
     this._lagre(true);
   }
 
