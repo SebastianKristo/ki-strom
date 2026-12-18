@@ -286,14 +286,16 @@ class HusKobling {
   }
 
   /**
-   * Energien bilen kan ta i resten av klokketimen uten at varmen må vike: {friKwh, minutterIgjen}
-   * (se Lading.friKwh). Ukjent (null) når motoren ikke har et sikkert timeregnskap.
+   * Energien bilen kan ta i resten av klokketimen uten at varmen må vike, og anslaget for
+   * neste time: {friKwh, minutterIgjen, friNesteKwh} (se Lading.friKwh og Lading.friNesteKwh).
+   * Ukjent (null) når motoren ikke har et sikkert timeregnskap.
    * @param {number} bilensKw effekten motoren har til overs til bilen som jevn effekt (kan være under null)
    */
   static timensEnergi(naa, motorbilde, bilensKw) {
     const minutterIgjen = Lading.minutterIgjen(naa);
     const friKwh = Lading.friKwh(motorbilde && motorbilde.budsjett, minutterIgjen, bilensKw);
-    return friKwh === null ? { friKwh: null, minutterIgjen: null } : { friKwh, minutterIgjen };
+    if (friKwh === null) return { friKwh: null, minutterIgjen: null, friNesteKwh: null };
+    return { friKwh, minutterIgjen, friNesteKwh: Lading.friNesteKwh(motorbilde.budsjett, bilensKw) };
   }
 
   /**

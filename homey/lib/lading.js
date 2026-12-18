@@ -81,8 +81,10 @@ const MIN_PAA_MS = 5 * 60000;
 // står igjen til huset. Lagt tidligere i timen var energien alt brukt når kokeplaten kom, og
 // da var det varmen som måtte vike (simulert: 54 trange minutter på 376 timer med økten
 // slutt fem på hel, 3 med økten slutt ett minutt før hel — og ingen timer over grensen i noen
-// av dem). Økten varer til energien er brukt, og fortsetter ikke inn i neste time uten at den
-// timen har plass til en økt derfra.
+// av dem). Økten varer til energien er brukt, og stoppes uansett ved siste tick før
+// timeskiftet: laderen skal ikke stå på inn i en time det ikke er regnet på (en skylader kan
+// dessuten bruke et halvt minutt på å slå av). Unntaket er når neste time ser ut til å ha plass
+// til laderen hele veien — da går økten rett over i den.
 const DEL_START_MIN = 10;     // en økt må kunne vare minst så lenge for å være verdt en start
 const DEL_START_FORRANG_MIN = 5;   // … og halvparten når batteriet er under minstenivået (det samme som minste på-tid)
 const DEL_SLUTT_MIN = 1;      // økten startes så energien er brukt opp omtrent så lenge før timeskiftet
@@ -200,17 +202,31 @@ class Lading {
   }
 
   /**
+   * Det samme for NESTE klokketime, sett fra slutten av denne: grensen minus det huset ventes å
+   * bruke i en hel time og kvarteret i tillegg. Et anslag (huset ventes å bruke det samme som
+   * nå) som bare avgjør om en økt får gå rett over timeskiftet; den nye timen regnes på nytt
+   * når den begynner.
+   */
+  static friNesteKwh(budsjett, bilensKw) {
+    const b = budsjett;
+    if (!b || b.usikker || !Number.isFinite(b.grense) || !Number.isFinite(b.tillatt_kw) || !Number.isFinite(bilensKw)) return null;
+    const husKw = Math.max(b.tillatt_kw - bilensKw, 0);
+    return Math.round((b.grense - husKw * (1 + DEL_BUFFER_T)) * 1000) / 1000;
+  }
+
+  /**
    * Hva klokketimen ventes å ende på (kWh) når bilen lader en del av timen: grensen, minus det
    * som holdes igjen til huset (kvarteret i friKwh) og de siste minuttene laderen ikke bruker —
-   * eller mindre, når økten ikke rekker å bruke energien før timen er over. Et anslag til
-   * visningen «timen ligger an til», ikke noe det styres etter.
+   * eller mindre, når økten ikke rekker å bruke energien før den stoppes ved timeskiftet. Et
+   * anslag til visningen «timen ligger an til», ikke noe det styres etter.
    */
   static timenMedOkt(budsjett, minutterIgjen, bilensKw, ladeKw) {
     const b = budsjett;
     if (!b || b.usikker || ![b.grense, b.forbrukt, b.tillatt_kw, bilensKw, minutterIgjen].every(Number.isFinite) || !(ladeKw > 0)) return null;
     const husKw = Math.max(b.tillatt_kw - bilensKw, 0);
     const t = Math.max(minutterIgjen, 0) / 60;
-    return Math.round(Math.min(b.forbrukt + (husKw + ladeKw) * t, b.grense - husKw * DEL_BUFFER_T - (ladeKw * DEL_STOPP_MIN) / 60) * 100) / 100;
+    const tLader = Math.max(minutterIgjen - DEL_SLUTT_MIN, 0) / 60;
+    return Math.round(Math.min(b.forbrukt + husKw * t + ladeKw * tLader, b.grense - husKw * DEL_BUFFER_T - (ladeKw * DEL_STOPP_MIN) / 60) * 100) / 100;
   }
 
   /**
@@ -371,13 +387,14 @@ class Lading {
    *   `trangt`: timen er i ferd med å sprekke (motoren er rød eller kritisk) — da stoppes det uten å vente på minste på-tid.
    *   `friKwh`: energien bilen kan ta i resten av klokketimen uten at varmen må vike (det som er
    *   igjen under grensen, minus det huset ventes å bruke — aldri mindre enn et kvarters forbruk),
-   *   og `minutterIgjen` av timen. Brukes bare når `delAvTimen` er slått på.
+   *   og `minutterIgjen` av timen. `friNesteKwh` er anslaget for neste time (Lading.friNesteKwh).
+   *   Brukes bare når `delAvTimen` er slått på.
    * @returns {{handling: string, trinn: number|null, kw: number, forklaring: string}}
    *   handling: ingen | manuell | utilgjengelig | borte | av | start | stopp | hold | endre
    *   `okt: true` når timen har en økt i en del av timen: den går, eller den kommer senere i timen.
    *   `del: true` på starten av en slik økt (bokføres i utfort()).
    */
-  vurder({ ms, ledigKw, pa, maaltKw = null, soc = null, tilkoblet = null, forrang = false, trangt = false, friKwh = null, minutterIgjen = null }) {
+  vurder({ ms, ledigKw, pa, maaltKw = null, soc = null, tilkoblet = null, forrang = false, trangt = false, friKwh = null, minutterIgjen = null, friNesteKwh = null }) {
     const i = this.i;
     const m = this.m;
     const svar = (handling, trinn, kw, forklaring) => ({ handling, trinn, kw, forklaring });
@@ -438,7 +455,9 @@ class Lading {
       // Under minstenivået er også en kort økt verdt det: varmen viker ikke for en lader som
       // ikke får plass som jevn effekt, så det som er til overs i timen, er alt bilen får.
       const minst = forrang ? DEL_START_FORRANG_MIN : DEL_START_MIN;
-      const kanStarteOkt = del && kanMin >= Math.max(minst, minutterIgjen - DEL_SLUTT_MIN);
+      // Så lenge kan en økt vare før den stoppes ved timeskiftet. Den må rekke minstetiden sin.
+      const tidIgjen = del ? minutterIgjen - DEL_SLUTT_MIN : 0;
+      const kanStarteOkt = del && tidIgjen >= minst && kanMin >= tidIgjen;
       const paaLavest = this.bareBryter() ? `${this.kwFor(lavest).toFixed(1)} kW` : `${lavest} A`;
       if (!pa) {
         const ingen = `Ingen ledig effekt (${ledig.toFixed(1)} kW) — ${trengs}.`;
@@ -447,6 +466,9 @@ class Lading {
             return svar('av', null, 0, `Timen har plass til ca. ${Math.floor(kanMin)} min lading, men laderen ble slått av kl. ${kl(m.sist_stoppet)} og hviler til kl. ${kl(m.sist_stoppet + MIN_AV_MS)} før den slås på igjen.`);
           }
           return { ...svar('start', lavest, this.kwFor(lavest), `Timen har plass til ca. ${Math.floor(kanMin)} min lading på ${paaLavest} — starter en økt.${underOkt}`), del: true, okt: true };
+        }
+        if (del && kanMin >= minst && tidIgjen < minst) {
+          return svar('av', null, 0, `${ingen} Timen har plass til ca. ${Math.floor(kanMin)} min lading, men det er for sent i timen til en økt (minst ${minst} min) — venter på neste time.`);
         }
         if (del && kanMin >= minst) {
           // Lang nok, men for tidlig: økten kommer når den rekker timen ut.
@@ -462,9 +484,16 @@ class Lading {
       // Laderen står på. Som økt i en del av timen står den til timens energi er brukt. I en ny
       // time fortsetter den bare hvis den timen har plass til en økt herfra.
       let iOkt = false;
+      let vedSkiftet = false;
       if (del) {
         if (m.del_time === null || (m.del_time !== time && kanStarteOkt)) m.del_time = time;
         iOkt = m.del_time === time && kanMin >= DEL_STOPP_MIN;
+        // Siste tick før timeskiftet: økten stopper her, så laderen ikke står på inn i en time
+        // det ikke er regnet på — unntatt når neste time ser ut til å ha plass til den hele veien.
+        if (iOkt && minutterIgjen <= DEL_SLUTT_MIN) {
+          const nesteMin = Number.isFinite(friNesteKwh) ? (Math.max(friNesteKwh, 0) / this.kwFor(lavest)) * 60 : 0;
+          if (nesteMin < 60 - DEL_SLUTT_MIN) { iOkt = false; vedSkiftet = true; }
+        }
       }
       // Minste på-tid: en lader appen nettopp har slått på, slås ikke av igjen i neste minutt
       // fordi noen satte på en kokeplate. Den går ned til laveste trinn og står der tiden ut.
@@ -483,6 +512,7 @@ class Lading {
         const tokIkke = m.ned_bedt !== null && m.ned_bedt >= siden && m.ned_bedt < ms;
         if (!tokIkke) { m.ned_bedt = ms; return { ...svar('endre', lavest, this.kwFor(lavest), tekst), okt: iOkt }; }
       }
+      if (vedSkiftet) return svar('stopp', null, 0, 'Timen er snart over — økten stopper før timeskiftet og fortsetter når en time har plass.');
       if (del && m.del_time !== null && m.del_time !== time) {
         return svar('stopp', null, 0, `Ny time: økten fra forrige time er over. ${kanMin >= minst ? `Timen har plass til ca. ${Math.floor(kanMin)} min lading senere i timen.` : 'Lader igjen når en time har plass.'}`);
       }

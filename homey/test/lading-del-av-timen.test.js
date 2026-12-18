@@ -48,6 +48,7 @@ function kjor(l, { grense = 5, hus = () => 1.3, reserve = 0.35, minutter = 60, f
     const v = l.vurder({
       ms, ledigKw: Math.max(0, bilensKw), pa, maaltKw: pa ? ladeKw : 0, trangt: hus(n) >= 0.97 * tillatt,
       friKwh: Lading.friKwh({ igjen, tillatt_kw: tillatt }, minutterIgjen, bilensKw), minutterIgjen,
+      friNesteKwh: Lading.friNesteKwh({ grense, tillatt_kw: tillatt }, bilensKw),
     });
     if (v.handling === 'start') pa = true;
     if (v.handling === 'stopp') pa = false;
@@ -180,6 +181,88 @@ test('ny time: økten fortsetter bare hvis den nye timen har plass til en økt d
   const videre = l2.vurder({ ms: kl(18, 0), ledigKw: 7.0, pa: true, maaltKw: 7.4, friKwh: 7.3, minutterIgjen: 60 });
   assert.equal(videre.handling, 'hold');
   assert.equal(l2.m.del_time, kl(18, 0));
+});
+
+test('anslaget for neste time: grensen minus det huset ventes å bruke i en hel time og et kvarter til', () => {
+  // Huset ventes å bruke 1,3 kW (tillatt 5, til overs til bilen 3,7): 5 − 1,3 × 1,25 = 3,375 kWh
+  assert.equal(Lading.friNesteKwh({ grense: 5, tillatt_kw: 5 }, 3.7), 3.375);
+  // Er timen alt for full (bilens andel under null), ventes huset å bruke det som er tillatt og mer til
+  assert.equal(Lading.friNesteKwh({ grense: 5, tillatt_kw: 2 }, -1), 1.25);
+  assert.equal(Lading.friNesteKwh({ grense: 5, tillatt_kw: 5, usikker: true }, 3.7), null);
+  assert.equal(Lading.friNesteKwh(null, 3.7), null);
+  // Koblingen sender det med sammen med timens egen energi
+  const b = { budsjett: { grense: 5, igjen: 3, tillatt_kw: 5, usikker: false } };
+  assert.deepEqual(HusKobling.timensEnergi(kl(17, 30), b, 3.7), { friKwh: 2.025, minutterIgjen: 30, friNesteKwh: 3.375 });
+  assert.deepEqual(HusKobling.timensEnergi(kl(17, 30), { budsjett: { ...b.budsjett, usikker: true } }, 3.7), { friKwh: null, minutterIgjen: null, friNesteKwh: null });
+});
+
+test('økten stopper ved siste tick før timeskiftet: laderen står ikke på inn i en time det ikke er regnet på', () => {
+  const ny = () => { const l = new Lading({}, { ...BRYTER, delAvTimen: true }); l.utfort({ handling: 'start', trinn: 1, del: true }, kl(17, 40)); return l; };
+  // To minutter igjen, og timen har energi til åtte: laderen står på
+  const inn = { ledigKw: 3, pa: true, maaltKw: 7.4, friKwh: 1.0, friNesteKwh: 2.9 };
+  assert.equal(ny().vurder({ ...inn, ms: kl(17, 58), minutterIgjen: 2 }).handling, 'hold');
+  // Siste tick i timen: stopp, selv om det er energi igjen — neste time har bare plass til 23 minutter
+  const v = ny().vurder({ ...inn, ms: kl(17, 59), minutterIgjen: 1 });
+  assert.equal(v.handling, 'stopp');
+  assert.match(v.forklaring, /Timen er snart over — økten stopper før timeskiftet og fortsetter når en time har plass\./);
+  // Også et halvt minutt før (tickene følger ikke klokka), og når anslaget for neste time mangler
+  assert.equal(ny().vurder({ ...inn, ms: kl(17, 59) + 30000, minutterIgjen: 0.5 }).handling, 'stopp');
+  assert.equal(ny().vurder({ ...inn, friNesteKwh: null, ms: kl(17, 59), minutterIgjen: 1 }).handling, 'stopp');
+  // Har neste time plass til laderen hele veien (59 min på 7,4 kW = 7,28 kWh), går økten rett over
+  const l = ny();
+  assert.equal(l.vurder({ ...inn, friNesteKwh: 7.3, ms: kl(17, 59), minutterIgjen: 1 }).handling, 'hold');
+  assert.equal(l.vurder({ ...inn, friKwh: 7.3, friNesteKwh: 7.3, ms: kl(18, 0), minutterIgjen: 60 }).handling, 'hold');
+  // En lader som nettopp er slått på, får stå minste på-tid ut også over timeskiftet
+  const fersk = new Lading({}, { ...BRYTER, delAvTimen: true });
+  fersk.utfort({ handling: 'start', trinn: 1 }, kl(17, 57));
+  const f = fersk.vurder({ ...inn, ms: kl(17, 59), minutterIgjen: 1 });
+  assert.equal(f.handling, 'hold');
+  assert.match(f.forklaring, /slått på kl\. 17:57 og står på til kl\. 18:02/);
+});
+
+test('en økt startes ikke så sent i timen at den ikke rekker minstetiden før timeskiftet', () => {
+  // Åtte minutter igjen, og timen har energi til tretten minutters lading
+  const inn = { ms: kl(17, 52), ledigKw: 1.2, pa: false, maaltKw: 0, friKwh: 1.6, minutterIgjen: 8 };
+  const v = new Lading({}, { ...BRYTER, delAvTimen: true }).vurder(inn);
+  assert.equal(v.handling, 'av');
+  assert.match(v.forklaring, /Timen har plass til ca\. 12 min lading, men det er for sent i timen til en økt \(minst 10 min\) — venter på neste time\./);
+  assert.notEqual(v.okt, true, 'det kommer ingen økt i denne timen');
+  // Elleve minutter igjen rekker akkurat: ti minutter før siste tick
+  assert.equal(new Lading({}, { ...BRYTER, delAvTimen: true }).vurder({ ...inn, ms: kl(17, 49), minutterIgjen: 11 }).handling, 'start');
+  // Under minstenivået holder fem minutter: da startes den med åtte minutter igjen, men ikke med fire
+  const under = new Lading({}, { ...UNDER, delAvTimen: true });
+  assert.equal(under.vurder({ ...inn, forrang: true }).handling, 'start');
+  const sent = new Lading({}, { ...UNDER, delAvTimen: true }).vurder({ ...inn, forrang: true, ms: kl(17, 56), minutterIgjen: 4 });
+  assert.equal(sent.handling, 'av');
+  assert.match(sent.forklaring, /for sent i timen til en økt \(minst 5 min\)/);
+});
+
+test('huset bruker mindre enn ventet mens bilen lader: energien som blir igjen, tas ikke med over timeskiftet', () => {
+  const l = new Lading({}, { ...BRYTER, delAvTimen: true });
+  // Fra tjue på hel faller huset fra 0,6 til 0,2 kW. Økten har da energi igjen når timen er omme.
+  const r = kjor(l, { minutter: 120, hus: (n) => (n % 60 >= 40 ? 0.2 : 0.6) });
+  const stopp = r.logg.filter((x) => x.handling === 'stopp');
+  assert.deepEqual(stopp.map((x) => x.n), [59, 119]);
+  assert.match(stopp[0].tekst, /Timen er snart over — økten stopper før timeskiftet/);
+  assert.ok(!r.paa.includes(60), 'laderen står ikke på i første minutt av den nye timen');
+  assert.ok(!r.logg.some((x) => /Ny time: økten fra forrige time er over/.test(x.tekst)));
+  for (const t of r.timer) assert.ok(t < 5, `timen endte på ${t.toFixed(2)} kWh`);
+});
+
+test('en lader som nesten får plass hele timen, går uten stopp over timeskiftet — uten valget stoppes den fem på hel og hviler et kvarter', () => {
+  const oppsett = { ...BRYTER, fastKw: 3.7 };
+  const hus = { grense: 5.2, hus: () => 0.8, ladeKw: 3.7, minutter: 180 };
+  // Uten valget: fem på hel får ikke 3,7 kW plass som jevn effekt i resten av timen — stopp, og et
+  // kvarters hvile inn i neste time (som da ikke blir full, så det skjer annenhver time)
+  const uten = kjor(new Lading({}, { ...oppsett }), hus);
+  assert.deepEqual(uten.logg.filter((x) => x.handling === 'stopp').map((x) => x.n), [54, 174]);
+  assert.deepEqual(uten.logg.filter((x) => x.handling === 'start').map((x) => x.n), [0, 69]);
+  // Med valget: det som er igjen av timen rekker, og neste time har plass — laderen står på hele veien
+  const med = kjor(new Lading({}, { ...oppsett, delAvTimen: true }), hus);
+  assert.equal(med.logg.filter((x) => x.handling === 'stopp').length, 0);
+  assert.equal(med.paa.length, 180);
+  for (const t of med.timer) naer(t, 4.5, 0.01, 'timen');
+  assert.equal(uten.paa.length, 159);
 });
 
 test('uten et sikkert timeregnskap (måleren svarer ikke) er alt som før: ingen økt', () => {
