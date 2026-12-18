@@ -70,6 +70,7 @@ const TILSTAND = {
   siste_min: null, siste_kort: false, korte: 0, av_timer_foer: 0,
   av_siden: null, slo_av_ms: null, av_varslet: false, frigitt_ms: null,
   aktiv_siden: null, sist_trukket_ms: null, for_lenge: false, taus_siden: null, taus_varslet: false,
+  taus_bedt_ms: null, taus_bedt_ok: false,
   forutsetning_varslet: false, holdt_igjen: null, trekk_start_ms: null,
 };
 
@@ -135,6 +136,37 @@ class Bereder {
   /** Releet er av fordi appen slo det av: slutter appen å styre, må det slås på igjen. */
   maaSlippes(bryter) {
     return bryter === false && Boolean(this.m.slo_av_ms);
+  }
+
+  /**
+   * Releet svarer ikke, og det var appen som sist slo det av. Da vet ingen om berederen får
+   * strøm, og tryggeste tilstand er PÅ: koblingen ber releet slå seg på, så berederens egen
+   * termostat tar over hvis kommandoen når fram. Det ventes litt først, så et relé som er borte
+   * i et par minutter, ikke slås på midt i en planlagt pause. Så lenge releet er taust, bes det
+   * igjen: hvert tiende minutt til kommandoen er tatt imot, deretter én gang i timen.
+   */
+  maaSlippesBlindt(ms) {
+    const m = this.m;
+    const vent = GRENSER.TAUST_SLIPP_MIN * 60000;
+    if (!m.slo_av_ms || m.taus_siden === null || ms - m.taus_siden < vent) return false;
+    const igjen = m.taus_bedt_ok ? GRENSER.TAUST_SLIPP_IGJEN_MIN * 60000 : vent;
+    return m.taus_bedt_ms === null || ms < m.taus_bedt_ms || ms - m.taus_bedt_ms >= igjen;
+  }
+
+  /**
+   * Koblingen har bedt et relé som ikke svarer, om å slå seg på. `ok`: kommandoen ble tatt imot.
+   * Ansvaret (`slo_av_ms`) står: ingen har sett releet på. Returnerer true første gang
+   * kommandoen blir tatt imot i en taus periode — da skal eieren få vite det.
+   */
+  bedtBlindt(ms, ok) {
+    const m = this.m;
+    m.taus_bedt_ms = ms;
+    if (!ok) return false;
+    m.ba_om_paa_ms = ms;
+    if (m.taus_bedt_ok) return false;
+    m.taus_bedt_ok = true;
+    m.logg = m.logg.concat([{ ms, paa: true, grunn: 'releet svarer ikke, og appen hadde slått det av — bedt om PÅ uten å kunne se om det virket' }]).slice(-12);
+    return true;
   }
 
   /** Releet er sluppet på av koblingen. */
@@ -416,14 +448,22 @@ class Bereder {
     // Det er en antakelse til planleggingen, ikke en bekreftelse: `bekreftet_ms` står tom.
     if (m.siste_syklus === null) m.siste_syklus = ms - DOGN_MS;
     if (bryter === null) {
-      if (m.taus_siden === null) m.taus_siden = ms;
+      if (m.taus_siden === null || ms < m.taus_siden) m.taus_siden = ms;
+      // Var det appen som sist slo releet av, er det ikke nok å si at det er taust: da kan
+      // berederen stå uten strøm, og eieren må få vite at releet må ses til.
+      const eget = !m.slo_av_ms ? '' : m.taus_bedt_ok
+        ? ' Det var appen som sist slo releet av. Den har bedt det slå seg på igjen, men kan ikke se om det virket: se etter at releet står på, så berederens egen termostat styrer.'
+        : ' Det var appen som sist slo releet av, og den har ikke fått slått det på igjen: slå det på for hånd, så berederens egen termostat styrer.';
       if (!m.taus_varslet && ms - m.taus_siden >= TIME_MS) {
         m.taus_varslet = true;
-        hendelser.push({ type: 'feil', tekst: 'Releet til berederen har ikke svart på en time. Appen kan verken styre eller følge med på berederen.' });
+        hendelser.push({ type: 'feil', tekst: `Releet til berederen har ikke svart på en time. Appen kan verken styre eller følge med på berederen.${eget}` });
       }
-      return { paa: null, hendelser, bilde: this.bilde(ms, bryter, effektW, kontekst, 'Releet svarer ikke — rører det ikke') };
+      const forklaring = !m.slo_av_ms ? 'Releet svarer ikke — rører det ikke'
+        : m.taus_bedt_ok ? 'Releet svarer ikke. Appen hadde slått det av, og har bedt det slå seg på igjen — uten å kunne se om det virket'
+          : 'Releet svarer ikke. Appen hadde slått det av, og prøver å slå det på igjen';
+      return { paa: null, hendelser, bilde: this.bilde(ms, bryter, effektW, kontekst, forklaring) };
     }
-    m.taus_siden = null; m.taus_varslet = false;
+    m.taus_siden = null; m.taus_varslet = false; m.taus_bedt_ms = null; m.taus_bedt_ok = false;
 
     // Releet er nettopp slått på (av oss, eller av noen andre): en oppvarming har begynt.
     if (bryter && m.siste_bryter !== true) {

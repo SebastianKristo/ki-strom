@@ -35,6 +35,8 @@ const GRENSER = Object.freeze({
   STILLE_TIMER_ETTER_PAASLAG: 48, // på så lenge uten å ha trukket strøm siden påslag: feil
   STILLE_TIMER_ETTER_TREKK: 96, // på så lenge uten å trekke strøm, etter at den sist gjorde det: feil
   EGET_SLIPP_MIN: 15,           // så lenge etter at appen selv slapp releet, kan det tas tilbake
+  TAUST_SLIPP_MIN: 10,          // releet har ikke svart på så lenge etter at appen slo det av: appen ber det slå seg PÅ
+  TAUST_SLIPP_IGJEN_MIN: 60,    // … og ber igjen så ofte etter at kommandoen er tatt imot (til da: hvert tiende minutt)
 });
 
 const TILLIT = Object.freeze({ BEKREFTET: 'bekreftet', ANSLATT: 'anslatt', UKJENT: 'ukjent', FEIL: 'feil' });

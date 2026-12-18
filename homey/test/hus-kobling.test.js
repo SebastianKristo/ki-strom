@@ -8,7 +8,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const kal = require('../lib/kalender');
-const { HusKobling } = require('../kobling/hus');
+const { HusKobling, nesteKlokkeslett } = require('../kobling/hus');
 const { Spotpriser } = require('../lib/spotpris');
 
 const MIN = 60000;
@@ -325,3 +325,148 @@ test('når laderen ble slått av og på overlever en omstart av appen', async ()
   assert.equal(ny.hus.bilde.lading.handling, 'av');
   assert.match(ny.hus.bilde.lading.forklaring, /hviler til kl\. 17:21/);
 });
+
+test('ladestrømmen lar seg ikke sette: laderen slås ikke på, og det prøves igjen', async () => {
+  // Ladestrømmen stilles på en annen enhet enn bryteren, og den tar ikke imot. Den står på 16 A fra før.
+  const app = lagApp({ hus: { lading: { ...LADER, strom: { enhet: 'strom', kap: 'target_current' } } } });
+  app.enheter.strom = {
+    id: 'strom', name: 'strom', available: true, feiler: true, capabilitiesObj: { target_current: { value: 16 } },
+    async setCapabilityValue({ capabilityId, value }) {
+      app.forsok.push(['strom', capabilityId, value]);
+      if (this.feiler) throw new Error('tok ikke imot');
+      app.skrevet.push(['strom', capabilityId, value]);
+      this.capabilitiesObj[capabilityId].value = value;
+    },
+  };
+  // 1,5 kW ledig: plass til 6 A (1,38 kW), ikke til de 16 A (3,68 kW) laderen står på
+  const r = await runde(app, NAA, { ledig: 1.5 });
+  assert.equal(r.lading.handling, 'start');
+  assert.deepEqual(app.forsok, [['strom', 'target_current', 6]], 'bryteren er ikke rørt');
+  assert.equal(app.enheter.lader.capabilitiesObj.onoff.value, false);
+  assert.equal(app.hus.lading.m.satt_trinn, null, 'ingenting er bokført som utført');
+  assert.equal(app.hus.lading.m.sist_startet, null);
+  // Neste minutt prøves det igjen
+  await runde(app, NAA + MIN, { ledig: 1.5 });
+  assert.deepEqual(app.forsok, [['strom', 'target_current', 6], ['strom', 'target_current', 6]]);
+  assert.deepEqual(app.skrevet, []);
+  // Ladestrømmen tar imot: da slås laderen på, og starten bokføres
+  app.enheter.strom.feiler = false;
+  await runde(app, NAA + 2 * MIN, { ledig: 1.5 });
+  assert.deepEqual(app.skrevet, [['strom', 'target_current', 6], ['lader', 'onoff', true]]);
+  assert.equal(app.hus.lading.m.satt_trinn, 6);
+  assert.equal(app.hus.lading.m.sist_startet, NAA + 2 * MIN);
+});
+
+test('«resten» av huset er ikke ren når bilen lader uten å være målt, eller laderen ikke svarer', async () => {
+  // Med egen måling: det bilen trekker, er målt og holdt utenfor
+  const maalt = lagApp({ hus: { lading: { ...LADER } } });
+  sett(maalt, 'lader', 'onoff', true); sett(maalt, 'lader', 'measure_power', 2300);
+  Object.assign(maalt.hus.lading.m, { satt_trinn: 10, sist_endret: NAA - 30 * MIN });
+  let r = await maalt.hus.tick(NAA, maalt.enheter, 'gronn');
+  assert.deepEqual([r.annetStyrtW, r.rentAnnet], [2300, true]);
+  // Laderen faller ut: ingenting trekkes fra, og ingen vet om bilen lader
+  maalt.enheter.lader.available = false;
+  r = await maalt.hus.tick(NAA + MIN, maalt.enheter, 'gronn');
+  assert.deepEqual([r.annetStyrtW, r.rentAnnet], [0, false]);
+
+  // Uten effektmåler: det som trekkes fra mens bilen lader, er et anslag
+  const uten = lagApp({ hus: { lading: { ...LADER, effekt: null } } });
+  r = await uten.hus.tick(NAA, uten.enheter, 'gronn');
+  assert.deepEqual([r.annetStyrtW, r.rentAnnet], [0, true], 'laderen er av: ingenting umålt');
+  sett(uten, 'lader', 'onoff', true);
+  Object.assign(uten.hus.lading.m, { satt_trinn: 10, sist_endret: NAA - 30 * MIN });
+  r = await uten.hus.tick(NAA + MIN, uten.enheter, 'gronn');
+  assert.deepEqual([r.annetStyrtW, r.rentAnnet], [2300, false], 'anslaget for 10 A trekkes fra, men det er ikke målt');
+
+  // Egen måler som har falt ut: samme sak
+  const ute = lagApp({ hus: { lading: { ...LADER, effekt: { enhet: 'maaler', kap: 'measure_power' } } } });
+  sett(ute, 'lader', 'onoff', true); sett(ute, 'maaler', 'measure_power', 2300);
+  Object.assign(ute.hus.lading.m, { satt_trinn: 10, sist_endret: NAA - 30 * MIN });
+  assert.equal((await ute.hus.tick(NAA, ute.enheter, 'gronn')).rentAnnet, true);
+  ute.enheter.maaler.available = false;
+  assert.equal((await ute.hus.tick(NAA + MIN, ute.enheter, 'gronn')).rentAnnet, false);
+
+  // Automatikken av: appen styrer ikke bilen, så den hører til det appen ikke styrer
+  const manuell = lagApp({ hus: { lading: { ...LADER, effekt: null, automatikk: false } } });
+  sett(manuell, 'lader', 'onoff', true);
+  r = await manuell.hus.tick(NAA, manuell.enheter, 'gronn');
+  assert.deepEqual([r.annetStyrtW, r.rentAnnet], [0, true]);
+});
+
+test('en bevegelsessensor som har falt ut mens den viste bevegelse, holder ikke håndklevarmeren på og lærer ikke bort vaner', async () => {
+  const oppsett = { hanklevarmer: { styr: true, bryter: { enhet: 'varmer', kap: 'onoff' }, naervaer: { enhet: 'sensor', kap: 'alarm_motion' }, laerVaner: true, etterMin: 60 } };
+  const lag = () => {
+    const app = lagApp({ hus: oppsett });
+    const enhet = (id, kap) => ({
+      id, name: id, available: true, capabilitiesObj: Object.fromEntries(Object.entries(kap).map(([k, v]) => [k, { value: v }])),
+      async setCapabilityValue({ capabilityId, value }) { app.forsok.push([id, capabilityId, value]); if (this.available === false) throw new Error('svarer ikke'); app.skrevet.push([id, capabilityId, value]); this.capabilitiesObj[capabilityId].value = value; },
+    });
+    app.enheter.varmer = enhet('varmer', { onoff: false });
+    app.enheter.sensor = enhet('sensor', { alarm_motion: false });
+    return app;
+  };
+  // Kl. 13:00 en mandag: utenfor morgen- og kveldsvinduet
+  const kl13 = kal.osloTilUtc(2026, 11, 23, 13, 0);
+  const app = lag();
+  await app.hus.tick(kl13, app.enheter, 'gronn');
+  assert.equal(app.hus.bilde.hanklevarmer.onsket, false);
+  // Sensoren faller ut mens den viser bevegelse
+  sett(app, 'sensor', 'alarm_motion', true);
+  app.enheter.sensor.available = false;
+  for (let n = 1; n <= 180; n++) await app.hus.tick(kl13 + n * MIN, app.enheter, 'gronn');
+  assert.equal(app.hus.bilde.hanklevarmer.onsket, false, 'det sensoren sist meldte, er ikke bevegelse nå');
+  assert.deepEqual(app.skrevet, []);
+  assert.deepEqual(Object.keys(app.hus.tilstand.hanklevarmer.vaner || {}), [], 'ingen vaner lært av en sensor som ikke svarer');
+  // En sensor som svarer og viser bevegelse, virker som før
+  const frisk = lag();
+  sett(frisk, 'sensor', 'alarm_motion', true);
+  await frisk.hus.tick(kl13, frisk.enheter, 'gronn');
+  assert.equal(frisk.hus.bilde.hanklevarmer.onsket, true);
+  assert.deepEqual(frisk.skrevet, [['varmer', 'onoff', true]]);
+
+  // Håndklevarmeren selv svarer ikke: den røres ikke, og det som står igjen leses ikke som «på»
+  const taus = lag();
+  sett(taus, 'sensor', 'alarm_motion', true);
+  taus.enheter.varmer.available = false;
+  await taus.hus.tick(kl13, taus.enheter, 'gronn');
+  assert.deepEqual(taus.forsok, [], 'ingenting forsøkt skrevet til en enhet som ikke svarer');
+});
+
+test('hvem som er hjemme leses fortsatt fra en sporing som har falt ut: huset går ikke i bortemodus av den grunn', async () => {
+  const app = lagApp({ hus: { personer: [{ key: 'a', navn: 'A', kilde: { type: 'enhet', id: 'sporing', kap: 'onoff' } }] } });
+  app.enheter.sporing = { id: 'sporing', name: 'sporing', available: true, capabilitiesObj: { onoff: { value: true } } };
+  await app.hus.tick(NAA, app.enheter, 'gronn');
+  assert.equal(app.hus.bilde.personer[0].hjemme, true);
+  app.enheter.sporing.available = false;
+  for (let n = 1; n <= 120; n++) await app.hus.tick(NAA + n * MIN, app.enheter, 'gronn');
+  assert.equal(app.hus.bilde.personer[0].hjemme, true, 'sist kjente svar gjelder til sporingen svarer igjen');
+  assert.equal(app.hus.hus.t.borte_siden, null);
+});
+
+// ----------------------------------------------------------------------
+//  Klokkeslett
+// ----------------------------------------------------------------------
+test('neste klokkeslett regnes i kalenderdager: natta før sommertid hoppes det ikke over en dag', (t) => {
+  // Vanlig dag
+  assert.equal(nesteKlokkeslett('18:00', NAA), kal.osloTilUtc(2026, 11, 23, 18, 0));
+  assert.equal(nesteKlokkeslett('07:00', NAA), kal.osloTilUtc(2026, 11, 24, 7, 0));
+  assert.equal(nesteKlokkeslett('17:00', NAA), kal.osloTilUtc(2026, 11, 24, 17, 0), 'akkurat nå er ikke «neste»');
+  // Lørdag 27. mars 2027 kl. 23:30: klokka stilles fram i natt, og døgnet er 23 timer
+  const foerSommertid = kal.osloTilUtc(2027, 3, 27, 23, 30);
+  assert.equal(nesteKlokkeslett('07:00', foerSommertid), kal.osloTilUtc(2027, 3, 28, 7, 0));
+  assert.equal(nesteKlokkeslett('23:45', foerSommertid), kal.osloTilUtc(2027, 3, 27, 23, 45));
+  assert.equal(nesteKlokkeslett('00:15', foerSommertid), kal.osloTilUtc(2027, 3, 28, 0, 15));
+  // Lørdag 30. oktober 2027 kl. 23:30: klokka stilles tilbake i natt, og døgnet er 25 timer
+  const foerVintertid = kal.osloTilUtc(2027, 10, 30, 23, 30);
+  assert.equal(nesteKlokkeslett('07:00', foerVintertid), kal.osloTilUtc(2027, 10, 31, 7, 0));
+  // Månedsskifte og årsskifte
+  assert.equal(nesteKlokkeslett('06:00', kal.osloTilUtc(2026, 12, 31, 22, 0)), kal.osloTilUtc(2027, 1, 1, 6, 0));
+  assert.throws(() => nesteKlokkeslett('25:00', NAA), /Ugyldig klokkeslett/);
+
+  // Gjennom Flow-handlingen «pause ladingen til kl.»
+  t.mock.timers.enable({ apis: ['Date'], now: foerSommertid });
+  const app = lagApp({ hus: { lading: { ...LADER } } });
+  app.hus.ladehandling('pause', { tid: '07:00' });
+  assert.equal(app.hus.lading.m.modus.tilMs, kal.osloTilUtc(2027, 3, 28, 7, 0));
+});
+

@@ -268,3 +268,125 @@ test('det berederen trekker, regnes med i timen — én gang', async () => {
   const u = await uten.hus.tick(naa, uten.enheter, 'gronn');
   assert.deepEqual([u.reservertKw, u.annetStyrtW, u.berederW], [0, 0, null]);
 });
+
+// ----------------------------------------------------------------------
+//  Et relé Homey melder som utilgjengelig
+// ----------------------------------------------------------------------
+test('et relé Homey melder som utilgjengelig, leses ikke: det det sist meldte, er ikke en måling', async () => {
+  const app = lagApp();
+  let naa = kal.osloTilUtc(2026, 11, 23, 13, 0);
+  app.hus.bereder.m.bekreftet_ms = naa - 10 * TIME;
+  app.hus.bereder.m.siste_syklus = naa - 10 * TIME;
+  const tick = async () => { naa += MIN; return app.hus.tick(naa, app.enheter, 'gronn'); };
+  // Elementet varmer: 2 kW måles, og tas ut av husets øvrige forbruk
+  app.enheter.vvb.capabilitiesObj.measure_power.value = 2000;
+  let r;
+  for (let n = 0; n < 3; n++) r = await tick();
+  assert.deepEqual([r.annetStyrtW, r.berederW, r.rentAnnet], [2000, 2000, true]);
+
+  // Releet faller ut. «På» og «2000 W» står igjen som det sist meldte.
+  app.enheter.vvb.available = false;
+  r = await tick();
+  assert.deepEqual([r.annetStyrtW, r.berederW, r.reservertKw], [0, null, 0], 'de 2000 W er ikke en måling lenger');
+  assert.equal(r.rentAnnet, false, 'ingen vet hva berederen trekker: «resten» er ikke bare det appen ikke styrer');
+  assert.equal(app.hus.bilde.bereder.status, 'Svarer ikke');
+  assert.equal(app.hus.bilde.bereder.tillit, 'ukjent');
+  assert.match(app.hus.bilde.bereder.forklaring, /Releet svarer ikke — rører det ikke/);
+
+  // Femten timer senere: appen har sagt fra om releet — ikke stilt en diagnose på tall ingen har målt
+  for (let n = 0; n < 15 * 60; n++) await tick();
+  assert.equal(app.varsler.length, 1, app.varsler.join(' | '));
+  assert.match(app.varsler[0], /Releet til berederen har ikke svart på en time/);
+  assert.doesNotMatch(app.varsler[0], /Det var appen som sist slo releet av/);
+  assert.deepEqual(app.skrevet, [], 'releet sto på: det røres ikke');
+});
+
+test('appen har slått releet av, og så svarer det ikke: appen ber det slå seg på igjen, og sier fra', async () => {
+  const { app, tick } = await slaattAvAvAppen();
+  app.enheter.vvb.available = false;                      // «av» står igjen som det sist meldte
+  await tick(10);
+  assert.deepEqual(app.skrevet, [], 'et relé som er borte i noen minutter, slås ikke på midt i en planlagt pause');
+  assert.match(app.hus.bilde.bereder.forklaring, /Appen hadde slått det av, og prøver å slå det på igjen/);
+  await tick();
+  assert.deepEqual(app.skrevet, [['vvb', 'onoff', true]]);
+  assert.equal(app.varsler.length, 1);
+  assert.match(app.varsler[0], /svarer ikke, og det var appen som sist slo det av\. Appen har bedt det slå seg på igjen, men kan ikke se om det virket/);
+  assert.ok(app.hus.bereder.m.slo_av_ms, 'ansvaret står: ingen har sett releet på');
+  assert.match(app.hus.bereder.m.logg.at(-1).grunn, /releet svarer ikke, og appen hadde slått det av/);
+  assert.match(app.hus.bilde.bereder.forklaring, /har bedt det slå seg på igjen — uten å kunne se om det virket/);
+
+  // En time uten svar: eieren får vite at releet må ses til. Kommandoen gjentas én gang i timen.
+  await tick(50);
+  assert.equal(app.varsler.length, 2);
+  assert.match(app.varsler[1], /ikke svart på en time.*Det var appen som sist slo releet av\. Den har bedt det slå seg på igjen, men kan ikke se om det virket: se etter at releet står på/);
+  assert.equal(app.skrevet.length, 1, 'tatt imot én gang: da bes det ikke igjen hvert tiende minutt');
+  await tick(60);
+  assert.equal(app.skrevet.length, 2, 'bedt om PÅ på nytt én gang i timen');
+  assert.ok(app.skrevet.every(([id, kap, v]) => id === 'vvb' && kap === 'onoff' && v === true));
+  assert.equal(app.varsler.length, 2, 'ikke flere varsler om det samme');
+
+  // Releet svarer igjen, og står på: oppvarmingen får gå ferdig, og ansvaret er over
+  app.enheter.vvb.available = true;
+  app.enheter.vvb.capabilitiesObj.measure_power.value = 2000;
+  app.skrevet.length = 0;
+  await tick(10);
+  assert.deepEqual(app.skrevet, [], 'en oppvarming avbrytes ikke');
+  assert.equal(app.hus.bereder.m.slo_av_ms, null);
+  assert.notEqual(app.hus.bilde.bereder.status, 'Svarer ikke');
+});
+
+test('kommandoen ble tatt imot, men releet står av når det svarer igjen: ansvaret står, og releet slippes som ellers', async () => {
+  const { app, tick } = await slaattAvAvAppen();
+  app.enheter.vvb.available = false;
+  await tick(11);
+  assert.deepEqual(app.skrevet, [['vvb', 'onoff', true]]);
+  // Homey tok imot kommandoen, men den nådde aldri releet
+  app.enheter.vvb.capabilitiesObj.onoff.value = false;
+  app.enheter.vvb.available = true;
+  app.skrevet.length = 0;
+  await tick(2);
+  assert.ok(app.hus.bereder.m.slo_av_ms, 'det er fortsatt appen som har slått releet av');
+  app.motorinnst.skygge = true;
+  await tick();
+  assert.deepEqual(app.skrevet, [['vvb', 'onoff', true]], 'slutter appen å styre, slås releet på');
+});
+
+test('releet svarer ikke og tar ikke imot kommandoen: appen prøver igjen, og eieren får vite at det må slås på for hånd', async () => {
+  const { app, tick } = await slaattAvAvAppen();
+  app.enheter.vvb.available = false;
+  app.enheter.vvb.feiler = true;
+  await tick(65);
+  assert.deepEqual(app.skrevet, []);
+  assert.equal(app.varsler.length, 1, app.varsler.join(' | '));
+  assert.match(app.varsler[0], /ikke svart på en time.*Det var appen som sist slo releet av, og den har ikke fått slått det på igjen: slå det på for hånd/);
+  assert.ok(app.hus.bereder.m.slo_av_ms);
+  // Kommandoen går gjennom ved et senere forsøk
+  app.enheter.vvb.feiler = false;
+  await tick(10);
+  assert.deepEqual(app.skrevet, [['vvb', 'onoff', true]]);
+  assert.equal(app.varsler.length, 2);
+  assert.match(app.varsler[1], /Appen har bedt det slå seg på igjen/);
+});
+
+test('skyggemodus mens releet er taust: et relé appen har slått av, bes likevel om å slå seg på', async () => {
+  const { app, tick } = await slaattAvAvAppen();
+  app.enheter.vvb.available = false;
+  app.motorinnst.skygge = true;
+  await tick(11);
+  assert.deepEqual(app.skrevet, [['vvb', 'onoff', true]]);
+});
+
+test('et relé eieren selv har slått av, røres ikke når det slutter å svare', async () => {
+  const app = lagApp();
+  let naa = kal.osloTilUtc(2026, 11, 23, 13, 0);
+  app.hus.bereder.m.bekreftet_ms = naa - 10 * TIME;
+  app.hus.bereder.m.siste_syklus = naa - 10 * TIME;
+  app.enheter.vvb.capabilitiesObj.onoff.value = false;
+  app.enheter.vvb.available = false;
+  for (let n = 0; n < 130; n++) { naa += MIN; await app.hus.tick(naa, app.enheter, 'gronn'); }
+  assert.deepEqual(app.skrevet, []);
+  assert.equal(app.varsler.length, 1);
+  assert.match(app.varsler[0], /ikke svart på en time/);
+  assert.doesNotMatch(app.varsler[0], /Det var appen/);
+});
+

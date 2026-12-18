@@ -12,9 +12,11 @@ const { osloDeler, osloTilUtc } = require('../lib/kalender');
 function nesteKlokkeslett(tid, naa) {
   const [time, minutt] = String(tid || '').split(':').map(Number);
   if (!(time >= 0 && time <= 23) || !(minutt >= 0 && minutt <= 59)) throw new Error(`Ugyldig klokkeslett: ${tid}`);
+  // Kalenderdager, ikke døgn på 24 timer: natta før sommertid er døgnet 23 timer, og da hoppet
+  // «07:00» sett fra kl. 23:30 over en hel dag.
+  const d = osloDeler(naa);
   for (const dogn of [0, 1, 2]) {
-    const d = osloDeler(naa + dogn * 24 * 3600000);
-    const ms = osloTilUtc(d.aar, d.mnd, d.dag, time, minutt);
+    const ms = osloTilUtc(d.aar, d.mnd, d.dag + dogn, time, minutt);
     if (ms > naa) return ms;
   }
   return naa + 24 * 3600000;
@@ -109,10 +111,21 @@ class HusKobling {
   // ------------------------------------------------------------------
   //  Lesing
   // ------------------------------------------------------------------
-  static verdi(enheter, kilde) {
+  /**
+   * Det en enhet melder, eller null. En enhet Homey melder som utilgjengelig, har ikke svart: det
+   * som står igjen på den, er det siste den meldte før den falt ut — ikke en måling. For releet og
+   * effektmåleren til berederen ville et gammelt tall blitt lest som at berederen står på og
+   * varmer (eller ikke), uten at noen vet det. Da er svaret null: «svarer ikke».
+   *
+   * `ogsaaGammel` gir det sist meldte likevel. Det brukes der et gammelt svar er tryggere enn
+   * ikke noe svar: bilens batterinivå og «tilkoblet» (se _ladermaalinger), og hvem som er hjemme
+   * (en sporing som faller ut, skal verken sende huset i bortemodus eller ønske velkommen hjem).
+   */
+  static verdi(enheter, kilde, ogsaaGammel = false) {
     if (!kilde || !kilde.enhet) return null;
     const e = enheter[kilde.enhet];
-    const k = e && e.capabilitiesObj && e.capabilitiesObj[kilde.kap];
+    if (!e || (e.available === false && !ogsaaGammel)) return null;
+    const k = e.capabilitiesObj && e.capabilitiesObj[kilde.kap];
     return k && k.value !== undefined ? k.value : null;
   }
 
@@ -129,7 +142,7 @@ class HusKobling {
       let v = null;
       if (k.type === 'bruker' && brukere[k.id]) v = brukere[k.id].present;
       else if (k.type === 'variabel' && variabler[k.id]) v = variabler[k.id].value;
-      else if (k.type === 'enhet') v = HusKobling.verdi(enheter, { enhet: k.id, kap: k.kap });
+      else if (k.type === 'enhet') v = HusKobling.verdi(enheter, { enhet: k.id, kap: k.kap }, true);
       ut[p.key] = v === true || v === 'home' || v === 'on' ? true : v === false || v === 'not_home' || v === 'off' ? false : null;
     }
     return ut;
@@ -197,6 +210,15 @@ class HusKobling {
           hendelser.push({ type: 'bereder_sluppet', varsle: true, tekst: `Appen styrer ikke lenger berederen (${hvorfor}). Releet er slått på, så berederens egen termostat styrer.` });
         }
       }
+      // Releet svarer ikke, og det var appen som sist slo det av: da vet ingen om berederen får
+      // strøm. Appen ber releet slå seg PÅ (tryggeste tilstand), også i skyggemodus og med
+      // styringen av — det er appens eget av-slag som ryddes opp. Ansvaret står til releet er sett på.
+      if (bryter === null && this.bereder.maaSlippesBlindt(naa)) {
+        const ok = await this._slipp(enheter[innst.vvb.bryter.enhet], innst.vvb.bryter, naa, 'releet svarer ikke', false);
+        if (this.bereder.bedtBlindt(naa, ok)) {
+          hendelser.push({ type: 'bereder_sluppet', varsle: true, tekst: 'Releet til berederen svarer ikke, og det var appen som sist slo det av. Appen har bedt det slå seg på igjen, men kan ikke se om det virket før releet svarer. Se etter at det står på.' });
+        }
+      }
       const r = this.bereder.tick({ ms: naa, bryter, effektW, spot: this.app.spot, kontekst });
       hendelser.push(...r.hendelser);
       berederbilde = r.bilde;
@@ -236,6 +258,10 @@ class HusKobling {
     if (this.lading.konfigurert()) {
       const l = this._ladermaalinger(enheter, innst.lading);
       annetStyrtW += this.lading.styrtW(l.pa, l.maaltKw);
+      // Styrer appen laderen, og bilen lader uten at det måles (ingen måler, eller måleren har
+      // falt ut), trekkes bare et anslag fra. Svarer ikke laderen, trekkes ingenting fra, og
+      // ingen vet om bilen lader. I begge tilfeller er «resten» ikke bare det appen ikke styrer.
+      if (this.lading.i.automatikk && (l.pa === null || (l.pa && l.maaltKw === null))) umaaltStyrt = true;
       // Under minstenivået går bilen foran varmen. Plassen til laveste trinn meldes for seg:
       // motoren holder den av bare når bilen faktisk får ladet med den (se Motor.fordel).
       this.ladeForrangKw = this.lading.forrang({ ms: naa, ...l });
@@ -269,12 +295,12 @@ class HusKobling {
    * gått uten øvre grense, eller startet for en bil som sist meldte at den ikke sto i laderen.
    */
   _ladermaalinger(enheter, l) {
-    const tall = (kilde) => { const v = HusKobling.verdi(enheter, kilde); return v === null || !Number.isFinite(Number(v)) ? null : Number(v); };
-    const jaNei = (kilde) => { const v = HusKobling.verdi(enheter, kilde); return v === null ? null : Boolean(v); };
+    const tall = (kilde, gammel = false) => { const v = HusKobling.verdi(enheter, kilde, gammel); return v === null || !Number.isFinite(Number(v)) ? null : Number(v); };
+    const jaNei = (kilde, gammel = false) => { const v = HusKobling.verdi(enheter, kilde, gammel); return v === null ? null : Boolean(v); };
     const faltUt = (kilde) => Boolean(kilde && kilde.enhet && enheter[kilde.enhet] && enheter[kilde.enhet].available === false);
     const maalerUte = faltUt(l.effekt);
-    const w = maalerUte ? null : tall(l.effekt);
-    return { pa: faltUt(l.bryter) ? null : jaNei(l.bryter), maaltKw: w === null ? null : w / 1000, maalerUte, soc: tall(l.soc), tilkoblet: l.tilkoblet && l.tilkoblet.enhet ? jaNei(l.tilkoblet) : null };
+    const w = tall(l.effekt);
+    return { pa: jaNei(l.bryter), maaltKw: w === null ? null : w / 1000, maalerUte, soc: tall(l.soc, true), tilkoblet: l.tilkoblet && l.tilkoblet.enhet ? jaNei(l.tilkoblet, true) : null };
   }
 
   /**
@@ -302,7 +328,9 @@ class HusKobling {
       const v = this.lading.vurder({ ms: naa, ledigKw: Math.max(0, igjen + forrangKw), forrang: underMinste, ...l });
       let skrevet = true;
       if ((v.handling === 'start' || v.handling === 'endre') && !this.lading.bareBryter()) skrevet = await this._bryter(enheter, innst.lading.strom, v.trinn, 'lading_strom', naa, true);
-      if (v.handling === 'start') skrevet = (await this._bryter(enheter, innst.lading.bryter, true, 'lading', naa, true)) && skrevet;
+      // Lot ikke ladestrømmen seg sette, slås ikke laderen på: da ville den startet på strømmen
+      // den sist sto på (kanskje 16 A når det var plass til 6). Det prøves igjen i neste tick.
+      if (v.handling === 'start' && skrevet) skrevet = await this._bryter(enheter, innst.lading.bryter, true, 'lading', naa, true);
       if (v.handling === 'stopp') skrevet = await this._bryter(enheter, innst.lading.bryter, false, 'lading', naa, true);
       if (skrevet) this.lading.utfort(v, naa);
       const md = this.lading.modus(naa);
@@ -540,4 +568,4 @@ class HusKobling {
   }
 }
 
-module.exports = { HusKobling };
+module.exports = { HusKobling, nesteKlokkeslett };

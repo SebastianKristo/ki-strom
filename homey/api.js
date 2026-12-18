@@ -171,7 +171,7 @@ module.exports = {
 
   /** body: { tid } — «HH:MM» (neste gang det inntreffer) eller et tidspunkt i millisekunder. */
   async hjemkomst({ homey, body }) {
-    const svar = { hjemkomst: homey.app.hus.settHjemkomst(body.tid) };
+    const svar = { hjemkomst: homey.app.hus.settHjemkomst((body || {}).tid) };
     await homey.app.regnNaa();
     return svar;
   },
