@@ -29,6 +29,7 @@ class MotorKobling {
     // Målevinduene til den nattlige omregningen: store, så de lagres for seg og sjeldnere.
     this.historikk = this.homey.settings.get('motor_historikk') || {};
     this.historikkLagret = Date.now();
+    this.ryddetVedStart = this._ryddLagredeSoner();
     this.motor = new Motor(this.tilstand, this.innstillinger(), this.historikk);
     this.tilstand.reservasjoner = this.tilstand.reservasjoner || {};
     this.reservasjoner = new Reservasjoner(this.tilstand.reservasjoner);
@@ -77,15 +78,128 @@ class MotorKobling {
     return { ...STANDARD, ...(this.homey.settings.get('motor') || {}) };
   }
 
-  /** Lagre endringer i motorens innstillinger (bare nøklene som er med). */
+  /**
+   * Lagre endringer i motorens innstillinger (bare nøklene som er med).
+   *
+   * Svaret er innstillingene slik de ble lagret. Ble en romtemperatur avvist, følger det med
+   * som `rettet`, så den som sendte kan si fra: [{rom, navn, felt, mottatt, lagret}].
+   */
   settInnstillinger(endringer) {
-    const ny = { ...this.innstillinger() };
+    const foer = this.innstillinger();
+    const ny = { ...foer };
     for (const k of Object.keys(STANDARD).concat(['ute'])) {
       if (endringer && Object.prototype.hasOwnProperty.call(endringer, k)) ny[k] = endringer[k];
     }
+    const { soner, rettet } = this.ryddSoner(ny.soner, foer.soner);
+    ny.soner = soner;
     this.homey.settings.set('motor', ny);
     this.motor.settInnstillinger(ny);
-    return ny;
+    // Den som sendte rommene, får rettelsene i svaret. Ble noe som alt var lagret rettet uten at
+    // rommene ble sendt (en Flow, veiviseren), sies det i tidslinjen.
+    const sendteRom = Boolean(endringer) && Object.prototype.hasOwnProperty.call(endringer, 'soner');
+    this._meldRettet(rettet, !sendteRom);
+    return rettet.length ? { ...ny, rettet } : ny;
+  }
+
+  /**
+   * Romtemperaturer lagret av en eldre versjon kan være ugyldige: et tømt felt ble lagret som 0.
+   * De ryddes når appen starter, etter samme regel som når noe lagres, og det sies fra i
+   * tidslinjen. Kalles før motoren får innstillingene.
+   */
+  _ryddLagredeSoner() {
+    const lagret = this.homey.settings.get('motor');
+    if (!lagret || !Array.isArray(lagret.soner)) return [];
+    const { soner, rettet } = this.ryddSoner(lagret.soner, lagret.soner);
+    if (!rettet.length) return [];
+    this.homey.settings.set('motor', { ...lagret, soner });
+    this._meldRettet(rettet, true);
+    return rettet;
+  }
+
+  /** Rettelsene i appens logg, og (når ingen har fått dem i et svar) som ett varsel i tidslinjen. */
+  _meldRettet(rettet, varsle) {
+    if (!rettet.length) return;
+    if (typeof this.app.log === 'function') {
+      for (const r of rettet) this.app.log(`Innstillinger: ${r.navn} – ${r.felt}${r.termostat ? ` (${r.termostat})` : ''}: ${JSON.stringify(r.mottatt)} ble ikke lagret, står på ${JSON.stringify(r.lagret)}`);
+    }
+    const varsler = this.homey.notifications;
+    if (!varsle || !varsler || typeof varsler.createNotification !== 'function') return;
+    const f = rettet[0];
+    const hva = { dag: 'dagtemperaturen', natt: 'nattemperaturen', forskyvning: 'termostatjusteringen', soner: 'rommene' }[f.felt] || f.felt;
+    const tall = (v) => String(v).replace('.', ',');
+    const var_ = typeof f.mottatt === 'number' ? tall(f.mottatt) : f.mottatt === null || f.mottatt === '' ? 'tomt' : JSON.stringify(f.mottatt);
+    const tekst = f.felt === 'soner' ? 'Rommene som var lagret, kunne ikke leses.'
+      : `${f.navn}: ${hva} som var lagret (${var_}), kan ikke stemme. Den står nå på ${tall(f.lagret)} °C${rettet.length > 1 ? ` (og ${rettet.length - 1} til)` : ''}. Se over under «Varme».`;
+    Promise.resolve(varsler.createNotification({ excerpt: `Strømstyrer: ${tekst}` })).catch(() => {});
+  }
+
+  /**
+   * Romtemperaturene går rett til termostatene, så en verdi som ikke kan stemme lagres aldri —
+   * uansett om den kommer fra skjemaet, en Flow eller API-et. Et tømt tallfelt blir 0 hos den
+   * som sender, og 0 °C ville styrt rommet mot termostatens laveste temperatur.
+   *
+   * Dag og natt må være tall fra 5 til 35 °C: de samme grensene som brukes når en termostat
+   * ikke oppgir sine egne (se skrivingen i `_skriv`). Ellers beholder rommet den gyldige verdien
+   * det hadde. Hadde det ingen gyldig verdi, men et tall under frostsikringen (som 0 fra et tømt
+   * felt), holdes frostsikringen, 5 °C: dit ble termostaten alt styrt, og en opprydding gjør
+   * aldri et rom varmere enn det ble holdt. Ellers brukes det programmet bruker når feltet
+   * mangler (21 °C om dagen, to grader under dagen om natten). Forskyvningen per termostat må
+   * ligge fra −5 til 5 °C; ellers beholdes den forrige, eller den fjernes. Et felt som mangler,
+   * lagres ikke som noe annet.
+   *
+   * @param {*} soner rommene som skal lagres
+   * @param {*} forrige rommene slik de var lagret
+   * @returns {{soner: object[], rettet: object[]}}
+   */
+  ryddSoner(soner, forrige) {
+    const LAVEST = 5;
+    const HOYEST = 35;
+    const STORSTE_FORSKYVNING = 5;
+    const STANDARD_DAG = 21;
+    const NATT_UNDER_DAG = 2;
+    const rettet = [];
+    const gamle = Array.isArray(forrige) ? forrige : [];
+    if (!Array.isArray(soner)) {
+      rettet.push({ rom: null, navn: 'Rommene', felt: 'soner', mottatt: soner === undefined ? null : soner, lagret: `${gamle.length} rom som før` });
+      return { soner: gamle, rettet };
+    }
+    const tall = (v) => (typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN);
+    const innenfor = (v, lav, hoy) => { const n = tall(v); return Number.isFinite(n) && n >= lav && n <= hoy; };
+    // Det rommet hadde fra før: den gyldige verdien, eller frostsikring når programmet har lest
+    // verdien som et tall under den (programmet leser med Number(), så også null og '' er 0).
+    const fraFoer = (v) => {
+      if (innenfor(v, LAVEST, HOYEST)) return tall(v);
+      return v !== undefined && Number.isFinite(Number(v)) && Number(v) < LAVEST ? LAVEST : null;
+    };
+    const gammelt = new Map(gamle.filter((s) => s && s.key).map((s) => [s.key, s]));
+    const ut = soner.map((s) => {
+      if (!s || typeof s !== 'object' || Array.isArray(s)) return s;      // ikke et rom: motoren hopper over det
+      const foer = gammelt.get(s.key) || {};
+      const navn = String(s.navn || s.key || 'Rom');
+      const ny = { ...s };
+      for (const felt of ['dag', 'natt']) {
+        if (ny[felt] === undefined) continue;
+        if (innenfor(ny[felt], LAVEST, HOYEST)) { ny[felt] = tall(ny[felt]); continue; }
+        const standard = felt === 'dag' ? STANDARD_DAG
+          : Math.max(LAVEST, (innenfor(ny.dag, LAVEST, HOYEST) ? tall(ny.dag) : STANDARD_DAG) - NATT_UNDER_DAG);
+        const lagret = fraFoer(foer[felt]) ?? standard;
+        rettet.push({ rom: s.key, navn, felt, mottatt: typeof s[felt] === 'number' && !Number.isFinite(s[felt]) ? String(s[felt]) : s[felt], lagret });
+        ny[felt] = lagret;
+      }
+      if (ny.forskyvning && typeof ny.forskyvning === 'object' && !Array.isArray(ny.forskyvning)) {
+        const gammel = foer.forskyvning && typeof foer.forskyvning === 'object' ? foer.forskyvning : {};
+        const forskyvning = {};
+        for (const [termostat, verdi] of Object.entries(ny.forskyvning)) {
+          if (innenfor(verdi, -STORSTE_FORSKYVNING, STORSTE_FORSKYVNING)) { forskyvning[termostat] = tall(verdi); continue; }
+          const lagret = innenfor(gammel[termostat], -STORSTE_FORSKYVNING, STORSTE_FORSKYVNING) ? tall(gammel[termostat]) : 0;
+          rettet.push({ rom: s.key, navn, felt: 'forskyvning', termostat, mottatt: verdi, lagret });
+          if (lagret) forskyvning[termostat] = lagret;
+        }
+        ny.forskyvning = forskyvning;
+      }
+      return ny;
+    });
+    return { soner: ut, rettet };
   }
 
   lagre(alt = false) {

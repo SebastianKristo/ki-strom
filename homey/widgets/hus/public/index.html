@@ -41,16 +41,32 @@
       for (const x of d.personer) p.appendChild(lag('span', `person ${x.hjemme === true ? 'hjemme' : x.hjemme === false ? 'borte' : ''}`, x.navn));
       const rader = el('rader');
       rader.innerHTML = '';
-      const rad = (navn, verdi) => { const r = lag('div', 'rad'); r.appendChild(lag('span', 'navn', navn)); r.appendChild(lag('span', 'h', verdi)); rader.appendChild(r); };
+      const rad = (navn, verdi, hjelp) => { const r = lag('div', 'rad'); if (hjelp) r.title = hjelp; r.appendChild(lag('span', 'navn', navn)); r.appendChild(lag('span', 'h', verdi)); rader.appendChild(r); };
       rad('Varme', d.rom ? (d.senket ? `${d.senket} av ${d.rom} rom senket` : `${d.rom} rom etter programmet`) : 'ingen rom satt opp');
       if (d.bereder) rad('Varmtvann', d.bereder);
       if (d.elbil) rad('Elbil', `${d.elbil.lader ? 'lader' : 'lader ikke'}${d.elbil.soc !== null && d.elbil.soc !== undefined ? ` · ${tall(d.elbil.soc, 0)} %` : ''}`);
-      rad('Strømpris', `${tall(d.pris, 2)} kr/kWh${d.nivaa ? ` · ${NIVAA[d.nivaa]}` : ''}`);
+      // Samme pris som i strømpris- og oversikt-widgeten
+      rad('Strømpris med nettleie', `${tall(d.pris, 2)} kr/kWh${d.nivaa ? ` · ${NIVAA[d.nivaa]}` : ''}`, 'Det én kWh til koster nå: strøm etter strømstøtte eller Norgespris, og nettleiens energiledd. Fastleddet er ikke med.');
+    }
+
+    /** Høyden følger innholdet, så ingenting kuttes når det er mange rader. Aldri lavere enn den som er oppgitt. */
+    function tilpassHoyde(Homey, oppgitt) {
+      try {
+        if (typeof Homey.setHeight !== 'function') return;
+        const bunn = Math.max(0, ...Array.from(document.body.children, (e) => e.getBoundingClientRect().bottom + window.scrollY));
+        const luft = Math.max(8, parseFloat(getComputedStyle(document.body).paddingBottom) || 0);
+        Homey.setHeight(Math.max(oppgitt, Math.ceil(bunn + luft)));
+      } catch (e) { /* høyden står som oppgitt */ }
     }
 
     function onHomeyReady(Homey) {
-      const hent = () => Homey.api('GET', '/', {}).then(tegn).catch((e) => { el('feil').textContent = `Feil: ${e.message || e}`; });
-      Homey.ready({ height: 210 });
+      const HOYDE = 210;
+      // Feilmeldingen fjernes når en henting går bra, så en feil som er over ikke blir stående.
+      const hent = () => Homey.api('GET', '/', {})
+        .then((d) => { el('feil').textContent = ''; tegn(d); })
+        .catch((e) => { el('feil').textContent = `Feil: ${e.message || e}`; })
+        .then(() => tilpassHoyde(Homey, HOYDE));
+      Homey.ready({ height: HOYDE });
       hent();
       setInterval(hent, 60000);
     }

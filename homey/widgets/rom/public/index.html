@@ -46,9 +46,24 @@
       if (d.skygge) boks.appendChild(lag('div', 'liten', 'Skyggemodus: termostatene røres ikke.'));
     }
 
+    /** Høyden følger innholdet, så ingenting kuttes når det er mange rader. Aldri lavere enn den som er oppgitt. */
+    function tilpassHoyde(Homey, oppgitt) {
+      try {
+        if (typeof Homey.setHeight !== 'function') return;
+        const bunn = Math.max(0, ...Array.from(document.body.children, (e) => e.getBoundingClientRect().bottom + window.scrollY));
+        const luft = Math.max(8, parseFloat(getComputedStyle(document.body).paddingBottom) || 0);
+        Homey.setHeight(Math.max(oppgitt, Math.ceil(bunn + luft)));
+      } catch (e) { /* høyden står som oppgitt */ }
+    }
+
     function onHomeyReady(Homey) {
-      const hent = () => Homey.api('GET', '/', {}).then(tegn).catch((e) => { el('feil').textContent = `Feil: ${e.message || e}`; });
-      Homey.ready({ height: 260 });
+      const HOYDE = 260;
+      // Feilmeldingen fjernes når en henting går bra, så en feil som er over ikke blir stående.
+      const hent = () => Homey.api('GET', '/', {})
+        .then((d) => { el('feil').textContent = ''; tegn(d); })
+        .catch((e) => { el('feil').textContent = `Feil: ${e.message || e}`; })
+        .then(() => tilpassHoyde(Homey, HOYDE));
+      Homey.ready({ height: HOYDE });
       hent();
       setInterval(hent, 60000);
     }
