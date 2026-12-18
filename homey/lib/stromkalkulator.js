@@ -425,23 +425,54 @@ class Stromkalkulator {
    * Brukes av effektmotoren (trinn 2).
    */
   takForIdag(ms, maalKw = null) {
-    this.idag = kal.osloDato(ms);
+    const terskel = this.forsvartTerskel(ms, maalKw);
+    if (terskel === null) return null;
     const tariff = this.fastleddtariff();
-    if (!fl.TRINNBASERTE.has(tariff.metode) || !tariff.trinn.length) return null;
     const idag = kal.osloDato(ms);
     const andre = this.topper().filter((x) => x.dato !== idag).map((x) => x.kw);
-    const f = this._fastledd();
-    // Et ønsket trinn («hold meg under 5 kW») gjelder så lenge det kan nås. Er det alt
-    // passert, er neste grense over dagens snitt det som står igjen å forsvare.
-    let terskel = f.har_neste ? f.neste_terskel_kw : null;
-    if (maalKw !== null && Number.isFinite(Number(maalKw)) && f.grunnlag_kw < Number(maalKw)) terskel = Number(maalKw);
-    if (terskel === null) return null;
     if (tariff.metode === fl.METODE.MND_MAX) return terskel;
     // Dager vi ikke kjenner ennå regnes som om de når terskelen — ikke som null. Ellers ville
     // månedens første dager fått tre ganger så stort rom som resten.
     const toAndre = andre.slice(0, 2);
     while (toAndre.length < 2) toAndre.push(terskel);
     return 3 * terskel - toAndre[0] - toAndre[1];
+  }
+
+  /**
+   * Det høyeste hver av månedens gjenstående dager (i dag medregnet) kan ende på, uten at
+   * fastleddet går opp et trinn. kWh, eller null når det ikke er noe trinn å forsvare.
+   *
+   * `takForIdag` sier hva dagen i dag tåler alene. Brukes det fullt ut tidlig i måneden, er
+   * slakken borte: tre dager på grensen er nok til å løfte snittet. Her regnes det derfor med
+   * at også dagene som gjenstår kan nå helt opp. Siste dag i måneden er de to tallene like.
+   */
+  holdbartTak(ms, maalKw = null) {
+    const terskel = this.forsvartTerskel(ms, maalKw);
+    if (terskel === null) return null;
+    const tariff = this.fastleddtariff();
+    if (tariff.metode === fl.METODE.MND_MAX) return terskel;
+    const idag = kal.osloDato(ms);
+    // Dager vi ikke kjenner regnes som om de når terskelen, som i takForIdag (holdbarGrense gjør det).
+    const kjente = this.topper().filter((x) => x.dato !== idag).map((x) => x.kw);
+    const d = kal.osloDeler(ms);
+    const dagerIgjen = new Date(Date.UTC(d.aar, d.mnd, 0)).getUTCDate() - d.dag + 1;
+    return fl.holdbarGrense(terskel, kjente, dagerIgjen);
+  }
+
+  /**
+   * Trinngrensen (kW) som står igjen å forsvare denne måneden: den nærmeste over dagens snitt,
+   * eller et ønsket trinn («hold meg under 5 kW») så lenge det kan nås. Er det ønskede alt
+   * passert, er neste grense over dagens snitt det som gjelder. Null når metoden ikke har
+   * trinn, eller ingen høyere trinn finnes.
+   */
+  forsvartTerskel(ms, maalKw = null) {
+    this.idag = kal.osloDato(ms);
+    const tariff = this.fastleddtariff();
+    if (!fl.TRINNBASERTE.has(tariff.metode) || !tariff.trinn.length) return null;
+    const f = this._fastledd();
+    let terskel = f.har_neste ? f.neste_terskel_kw : null;
+    if (maalKw !== null && Number.isFinite(Number(maalKw)) && f.grunnlag_kw < Number(maalKw)) terskel = Number(maalKw);
+    return terskel;
   }
 
   /**

@@ -144,6 +144,31 @@ function nesteTrinn(tariff, kw, pris) {
 }
 
 /**
+ * Det høyeste hver av `dager` gjenstående dager kan ende på (kWh i én time), uten at snittet av
+ * de tre høyeste døgnmaksene går over `terskel`. `kjente` er døgnmaksene som alt er satt (kW).
+ *
+ * Én dag igjen: det dagen tåler alene. Tre eller flere: hver av dem kan bli blant de tre
+ * høyeste, så ingen kan gå over terskelen med mindre dagene som alt er satt, ligger under.
+ * Kjenner vi færre enn to dager, regnes de som mangler som om de nådde terskelen (måneden kan
+ * ha dager fra før appen begynte å måle). Gir 0 når de kjente dagene alene har løftet snittet over.
+ */
+function holdbarGrense(terskel, kjente, dager) {
+  const k = [...kjente].filter((v) => Number.isFinite(v));
+  while (k.length < 2) k.push(terskel);
+  k.sort((a, b) => b - a);
+  const n = Math.max(1, Math.min(3, Math.floor(Number(dager) || 1)));
+  const snitt = (l) => k.slice(0, 3).concat(Array(n).fill(l)).sort((a, b) => b - a).slice(0, 3).reduce((s, v) => s + v, 0) / 3;
+  if (snitt(0) > terskel) return 0;
+  let lav = 0;
+  let hoy = 3 * terskel + 1;
+  for (let i = 0; i < 50; i++) {
+    const midt = (lav + hoy) / 2;
+    if (snitt(midt) <= terskel) lav = midt; else hoy = midt;
+  }
+  return Math.round(lav * 1000) / 1000;
+}
+
+/**
  * Les brukerens egne trinn: «2:155,5:250,10:415» (øvre kW-grense : kr/mnd inkl. mva).
  * Tom tekst gir tom liste. Et komma uten kolon etter er et desimaltegn: «155,5» er én pris.
  */
@@ -188,5 +213,5 @@ module.exports = {
   METODE, TRINNBASERTE, UKJENT_TEKST, SIKRING_MANGLER_TEKST,
   hentKapasitetstrinn, lagTariff, finnKapasitetstrinn, vektetKw, fastleddGrunnlag,
   utenforKildegrense, fastleddUkjent, fastleddBelopUkjent, lineaertFastledd, fastleddForGrunnlag,
-  nesteTrinn, parseKapasitetstrinn, finnAktivPeriode,
+  nesteTrinn, holdbarGrense, parseKapasitetstrinn, finnAktivPeriode,
 };

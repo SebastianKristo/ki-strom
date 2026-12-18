@@ -192,21 +192,47 @@ function kalkMedTopper(topper) {
 
 test('grensen forsvarer kapasitetstrinnet, mellom laveste og absolutte grense', () => {
   const m = new Motor({}, { soner: SONER });
-  const naa = oslo(2026, 11, 23, 17);
-  // topper 4,8 / 4,1 / 3,9: snitt 4,27, neste grense 5 → i dag tåler 3·5 − 4,8 − 4,1 = 6,1, minus 0,3 i reserve
-  naer(m.grense(naa, kalkMedTopper([4.8, 4.1, 3.9])).kwh, 5.8, 1e-9);
-  // lave topper: trinnet tåler mer enn den absolutte grensen
-  assert.equal(m.grense(naa, kalkMedTopper([4.0, 3.0, 2.5])).kwh, 6.0);
-  // topper 4,9 / 4,9 / 4,8: tåler 15 − 9,8 = 5,2 → minus 0,3 reserve = 4,9
-  naer(m.grense(naa, kalkMedTopper([4.9, 4.9, 4.8])).kwh, 4.9, 1e-9);
+  const naa = oslo(2026, 11, 23, 17);            // åtte dager igjen av måneden
+  // Trinnet under 5 kW: hver gjenstående dag kan bli blant de tre høyeste, så timen holdes under
+  // 5,0 kWh minus 0,3 i reserve — også når toppene så langt er lave.
+  for (const topper of [[4.8, 4.1, 3.9], [4.0, 3.0, 2.5], [4.9, 4.9, 4.8]]) {
+    const g = m.grense(naa, kalkMedTopper(topper));
+    naer(g.kwh, 4.7, 1e-9, topper.join('/'));
+    assert.equal(g.type, 'trinn');
+    assert.equal(g.terskel_kw, 5);
+  }
+  // Én dag har alt gått over (5,6): de andre må ligge under. Tre høyeste 5,6 + 4,7 + 4,7 = 15.
+  naer(m.grense(naa, kalkMedTopper([5.6, 4.0, 3.0])).kwh, 4.4, 1e-9);
+  // Siste dag i måneden: da gjelder det dagen tåler alene — 3·5 − 4,8 − 4,1 = 6,1, minus reserven
+  const siste = oslo(2026, 11, 30, 17);
+  naer(m.grense(siste, kalkMedTopper([4.8, 4.1, 3.9])).kwh, 5.8, 1e-9);
+  assert.equal(m.grense(siste, kalkMedTopper([4.0, 3.0, 2.5])).kwh, 6.0);        // 8,0 → absolutt grense
+  assert.equal(m.grense(siste, kalkMedTopper([4.0, 3.0, 2.5])).type, 'absolutt');
+  naer(m.grense(siste, kalkMedTopper([4.9, 4.9, 4.8])).kwh, 4.9, 1e-9);
+  // Nest siste dag: to dager igjen kan begge bli blant de tre høyeste — 2·L + 4,0 = 15
+  naer(m.grense(oslo(2026, 11, 29, 17), kalkMedTopper([4.0, 3.0, 2.5])).kwh, 5.2, 1e-9);
   // ingen kalkulator: absolutt grense
   assert.equal(m.grense(naa, null).kwh, 6.0);
-  // ønsket trinn under 5 kW med lave topper: 3·5 − 3 − 3 = 9 → absolutt grense
+  assert.equal(m.grense(naa, null).type, 'absolutt');
+  // ønsket trinn under 5 kW: samme grense, selv om toppene er lave
   const medMaal = new Motor({}, { soner: SONER, maalTrinnKw: 5 });
-  assert.equal(medMaal.grense(naa, kalkMedTopper([3, 3, 3])).kwh, 6.0);
-  // snittet er 1,9 (trinn 0–2): uten mål forsvares 2 kW → 3·2 − 1,9 − 1,9 = 2,2 → laveste grense 3,0
-  assert.equal(m.grense(naa, kalkMedTopper([1.9, 1.9, 1.9])).kwh, 3.0);
-  assert.equal(medMaal.grense(naa, kalkMedTopper([1.9, 1.9, 1.9])).kwh, 6.0);   // med mål 5 kW er det god plass
+  naer(medMaal.grense(naa, kalkMedTopper([3, 3, 3])).kwh, 4.7, 1e-9);
+  // snittet er 1,9 (trinn 0–2): uten mål forsvares 2 kW → 1,7 kWh → laveste grense 3,0
+  const lav = m.grense(naa, kalkMedTopper([1.9, 1.9, 1.9]));
+  assert.equal(lav.kwh, 3.0);
+  assert.equal(lav.type, 'laveste');
+  assert.equal(lav.terskel_kw, 2);
+  naer(medMaal.grense(naa, kalkMedTopper([1.9, 1.9, 1.9])).kwh, 4.7, 1e-9);     // med mål 5 kW forsvares 5
+  // ønsket trinn under 10 kW: 9,7 kWh tåles, så den absolutte grensen gjelder
+  const hoyt = new Motor({}, { soner: SONER, maalTrinnKw: 10 }).grense(naa, kalkMedTopper([3, 3, 3]));
+  assert.deepEqual([hoyt.kwh, hoyt.type, hoyt.terskel_kw], [6.0, 'absolutt', 10]);
+  // «Laveste grense» satt over den absolutte: den absolutte gjelder likevel
+  const omvendt = new Motor({}, { soner: SONER, minTimeKwh: 5, maksTimeKwh: 4 });
+  assert.equal(omvendt.grense(naa, kalkMedTopper([1.9, 1.9, 1.9])).kwh, 4);
+  // Tomme eller ugyldige grenser gir standardene, ikke NaN
+  const tom = new Motor({}, { soner: SONER, minTimeKwh: '', maksTimeKwh: null, reserveToppKwh: 'x' });
+  assert.equal(tom.grense(naa, null).kwh, 6.0);
+  naer(tom.grense(naa, kalkMedTopper([4.0, 3.0, 2.5])).kwh, 5.0, 1e-9);        // uten reserve: selve trinngrensen
 });
 
 test('budsjettet: det som er igjen av timen fordeles på tiden som er igjen', () => {

@@ -410,15 +410,33 @@ class Motor {
   // ------------------------------------------------------------------
   //  Budsjett
   // ------------------------------------------------------------------
-  /** Timens grense i kWh, og hvorfor. */
+  /**
+   * Timens grense i kWh, og hvorfor.
+   *
+   * Trinnet forsvares med en grense som kan holdes hver dag ut måneden (`holdbartTak`), ikke
+   * med det dagen i dag tåler alene: ellers brukes slakken opp de første dagene, og resten av
+   * måneden må holdes langt lavere for å berge det samme trinnet.
+   *
+   * `type` sier hvilken grense som gjelder: 'absolutt', 'laveste' eller 'trinn'. `terskel_kw`
+   * er trinngrensen som forsvares (null når fastleddet ikke har trinn å forsvare).
+   */
   grense(ms, kalk) {
     const i = this.i;
+    const tall = (v, standard) => (v !== null && v !== '' && Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : standard);
+    const maks = tall(i.maksTimeKwh, STANDARD.maksTimeKwh);
+    // Laveste grense kan aldri ligge over den absolutte.
+    const gulv = Math.min(tall(i.minTimeKwh, STANDARD.minTimeKwh), maks);
+    const reserve = Math.max(0, Number(i.reserveToppKwh) || 0);
     const tak = kalk ? kalk.takForIdag(ms, i.maalTrinnKw) : null;
-    if (tak === null) return { kwh: i.maksTimeKwh, grunn: 'absolutt grense (kapasitetsleddet har ingen trinn å forsvare)' };
-    const okonomisk = tak - i.reserveToppKwh;
-    if (okonomisk >= i.maksTimeKwh) return { kwh: i.maksTimeKwh, grunn: `absolutt grense — trinnet tåler ${rund(tak)} kWh` };
-    if (okonomisk <= i.minTimeKwh) return { kwh: i.minTimeKwh, grunn: `laveste grense — trinnet er alt nær (${rund(tak)} kWh)` };
-    return { kwh: rund(okonomisk), grunn: `holder kapasitetstrinnet: ${rund(tak)} kWh minus ${i.reserveToppKwh} i reserve` };
+    if (tak === null) return { kwh: maks, type: 'absolutt', terskel_kw: null, tak_kwh: null, grunn: 'absolutt grense (kapasitetsleddet har ingen trinn å forsvare)' };
+    const holdbart = typeof kalk.holdbartTak === 'function' ? Math.min(tak, kalk.holdbartTak(ms, i.maalTrinnKw) ?? tak) : tak;
+    const terskel = typeof kalk.forsvartTerskel === 'function' ? kalk.forsvartTerskel(ms, i.maalTrinnKw) : null;
+    const hva = terskel === null ? 'trinnet' : `trinnet under ${String(rund(terskel)).replace('.', ',')} kW`;
+    const felles = { terskel_kw: terskel, tak_kwh: rund(holdbart) };
+    const okonomisk = holdbart - reserve;
+    if (okonomisk >= maks) return { kwh: maks, type: 'absolutt', ...felles, grunn: `absolutt grense — ${hva} tåler ${rund(holdbart)} kWh` };
+    if (okonomisk <= gulv) return { kwh: gulv, type: 'laveste', ...felles, grunn: `laveste grense — ${hva} tåler bare ${rund(holdbart)} kWh` };
+    return { kwh: rund(okonomisk), type: 'trinn', ...felles, grunn: `holder ${hva}: ${rund(holdbart)} kWh minus ${reserve} i reserve` };
   }
 
   budsjett(ms, kalk, timeKwh, totalKw) {
@@ -435,7 +453,7 @@ class Motor {
     }
     const igjen = g.kwh - forbrukt;
     const tillatt = Math.min(igjen / Math.max(timerIgjen, 0.25), g.kwh);
-    return { grense: g.kwh, grense_grunn: g.grunn, forbrukt: rund(forbrukt, 3), igjen: rund(igjen, 3), minutter_igjen: Math.floor(minutterIgjen), tillatt_kw: rund(tillatt, 3), usikker };
+    return { grense: g.kwh, grense_grunn: g.grunn, grense_type: g.type, terskel_kw: g.terskel_kw, forbrukt: rund(forbrukt, 3), igjen: rund(igjen, 3), minutter_igjen: Math.floor(minutterIgjen), tillatt_kw: rund(tillatt, 3), usikker };
   }
 
   // ------------------------------------------------------------------
