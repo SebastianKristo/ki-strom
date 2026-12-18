@@ -24,6 +24,7 @@ const { planlegg, settpunktNaa } = require('./varmeplan');
 const { kravVed, erDag, klokke } = require('./program');
 const { Lastprofil } = require('./profil');
 const { Varselavvik } = require('./vaer');
+const { Trinnraad } = require('./trinnraad');
 const { solmot } = require('./sol');
 
 const TIME_MS = 3600000;
@@ -114,6 +115,8 @@ class Motor {
     this.profil = new Lastprofil(this.t.profil);
     this.t.varselavvik = this.t.varselavvik || {};  // egen utemåler mot værvarselet, per time på døgnet
     this.varselavvik = new Varselavvik(this.t.varselavvik);
+    this.t.raad = this.t.raad || {};                // regnskapet rådene om effekttrinn bygger på
+    this.raad = new Trinnraad(this.t.raad);
     this.settInnstillinger(innstillinger);
   }
 
@@ -736,6 +739,8 @@ class Motor {
    * @param {number} inn.reservertKw effekt som er holdt av til annet motoren kjenner (berederen)
    * @param {number} inn.annetStyrtW effekt motoren kjenner, men som ikke er romvarme (bereder, håndklevarmer)
    * @param {number} inn.forrangKw plassen til laveste ladetrinn når bilen er under minstenivået (se fordel)
+   * @param {boolean} inn.rentAnnet alt annet appen styrer (berederen) har effektmåling og er trukket fra i annetStyrtW
+   * @param {object|null} inn.forrigeMaaned forrige måneds oppgjør fra kalkulatoren: {maaned, snitt_topp_kw, kapasitetstrinn, kapasitetsledd}
    */
   tick(inn) {
     const { ms, kalk, spot, vaer } = inn;
@@ -998,6 +1003,22 @@ class Motor {
       });
     }
 
+    // Råd om effekttrinn: regnskap over hvor mye varmen senkes og for hvilken grense, og hva
+    // huset bruker utenom det appen styrer. Rådene endrer ingenting — de vises, og du velger.
+    const fm = inn.forrigeMaaned;
+    if (fm && fm.maaned) this.raad.maanedsresultat(fm.maaned, { snittKw: fm.snitt_topp_kw, trinn: fm.kapasitetstrinn, pris: fm.kapasitetsledd });
+    this.raad.tick({
+      ms, styrer, senket: senket.length, altSenket,
+      grense: { type: budsjett.grense_type, terskel_kw: budsjett.terskel_kw, kwh: budsjett.grense },
+      uregulertKw,
+      // «Resten» er bare ren når alt vi styrer er målt: ellers ligger varmen vi kunne senket (eller berederen), i den.
+      rentUregulert: inn.rentAnnet !== false && soner.every((s) => s.styrt === false || Number.isFinite((inn.maalinger[s.key] || {}).effektW)),
+      bilVenter: forrangKw > 0 && holdtAvBil === 0,
+      forventetKwh: forventetTime,
+    });
+    const raad = this._raadNaa(ms, kalk, budsjett);
+    for (const r of this.raad.nye(raad.filter((x) => x.viktig), ms)) hendelser.push({ type: 'raad', id: r.id, tittel: r.tittel, tekst: `Råd: ${r.tittel}. Se appens innstillinger.` });
+
     let forklaring;
     if (!i.aktiv) forklaring = 'Motoren er slått av.';
     else if (!soner.length) forklaring = 'Ingen rom er satt opp ennå.';
@@ -1032,11 +1053,55 @@ class Motor {
       reservert_kw: rund(reservertKw + holdtAvBil),
       reserve_kw: this.profil.reserve(Number(i.reserveUregulertKw), ms),
       prognose_treff: this.profil.treffsikkerhet(),
+      raad,                          // råd om effekttrinn: [{id, viktig, tittel, tekst, forslag}]
       vind: rund(vindNaa, 1),
       sol: solNaa,
       hendelser,
       logg: this.t.logg.slice(-10).reverse().map((h) => ({ tid: new Date(h.ms).toISOString(), type: h.type, tekst: h.tekst })),
       soner: plan,
+    };
+  }
+
+  /** Trinnene til nettselskapet, slik rådene trenger dem: {trinn, terskelInkludert} eller null. */
+  static _tariff(kalk) {
+    if (!kalk || typeof kalk.fastleddtariff !== 'function') return null;
+    const t = kalk.fastleddtariff();
+    return t && Array.isArray(t.trinn) && t.trinn.length ? { trinn: t.trinn, terskelInkludert: t.terskelInkludert !== false } : null;
+  }
+
+  /** Rådene om effekttrinn nå. Regnes ut på nytt hvert femte minutt. */
+  _raadNaa(ms, kalk, budsjett) {
+    const c = this._raadSist;
+    if (c && ms >= c.ms && ms - c.ms < 5 * MIN_MS) return c.raad;
+    const i = this.i;
+    let topper = [];
+    if (kalk && typeof kalk.topper === 'function') {
+      const maaned = kal.osloMaaned(ms);
+      const forrige = new Date(Date.UTC(Number(maaned.slice(0, 4)), Number(maaned.slice(5)) - 2, 1)).toISOString().slice(0, 7);
+      topper = kalk.topper(maaned).concat(kalk.topper(forrige));
+    }
+    const raad = this.raad.raad({
+      ms,
+      innst: { maksTimeKwh: i.maksTimeKwh, minTimeKwh: i.minTimeKwh, reserveToppKwh: i.reserveToppKwh, maalTrinnKw: i.maalTrinnKw },
+      tariff: Motor._tariff(kalk),
+      grense: { type: budsjett.grense_type, terskel_kw: budsjett.terskel_kw, kwh: budsjett.grense },
+      topper,
+    });
+    this._raadSist = { ms, raad };
+    return raad;
+  }
+
+  /**
+   * Det appen har lært, samlet til læringsoversikten: forbruksmønsteret og hvor godt prognosen
+   * treffer, avviket mellom egen utemåler og værvarselet, og regnskapet bak rådene om effekttrinn.
+   */
+  laert(kalk = null) {
+    return {
+      forbruk: this.profil.oversikt(Number(this.i.reserveUregulertKw)),
+      prognose: this.profil.treffsikkerhet(),
+      varselavvik: this.varselavvik.oversikt(),
+      trinn: this.raad.oversikt(Motor._tariff(kalk)),
+      raad: (this._raadSist && this._raadSist.raad) || [],
     };
   }
 

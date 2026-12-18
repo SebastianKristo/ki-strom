@@ -163,6 +163,7 @@ class HusKobling {
     // --- Bereder ---
     let reservertKw = 0;
     let annetStyrtW = 0;
+    let umaaltStyrt = false;        // noe appen styrer, trekker strøm uten å være målt
     let berederW = null;
     let berederbilde = null;
     // Et relé som er byttet ut i innstillingene mens appen hadde slått det av, slås på igjen.
@@ -204,7 +205,7 @@ class HusKobling {
       // Det berederen trekker, tas ut av husets øvrige forbruk (så mønsteret som læres ikke får
       // det med). Da er reservasjonen det eneste stedet trekket telles i timen, og den skal stå
       // urørt: trekkes det målte fra her også, regnes berederen ikke med noe sted.
-      if (effektW !== null) { berederW = effektW; annetStyrtW += effektW; }
+      if (effektW !== null) { berederW = effektW; annetStyrtW += effektW; } else umaaltStyrt = true;
     }
 
     // --- Håndklevarmer ---
@@ -248,7 +249,8 @@ class HusKobling {
       vaner: this.vaner.bilde(),
       forslag: this.vaner.forslag({ dagStart: this.app.motor.innstillinger().dagStart, hjemkomstUkedag: innst.hjemkomstUkedag, hjemkomstTid: innst.hjemkomstTid }),
     };
-    return { kontekst, reservertKw, forrangKw: this.ladeForrangKw || 0, annetStyrtW, berederW, vaner: this.vaner };
+    // rentAnnet: alt appen styrer utenom rommene er målt, så det ikke ligger i husets øvrige forbruk.
+    return { kontekst, reservertKw, forrangKw: this.ladeForrangKw || 0, annetStyrtW, rentAnnet: !umaaltStyrt, berederW, vaner: this.vaner };
   }
 
   _ladermaalinger(enheter, l) {

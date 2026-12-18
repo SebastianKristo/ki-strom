@@ -223,8 +223,10 @@ class MotorKobling {
       reservertKw: (hus.reservertKw || 0) + holdtAvKw,
       forrangKw: hus.forrangKw || 0,
       annetStyrtW: hus.annetStyrtW,
+      rentAnnet: hus.rentAnnet !== false,
       berederW: hus.berederW,
       vaner: hus.vaner,
+      forrigeMaaned: kalkBilde ? kalkBilde.forrige_maaned : null,
     });
     // Bilen får det varmen ikke bruker, og lysreglene går.
     await this.app.hus.etterMotor(naa, enheter, this.bilde);
@@ -234,7 +236,7 @@ class MotorKobling {
     for (const h of this.bilde.hendelser || []) {
       this.app.log(`Læring: ${h.tekst}`);
       // Det som endrer hvordan huset styres framover, sies fra om; resten står i loggen på innstillingssiden.
-      if (h.type === 'laert_justering') this.homey.notifications.createNotification({ excerpt: `Strømstyrer: ${h.tekst}` }).catch(() => {});
+      if (h.type === 'laert_justering' || h.type === 'raad') this.homey.notifications.createNotification({ excerpt: `Strømstyrer: ${h.tekst}` }).catch(() => {});
       if (h.type === 'alt_senket') this._utlos('alt_senket', { forventet_kwh: h.forventet_kwh, grense_kwh: h.grense_kwh, over_w: Math.round(h.over_kw * 1000) });
     }
     if ((this.bilde.hendelser || []).length) this.lagre();
