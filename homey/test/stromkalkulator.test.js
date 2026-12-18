@@ -339,12 +339,13 @@ test('BKK bytter tariff 1. januar 2027: sats, dagvindu og fastledd følger forbr
   // Desember 2026: dag er hverdager 06–22, energiledd 28,77 øre
   assert.equal(k.satser(onsdag).dag, true);
   naerT(k.satser(onsdag).energileddInklMva, (0.2877 + 0.0713 + 0.01) * 1.25, 1e-9);
-  // Januar 2027: dag er 08–20, energiledd 39,68 øre dag og 15,68 natt
+  // Januar 2027: dag er 08–20, energiledd 39,68 øre dag og 15,68 natt. Elavgiften følger også
+  // forbrukets dato: 7,32 øre i 2027 (foreløpig sats, se docs/KILDER.md) mot 7,13 øre i 2026.
   assert.equal(k.satser(mandag(7)).dag, false);
   assert.equal(k.satser(mandag(12)).dag, true);
   assert.equal(k.satser(mandag(20)).dag, false);
-  naerT(k.satser(mandag(12)).energileddInklMva, (0.3968 + 0.0713 + 0.01) * 1.25, 1e-9);
-  naerT(k.satser(mandag(21)).energileddInklMva, (0.1568 + 0.0713 + 0.01) * 1.25, 1e-9);
+  naerT(k.satser(mandag(12)).energileddInklMva, (0.3968 + 0.0732 + 0.01) * 1.25, 1e-9);
+  naerT(k.satser(mandag(21)).energileddInklMva, (0.1568 + 0.0732 + 0.01) * 1.25, 1e-9);
   // 31. desember er lavpris hele døgnet hos BKK, og timen før midnatt får den gamle tariffen
   assert.equal(k.satser(kal.osloTilUtc(2026, 12, 31, 12, 0)).dag, false);
   // Fastleddet følger fakturamåneden: 155 kr i desember, 200 kr i januar for laveste trinn
@@ -381,38 +382,68 @@ test('tariff som starter midt i måneden: fastleddet deles etter antall dager me
   assert.equal(require('../lib/tariff').tariffVed(katalog.nettselskap.elvia, '2026-12-01', katalog.tariffelt).name, 'Elvia');
 });
 
-test('Norgespris gjelder ut 2026; for 2027 må avtalen registreres, og satsen er ukjent til den er vedtatt', () => {
+test('Norgespris gjelder ut 2026; for 2027 må avtalen registreres, og da gjelder 2027-satsen fra avtalens dato', () => {
   const k = new Stromkalkulator({}, { nettselskap: 'elvia', harNorgespris: true }, tariffer);
   const spot = new Spotpriser();
   const nyttaar = kal.osloTilUtc(2027, 1, 1, 0);
   for (let n = -48; n < 24 * 14; n++) spot.leggTil([{ start: nyttaar + n * 3600000, slutt: nyttaar + (n + 1) * 3600000, pris: 1.2 }]);
   assert.equal(k.satser(nyttaar - 3600000).harNorgespris, true);
   assert.equal(k.satser(nyttaar).harNorgespris, false);
-  // Januar uten avtale: strømstøtte regnes igjen, med fjorårets terskel og et synlig forbehold
+  // Januar uten avtale: strømstøtte regnes igjen, med terskelen for 2027 (79 øre + mva)
   k.energi(nyttaar, 5000, spot);
   k.energi(nyttaar + 3600000, 5002, spot);
   const s = k.snapshot(nyttaar + 3600000 + 60000, spot);
   assert.equal(s.pris.har_norgespris, false);
-  naerT(s.maaned.stromstotte_kr, 2 * (1.2 * 1.25 - 0.9625) * 0.9, 0.01, 'strømstøtte');
-  assert.equal(s.pris.stromstotte_sats_kjent, false);
+  naerT(s.maaned.stromstotte_kr, 2 * (1.2 * 1.25 - 0.79 * 1.25) * 0.9, 0.01, 'strømstøtte');
+  assert.equal(s.pris.stromstotte_sats_kjent, true);
+  assert.equal(s.pris.avgifter_sats_kjent, true);
+  assert.equal(s.pris.avgifter_sats_forelopig, true);
   assert.ok(s.merknader.some((m) => m.includes('Norgespris må bestilles på nytt for 2027')));
-  assert.ok(s.merknader.some((m) => m.includes('avgiftene for 2027')));
-  // Avtale registrert fra 10. januar: gjelder fra da, men satsen for 2027 er ikke vedtatt
+  assert.ok(s.merknader.some((m) => /elavgiften for 2027 .*regjeringens forslag/.test(m)), 'forbeholdet om elavgiften vises');
+  assert.ok(!s.merknader.some((m) => m.includes('avgiftene for 2027') || m.includes('strømstøtteterskelen for 2027')), 'de offentlige satsene for 2027 er lagt inn');
+  assert.ok(s.merknader.some((m) => m.includes('nettleien for 2027 er ikke lagt inn ennå')), 'Elvias nettleie for 2027 er ikke i katalogen: det sies fra om');
+  // Avtale registrert fra 10. januar: gjelder fra da, med 45 øre + mva
   k.settInnstillinger({ nettselskap: 'elvia', harNorgespris: true, norgesprisAvtaler: { 2027: '2027-01-10' } });
   const tiende = kal.osloTilUtc(2027, 1, 10, 0);
   assert.equal(k.satser(tiende - 1).harNorgespris, false);
   assert.equal(k.satser(tiende).harNorgespris, true);
+  naerT(k.satser(tiende).norgesprisInklMva, 0.5625, 1e-9, 'Norgespris 2027');
   k.energi(tiende, 5100, spot);
   const foer = k.snapshot(tiende, spot).maaned;
   k.energi(tiende + 3600000, 5103, spot);
   const etter = k.snapshot(tiende + 3600000 + 60000, spot);
-  naerT(etter.maaned.kwh_uten_pris - foer.kwh_uten_pris, 3, 1e-6, 'kWh uten kjent Norgespris');
-  assert.equal(etter.maaned.strom_kr, foer.strom_kr);
-  assert.equal(etter.pris.total, null);
-  assert.ok(etter.problemer.some((p) => p.includes('Norgespris-satsen for 2027')));
+  naerT(etter.maaned.kwh_uten_pris - foer.kwh_uten_pris, 0, 1e-6, 'alle kWh har en pris');
+  naerT(etter.maaned.strom_kr - foer.strom_kr, 3 * 0.5625, 0.01, '3 kWh til Norgespris');
+  naerT(etter.maaned.stromstotte_kr - foer.stromstotte_kr, 0, 1e-6, 'ingen strømstøtte sammen med Norgespris');
+  assert.equal(etter.pris.norgespris, 0.5625);
+  assert.equal(etter.pris.norgespris_aktiv, true);
+  assert.notEqual(etter.pris.total, null);
+  assert.ok(!etter.problemer.some((p) => p.includes('Norgespris-satsen')));
+  // Desember 2026 regnes fortsatt med 2026-satsen, også etter at 2027 er lagt inn
+  naerT(k.satser(nyttaar - 3600000).norgesprisInklMva, 0.5, 1e-9, 'Norgespris 2026');
   // En avtale datert i feil år gjelder ikke
   k.settInnstillinger({ nettselskap: 'elvia', norgesprisAvtaler: { 2027: '2026-12-01' } });
   assert.equal(k.satser(tiende).harNorgespris, false);
+});
+
+test('et år uten vedtatt Norgespris-sats: beløpene er ukjente, aldri regnet med fjorårets', () => {
+  const k = new Stromkalkulator({}, { nettselskap: 'elvia', norgesprisAvtaler: { 2028: '2028-01-01' } }, tariffer);
+  const spot = new Spotpriser();
+  const nyttaar = kal.osloTilUtc(2028, 1, 1, 0);
+  for (let n = -2; n < 48; n++) spot.leggTil([{ start: nyttaar + n * 3600000, slutt: nyttaar + (n + 1) * 3600000, pris: 1.2 }]);
+  assert.equal(k.satser(nyttaar).harNorgespris, true);
+  assert.equal(k.satser(nyttaar).norgesprisInklMva, null);
+  k.energi(nyttaar, 9000, spot);
+  const foer = k.snapshot(nyttaar, spot).maaned;
+  k.energi(nyttaar + 3600000, 9003, spot);
+  const etter = k.snapshot(nyttaar + 3600000 + 60000, spot);
+  naerT(etter.maaned.kwh_uten_pris - foer.kwh_uten_pris, 3, 1e-6, 'kWh uten kjent Norgespris');
+  assert.equal(etter.maaned.strom_kr, foer.strom_kr);
+  assert.equal(etter.pris.total, null);
+  assert.equal(etter.pris.norgespris_sats_kjent, false);
+  assert.ok(etter.problemer.some((p) => p.includes('Norgespris-satsen for 2028')));
+  assert.ok(etter.merknader.some((m) => m.includes('avgiftene for 2028 er ikke lagt inn ennå')));
+  assert.equal(etter.pris.avgifter_sats_forelopig, false, 'ukjent sats er ikke det samme som foreløpig');
 });
 
 test('sensorhikk bokføres ikke som forbruk, målerbytte gir nytt nullpunkt, og lang nedetid beholdes', () => {

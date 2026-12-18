@@ -60,14 +60,28 @@ nytt mot Lovdata i dette arbeidet.
 | Sats | Status 18. desember 2026 |
 | --- | --- |
 | Forbruksavgift på elektrisk kraft (elavgift) 2026: 7,13 øre/kWh, redusert sats 0,60 øre/kWh | Vedtatt (Stortingets avgiftsvedtak for 2026). |
-| Elavgift 2027: **7,32 øre/kWh** er *foreslått* i Prop. 1 LS (2026–2027); redusert sats foreslått uendret | **Ikke bekreftet vedtatt.** Bare forslaget og andrehåndskilder er funnet. Ingen kilde som viser Stortingets vedtak. |
+| Elavgift 2027: **7,32 øre/kWh** er *foreslått* i Prop. 1 LS (2026–2027); redusert sats foreslått uendret | **Ikke bekreftet vedtatt.** Regjeringens oversikt «Avgiftssatser 2027» (https://www.regjeringen.no/no/tema/okonomi-og-budsjett/skatter-og-avgifter/skatte-og-avgiftssatser/avgiftssatser-2027/id3173439/) viser 7,32 øre. Revisorforeningens omtale av budsjettavtalen (25. november og 7. desember 2026) nevner ikke elavgiften blant endringene. Finanskomiteens innstilling om skatter og avgifter (Innst. 3 S (2026–2027)) ble avgitt 8. desember, med foreløpig behandlingsdato 14. desember. Selve vedtaket er ikke funnet eller lest. |
 | Enova-påslag: 1 øre/kWh for husholdninger | Uendret så langt kildene viser. |
 | Merverdiavgift 25 prosent; fritak for strøm til husholdninger i Nordland, Troms og Finnmark. Fritak for elavgift i tiltakssonen (Finnmark og Nord-Troms) | Lå i appen fra før. Ikke sjekket på nytt i dette arbeidet. |
 
-Så lenge elavgiften for 2027 ikke er bekreftet, regner appen 2027 med 2026-satsen og **sier fra
-om det** i oversikten og i diagnosen. Forskjellen er 0,19 øre per kWh uten merverdiavgift —
-under 40 kroner i året ved 15 000 kWh. Når vedtaket er bekreftet, rettes ett tall i
-`lib/avgifter.js`.
+Appen regner derfor 2027 med den foreslåtte satsen, 7,32 øre, og **sier fra at den er
+foreløpig**: i `lib/avgifter.js` er satsen merket `forelopig`, og forbeholdet vises som en
+merknad i oversikten («elavgiften for 2027 (7,32 øre/kWh) er regjeringens forslag — Stortingets
+vedtak er ikke bekreftet»). Forskjellen mot 2026-satsen er 0,19 øre per kWh uten merverdiavgift
+— under 40 kroner i året ved 15 000 kWh. Når vedtaket er lest, fjernes merket, og tallet rettes
+om det skulle være et annet. Forbruk i 2026 regnes uansett med 2026-satsen: satsene slås opp på
+forbrukets dato.
+
+Forbeholdet er ikke bare en formalitet. Et nytt søk 18. desember 2026 fant fortsatt ikke
+Stortingets vedtak, og viste at det samme spørsmålet falt annerledes ut i fjor: regjeringens
+omtale av budsjettforslaget for 2026 oppga 4,18 øre per kWh fra 1. januar 2026, mens satsen
+Skatteetaten oppgir for hele 2026 er 7,13 øre. Forslaget og vedtaket var altså ikke like. (Begge
+opplysningene er lest som søkesammendrag, ikke på sidene selv.)
+
+For år uten sats i tabellen (2028 og senere) finnes det ingen Norgespris å regne med: beløpene
+vises som ukjente, og avgifter og strømstøtteterskel regnes videre med siste kjente år og
+merkes som ikke lagt inn. Appen antar aldri at en sats som er utløpt, fortsatt gjelder, uten å
+si fra.
 
 Nettleien (energiledd og kapasitetsledd) settes av hvert nettselskap og ligger i appens katalog
 med årstall. Nettselskapenes satser for 2027 er **ikke** hentet inn i dette arbeidet; appen sier

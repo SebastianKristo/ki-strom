@@ -172,6 +172,7 @@ class Stromkalkulator {
       norgesprisMaksKwh: avg.norgesprisMaksKwh(this.i.boligtype),
       harNorgespris: np.harNorgesprisVed(this.i, ms),
       avgifterKjent: o.avgifterKjent,
+      avgifterForelopig: o.avgifterForelopig,
       stromstotteKjent: o.stromstotteKjent,
       norgesprisKjent: o.norgesprisKjent,
     };
@@ -775,6 +776,7 @@ class Stromkalkulator {
         har_norgespris: harNp,
         norgespris_aktiv: harNp && !norgesprisOverTak,
         avgifter_sats_kjent: satser.avgifterKjent,
+        avgifter_sats_forelopig: Boolean(satser.avgifterKjent && satser.avgifterForelopig),
         stromstotte_sats_kjent: satser.stromstotteKjent,
         norgespris_sats_kjent: satser.norgesprisKjent,
         kraft: rund(kraft, 4),

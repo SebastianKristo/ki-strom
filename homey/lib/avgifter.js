@@ -6,6 +6,9 @@
  * Satsene og reglene er de samme som i Strømkalkulator (fredrik-lindseth/Stromkalkulator,
  * const.py). Alle priser i formlene er inkl. mva; spotpris kommer eks. mva og normaliseres
  * før den brukes.
+ *
+ * Satsene gjelder ett år om gangen og står i tabellene «…_PER_AAR» lenger ned. Kildene, og hva
+ * som er bekreftet og ikke, står i docs/KILDER.md. Konstantene under er 2026-satsene.
  */
 
 const SATSER_GJELDER_AAR = 2026;
@@ -55,12 +58,20 @@ const stromstottePerKwh = (spotInklMva, terskel) => (spotInklMva <= terskel ? 0 
 // neste års satser installeres i desember uten at desemberforbruket regnes med dem. Et år
 // føres opp først når satsene er vedtatt; til da regnes det videre med siste kjente år, og
 // `…Kjent` sier at satsen ikke er bekreftet for året.
+//
+// `forelopig` betyr at tallet er det beste som er kjent, men ikke bekreftet vedtatt: appen
+// regner med det og sier fra. Når vedtaket er lest, fjernes merket (og tallet rettes om nødvendig).
 const NASJONALE_AVGIFTER_PER_AAR = {
   2026: { forbruksavgift: FORBRUKSAVGIFT, enova: ENOVA_AVGIFT, mva: MVA_SATS },
+  // 2027: 7,32 øre/kWh er regjeringens forslag (Prop. 1 LS (2026–2027)). Budsjettavtalen endret
+  // ikke elavgiften så langt kildene viser, men Stortingets vedtak er ikke lest (sjekket 18.12.2026).
+  2027: { forbruksavgift: 0.0732, enova: ENOVA_AVGIFT, mva: MVA_SATS, forelopig: 'elavgiften for 2027 (7,32 øre/kWh) er regjeringens forslag — Stortingets vedtak er ikke bekreftet' },
 };
-const STROMSTOTTE_TERSKEL_EKS_MVA_PER_AAR = { 2025: 0.75, 2026: STROMSTOTTE_TERSKEL_EKS_MVA };
-// Norgespris eks. mva (forskrift om Norgespris § 10). Uten vedtatt sats finnes det ingen pris å regne med.
-const NORGESPRIS_EKS_MVA_PER_AAR = { 2025: 0.4, 2026: 0.4 };
+// Strømstønadsforskriften: 79 øre fra 1. januar 2027 (forskrift 15. desember 2026 nr. 2909).
+const STROMSTOTTE_TERSKEL_EKS_MVA_PER_AAR = { 2025: 0.75, 2026: STROMSTOTTE_TERSKEL_EKS_MVA, 2027: 0.79 };
+// Norgespris eks. mva (forskrift om Norgespris § 10; 45 øre for 2027: forskrift 15. desember 2026
+// nr. 2868). Uten vedtatt sats finnes det ingen pris å regne med.
+const NORGESPRIS_EKS_MVA_PER_AAR = { 2025: 0.4, 2026: 0.4, 2027: 0.45 };
 const NORGESPRIS_FOERSTE_DATO = '2025-10-01';
 
 /** Året i tabellen som gjelder: et år etter tabellens siste får siste kjente, et år før får det første. */
@@ -93,6 +104,7 @@ function satserVed(sone, dato) {
     stromstotteTerskel: terskel * (1 + mva),
     norgesprisInklMva: norgespris === undefined ? null : norgespris * (1 + mva),
     avgifterKjent: Object.prototype.hasOwnProperty.call(NASJONALE_AVGIFTER_PER_AAR, aar),
+    avgifterForelopig: nasjonale.forelopig || null,      // forbeholdet i klartekst, eller null når satsen er bekreftet
     stromstotteKjent: Object.prototype.hasOwnProperty.call(STROMSTOTTE_TERSKEL_EKS_MVA_PER_AAR, aar),
     norgesprisKjent: norgespris !== undefined,
   };
