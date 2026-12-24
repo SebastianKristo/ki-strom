@@ -372,6 +372,8 @@ class MotorKobling {
       sted: { lat: this.homey.geolocation.getLatitude(), lon: this.homey.geolocation.getLongitude() },
       totalW: this.app.siste.effekt,
       timeKwh: kalkBilde && kalkBilde.time ? kalkBilde.time.kwh : null,
+      // En måler som er valgt, men har falt ut: det den sist viste, er ikke timens forbruk nå.
+      maalerTaus: Boolean(kalkBilde && kalkBilde.maaler && kalkBilde.maaler.lever === false && this.app.innstillinger().maalerEnhet),
       maalinger: this.maalinger(enheter),
       kontekst: hus.kontekst,
       reservertKw: (hus.reservertKw || 0) + holdtAvKw,

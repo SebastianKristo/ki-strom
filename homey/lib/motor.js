@@ -827,10 +827,12 @@ class Motor {
     let forbrukt = timeKwh;
     let usikker = false;
     if (forbrukt === null || forbrukt === undefined) {
-      // Måleren svarer ikke: anslå fra effekten nå, og si fra.
-      forbrukt = (totalKw || 0) * (d.minutt / 60);
+      // Måleren svarer ikke: anslå fra effekten nå, og si fra. Leverer huset strøm til nettet,
+      // er effekten negativ — men forbruket fra nettet er aldri under null.
+      forbrukt = Math.max(0, totalKw || 0) * (d.minutt / 60);
       usikker = true;
     }
+    forbrukt = Math.max(0, forbrukt);
     const igjen = g.kwh - forbrukt;
     // Det som kan trekkes resten av timen uten å gå over grensen. Har timen brukt lite så langt,
     // er det mer enn grensen selv — og det skal kunne brukes: et rom som ikke får plass hele
@@ -1093,6 +1095,7 @@ class Motor {
     let balanse = start;
     const sammeTime = (da) => Number.isFinite(da) && kal.timestart(da) === kal.timestart(ms);
     const sluttfase = budsjett.minutter_igjen < SLUTT_MIN;
+    const ukjent = Boolean(budsjett.ukjent);       // timens forbruk er anslått: ingen slippes opp på et anslag
     // Rom som trekker effekt vi må regne med: de som trenger varme, og de som holder temperaturen
     // med målt effekt. De siste telte før ingen steder, og kunne ikke senkes.
     const teller = (l) => l.trenger || l.effekt > HOLD_MIN_KW;
@@ -1136,11 +1139,12 @@ class Motor {
         // ingen av delene: da er budsjettet nytt.
         const siden = this.t.senketMs[last.key];
         const forTidlig = varSenket && sammeTime(siden) && ms - siden < SENKET_MIN_MS;
-        const holdes = varSenket && last.prio !== 1 && (forTidlig || sluttfase);
+        const holdes = varSenket && last.prio !== 1 && (forTidlig || sluttfase || ukjent);
         if (holdes || (varSenket && last.prio !== 1 && !romslig && maaVente)) {
           // Gradvis gjenoppvarming: senkede rom slippes ett om gangen, så ikke alle ovnene slår inn samtidig.
           const trinn = forrige[last.key] || 0.5;
-          const hvorfor = !holdes ? 'Venter på tur i gjenoppvarmingen' : sluttfase ? 'Timen er snart over — slippes opp i neste time' : 'Nettopp senket — står litt før varmen slippes opp igjen';
+          const hvorfor = !holdes ? 'Venter på tur i gjenoppvarmingen' : ukjent ? 'Timens forbruk er usikkert — slippes opp når strømmåleren gir tall igjen'
+            : sluttfase ? 'Timen er snart over — slippes opp i neste time' : 'Nettopp senket — står litt før varmen slippes opp igjen';
           Object.assign(p, { handling: 'senket', settpunkt: halv(last.mal - trinn), senket: trinn, venter: true, forklaring: `${hvorfor} (${trinn.toFixed(1)} °C under mål)` });
           senk(last, p);
         } else {
@@ -1325,8 +1329,35 @@ class Motor {
       this.t.sist_profil_ms = ms;
     }
     // Snittet for resten av timen: det er timens kWh som teller for kapasitetsleddet.
-    const prognose = this.profil.prognose(ms, uregulertKw ?? 0.5);
-    const budsjett = this.budsjett(ms, kalk, inn.timeKwh, totalKw);
+    // Det timen har brukt, slik måleren viser det — når det kan stemme, og måleren lever.
+    const taus = Boolean(inn.maalerTaus);
+    const kjent = this.t.maaler && Number.isFinite(this.t.maaler.ms) ? this.t.maaler : null;
+    const prognose = this.profil.prognose(ms, uregulertKw ?? (kjent && Number.isFinite(kjent.uregulert) ? kjent.uregulert : 0.5));
+    const timen = kal.timestart(ms);
+    let timeKwh = inn.timeKwh;
+    let ukjent = null;
+    // Mer enn noe hus kan trekke siden timen begynte: det er ikke forbruk, og brukes ikke.
+    if (Number.isFinite(timeKwh) && timeKwh > 2 + 150 * ((ms - timen) / TIME_MS)) { timeKwh = null; ukjent = 'tallet fra strømmåleren kan ikke stemme'; }
+    if (taus) {
+      // Måleren har falt ut. Det den sist viste, står stille mens huset bruker strøm: timen
+      // regnes derfor videre med det huset trakk sist — eller det som ventes nå, om det er mer.
+      const fra = kjent && kjent.ms > timen ? kjent.ms : timen;
+      const base = kjent && kjent.ms > timen && Number.isFinite(kjent.timeKwh) ? kjent.timeKwh : 0;
+      const antatt = Math.max(kjent && Number.isFinite(kjent.kw) ? kjent.kw : 0, prognose + (styrtW + annetStyrtW) / 1000);
+      timeKwh = base + (antatt * Math.max(0, ms - fra)) / TIME_MS;
+      ukjent = 'strømmåleren svarer ikke';
+    } else if (totalKw !== null) {
+      this.t.maaler = { ms, kw: Math.max(0, totalKw), uregulert: uregulertKw, timeKwh: Number.isFinite(timeKwh) ? timeKwh : null };
+    }
+    const budsjett = this.budsjett(ms, kalk, timeKwh, totalKw);
+    if (ukjent) { budsjett.usikker = true; budsjett.ukjent = ukjent; }
+    if (i.aktiv && soner.length && ukjent) {
+      this._avvik(avviksliste, hendelser, ms, {
+        id: 'time_ukjent', grad: 'varsel', tittel: 'Timens forbruk er usikkert',
+        tekst: `Det ${taus ? 'kommer ikke tall fra strømmåleren' : 'som kommer fra strømmåleren, kan ikke stemme'}. Timens forbruk er anslått fra det huset trakk sist, og rom som er senket, slippes ikke opp igjen før forbruket er kjent. Sjekk måleren under «Strøm».`,
+      }, 10);
+      this.t.avvik.time_ukjent.over = 'Strømmåleren gir tall igjen. Timens forbruk er kjent.';
+    }
     const styrer = Boolean(i.aktiv) && !i.skygge;
     const nominellAlle = soner.reduce((sum, x) => sum + (Number(x.nominell) || 1), 0);
 
@@ -1647,6 +1678,7 @@ class Motor {
     else if (senket.length) forklaring = `${senket.map((p) => p.navn).join(', ')} er senket — timen ligger an til ${rund(forventetTime)} kWh av ${budsjett.grense}.`;
     else if (farge === 'gronn') forklaring = `God margin: timen ligger an til ${rund(forventetTime)} kWh av ${budsjett.grense}.`;
     else forklaring = `Følger med: timen ligger an til ${rund(forventetTime)} kWh av ${budsjett.grense}.`;
+    if (i.aktiv && soner.length && budsjett.ukjent) forklaring = forklaring.replace('timen ligger an til', 'timen er anslått til').replace('Timen ligger an til', 'Timen er anslått til');
     if (i.aktiv && i.skygge && soner.length) forklaring += ' Skyggemodus: termostatene røres ikke.';
     this._ryddAvvik(avviksliste, hendelser, ms);
     const viktige = avviksliste.filter((a) => a.grad === 'varsel' || a.grad === 'kritisk');

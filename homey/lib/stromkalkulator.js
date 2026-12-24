@@ -25,8 +25,12 @@ const { Timemaler } = require('./timemaler');
 const TIME_MS = 3600000;
 const MAKS_EFFEKT_W = 500000;        // avvis åpenbart gale målinger
 const MAKS_RIEMANN_TIMER = 0.1;      // 6 min — lengre hull integreres ikke (klokkehopp, utfall)
-const MAKS_DELTA_KWH = 100;          // større sprang enn dette er bare forbruk hvis tiden tillater det
-const MAKS_SNITTEFFEKT_KW = 500;     // … altså under denne snitteffekten siden telleren sist økte
+// Et sprang i telleren er bare forbruk hvis huset kan ha brukt det på tiden som er gått: under
+// denne snitteffekten siden telleren sist økte, pluss litt slakk for tellere som melder i hele kWh.
+// Før var grensen 500 kW og bare for sprang over 100 kWh: 50 kWh på ett minutt ble ført som forbruk.
+const MAKS_SNITTEFFEKT_KW = 150;     // ingen bolig trekker dette (3 × 63 A ved 400 V er 43 kW)
+const SPRANG_SLAKK_KWH = 2;
+const urimeligSprang = (kwh, timer) => kwh > SPRANG_SLAKK_KWH + MAKS_SNITTEFFEKT_KW * Math.max(0, timer);
 const FALL_SLAKK_KWH = 0.0005;       // en stand en avrunding under den forrige er samme stand, ikke et fall
 const STILLE_PROVE_MS = 90 * 60000;   // uendret register: ny prøve til timemåleren etter så lenge
 const EGENDEFINERT = 'custom';   // katalogens oppføring for egne satser
@@ -297,7 +301,7 @@ class Stromkalkulator {
     // Et stort sprang er bare forbruk hvis måleren kan ha levert det på tiden som er gått:
     // 150 kWh etter et døgn uten kontakt er forbruk, 150 kWh på ett minutt er det ikke.
     const timer = (ms - (t.sist_okning || fra.ms)) / TIME_MS;
-    const sprang = delta > MAKS_DELTA_KWH && delta > MAKS_SNITTEFFEKT_KW * timer;
+    const sprang = urimeligSprang(delta, timer);
     if (sprang) this.maler.m.reset = ms / 1000;       // timen spranget ligger i får ingen topp
     this.maler.prove(ms / 1000, kwh);
     t.sist_prove_ms = ms;
@@ -394,7 +398,7 @@ class Stromkalkulator {
     const rest = kwh - hv.kwh - hv.bokfort;
     // Samme rimelighetskrav som for et sprang, målt mot tiden resten skal føres på.
     const timer = (hv.bytte_ms - hv.ms) / TIME_MS;
-    const urimelig = rest > MAKS_DELTA_KWH && rest > MAKS_SNITTEFFEKT_KW * timer;
+    const urimelig = urimeligSprang(rest, timer);
     if (rest > 0 && !urimelig && hv.bytte_ms > hv.ms) this._bokfor(hv.ms, hv.bytte_ms, rest, spot);
     t.hvilende = null;
     return true;
@@ -843,4 +847,4 @@ class Stromkalkulator {
   }
 }
 
-module.exports = { Stromkalkulator, STANDARD_INNSTILLINGER, EGENDEFINERT, MAKS_DELTA_KWH, STILLE_PROVE_MS };
+module.exports = { Stromkalkulator, STANDARD_INNSTILLINGER, EGENDEFINERT, MAKS_SNITTEFFEKT_KW, SPRANG_SLAKK_KWH, urimeligSprang, STILLE_PROVE_MS };

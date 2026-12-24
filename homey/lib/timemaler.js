@@ -165,6 +165,20 @@ class Timemaler {
   forelopig(naaTs, naaVerdi) {
     if (naaVerdi === null || naaVerdi === undefined) return [null, 'mangler'];
     const start = timestart(naaTs);
+    // Er telleren nullstilt, byttet eller har den gjort et sprang i denne timen, er standen før
+    // og etter ikke på samme skala. Da regnes de to delene hver for seg: fram til bruddet, og
+    // fra bruddet til nå. Før ble hele spranget vist som timens forbruk (5000 kWh «hittil i
+    // timen»), og styringen regnet på det.
+    const { reset } = this.m;
+    if (reset !== null && start < reset && reset <= naaTs) {
+      const p = this.m.prover;
+      const i = finnIndeks(p, reset);
+      if (i >= p.length) return [null, 'mangler'];
+      const foer = i > 0 && p[i - 1][0] >= start - TOL_MALT_SEK ? p[i - 1] : null;
+      const forste = p.find((q) => q[0] >= start - TOL_MALT_SEK && q[0] < reset);
+      const del1 = foer && forste ? Math.max(0, foer[1] - forste[1]) : 0;
+      return [del1 + Math.max(0, naaVerdi - p[i][1]), 'forelopig_delvis'];
+    }
     const [v0, k0] = this.verdiVed(start);
     if (v0 !== null) return [Math.max(0, naaVerdi - v0), k0 === 'malt' ? 'forelopig' : 'forelopig_estimert'];
     const forste = this.m.prover.find((q) => start <= q[0] && q[0] <= naaTs);
