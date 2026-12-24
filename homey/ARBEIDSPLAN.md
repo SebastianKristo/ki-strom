@@ -3,7 +3,12 @@
 Levende dokument. Oppdateres etter hvert som oppgaver fullføres, så arbeidet kan tas opp igjen
 uten å lese alt på nytt. Gren: `homey/gjennomgang` (fra `main` 0.8.16). Neste versjon: 0.8.18.
 
-Sist oppdatert: 2026-12-18.
+Sist oppdatert: 2026-12-24.
+
+> **24. desember 2026:** utviklingsmiljøets container ble byttet ut midt i arbeidet. Alt som var
+> sendt inn og dyttet til GitHub (til og med `c340046`) er intakt. Scenariosamlingen og
+> omleggingen av fordelingen var ikke sendt inn, og er borte — se «Containerbyttet» nederst.
+> Fra nå sendes hvert steg inn og dyttes med en gang.
 
 ## Rammer som gjelder hele arbeidet
 
@@ -26,11 +31,12 @@ Sist oppdatert: 2026-12-18.
 | 1 | Kildesøk: legionella, DSB, Norgespris/strømstøtte/avgifter 2027, MET-vilkår, Homey SDK | Gjort (elavgift 2027 ikke bekreftet vedtatt) |
 | 2 | P0 bereder: vern, ærlig status, slipp-regel, ferie, forutsetninger | Ferdig og testet (se `docs/BEREDER.md`) |
 | 3 | P1–P2 motor: fordeling (varme rom som trekker), prognose resten av timen, reserve per time | Ferdig og testet (`318ce4e`, `a3b6f03`) |
-| 4 | Satser 2027 og årsskiftet | Satsene er lagt inn og testet; sjekkes inn sammen med kalkulatoren når gransker A er etterprøvd |
+| 4 | Satser 2027 og årsskiftet | Ferdig og testet (`fc03f98`) |
 | 5 | Vær: vilkår, posisjon, lært prognoseavvik | Ferdig og testet (`45fa393`) |
-| 6 | Lært trinn og råd, læringsoversikt i innstillingene | Holdbar timegrense (`12697f0`) og råd om effekttrinn (`f8ee5e0`) ferdig og testet; visningen i innstillingene gjenstår (U1) |
-| 7 | Bekreftede funn fra granskerne | Pågår: hver gransker retter sine egne funn i egne filer; jeg etterprøver og fører inn |
-| 8 | Scenariotester og simulering før/etter | Pågår: `scripts/simuler-trinn.js` ferdig; de 40 scenarioene skrives av en egen agent i nye filer |
+| 6 | Lært trinn og råd, læringsoversikt i innstillingene | Ferdig og testet: holdbar timegrense (`12697f0`), råd om effekttrinn (`f8ee5e0`), visning i innstillingene (`c340046`) |
+| 7 | Bekreftede funn fra granskerne | Ferdig og testet: B (`64d1e9a`, `00e14e8`), C (`e62f60c`), A (`648b1ad`), D (`05fb568`). Lading en del av timen (`c750658`, `62b22d8`) kom til underveis |
+| 8 | Scenariotester og simulering før/etter | `scripts/simuler-trinn.js` og `scripts/simuler-prognose.js` ferdig. De 40 scenarioene var skrevet og kjørt, men **gikk tapt** ved containerbyttet før de ble sendt inn. Bygges ikke på nytt før eieren har sagt ja |
+| 8b | Funn fra scenariotestene (F1–F10) | F1, F2, F3, F6, F9 var rettet, men gikk tapt (se nederst). F4, F5, F7, F8, F10 rettes nå |
 | 9 | Dokumentasjon, versjon 0.8.18, validering, push, sluttrapport | Venter |
 
 ## Funn (P0 kritisk sikkerhet … P4 senere)
@@ -84,9 +90,9 @@ releet er av — krever auto-på i releet (`docs/BEREDER.md`).
   `null` for utilgjengelige enheter og for tomme verdier, effekt fra kWh-teller likeså, og
   settpunktet leses fra første termostat som svarer. `test/kobling-motor.test.js` (7 tester;
   alle feiler mot koden før).
-- ◐ **S1 Satsene for 2027 mangler.** Norgespris 45 øre og strømstøtteterskel 79 øre er fastsatt
+- ☑ **S1 Satsene for 2027 mangler.** Norgespris 45 øre og strømstøtteterskel 79 øre er fastsatt
   i forskrift 15.12.2026. Uten dem regner appen 2027 med 2026-terskelen og uten Norgespris-pris.
-  *Bygget (ikke sjekket inn ennå):* 2027 i tabellene i `lib/avgifter.js`. Elavgiften (7,32 øre)
+  *Rettet (`fc03f98`):* 2027 i tabellene i `lib/avgifter.js`. Elavgiften (7,32 øre)
   er regjeringens forslag og merket `forelopig`: appen regner med den og viser forbeholdet.
   2028 og senere har ingen sats: da er Norgespris-beløpene ukjente, aldri fjorårets.
   `test/avgifter.test.js` (5 tester) og årsskiftetestene i `test/stromkalkulator.test.js`.
@@ -128,12 +134,12 @@ releet er av — krever auto-på i releet (`docs/BEREDER.md`).
 - ☑ **V3 Lært prognoseavvik** per time på døgnet mot uteføleren. *Bygget (`45fa393`):*
   `Varselavvik` i `lib/vaer.js` — høyst ±3 °C, forsiktig til 30 observasjoner, bare når huset
   har egen utemåler og varselet er ferskt. `test/vaer.test.js` (8 tester; alle feiler mot koden før).
-- ◐ **U1 Læringsoversikt**: forbruksmønster, treffsikkerhet, hva som er lært.
+- ☑ **U1 Læringsoversikt**: forbruksmønster, treffsikkerhet, hva som er lært.
   *Bygget (`dd3948f`):* `lib/laeringsoversikt.js` og `GET /laering` — datagrunnlag, prognosefeil
   siste 1/7/30 døgn mot de enkle reglene «som nå» og «mønster», utvikling i presisjon, rom med
   gode modeller, rom som trenger data, modeller som ikke brukes, bruksmønstre, værmønstre,
   forslag og driftstall i klartekst. Leser bare, og tier om mønstre det ikke er målt nok til.
-  `test/laeringsoversikt.test.js` (7 tester). *Gjenstår:* visningen i innstillingene.
+  `test/laeringsoversikt.test.js` (7 tester). Visningen i innstillingene kom i `c340046`.
 - ☑ **P1 Helligdager** regnes som helg i forbruksmønsteret. *Rettet (`ee1114c`):*
   `Lastprofil.nokler` — en helligdag på en hverdag læres og varsles som helg og rører ikke
   ukedagens mønster. `test/helligdag.test.js` (feiler mot koden før).
@@ -162,11 +168,18 @@ releet er av — krever auto-på i releet (`docs/BEREDER.md`).
 
 Fire uavhengige gjennomganger (strøm/pris, hus/bereder/lading, romlæring/varmeplan,
 innstillinger/API/widgeter). Hvert funn etterprøves mot koden før det rettes, og føres inn her.
-Granskernes prøveskript ligger i arbeidsmappa (`granskA`–`granskD`), ikke i prosjektet.
+Granskernes prøveskript lå i arbeidsmappa (`granskA`–`granskD`), ikke i prosjektet, og gikk tapt
+ved containerbyttet. Testene som ble skrevet fra dem, ligger i `test/`.
 
 ### D — innstillinger, API og widgeter (rapport mottatt; R = gransker gjenskapte, T = sporet i koden)
 
-- ☐ **D1 (P1, R) Mislykket lasting + lagring tømmer innstillingene.** `settings/index.html`
+*Rettet i `05fb568` (D2 i `318ce4e`), med `test/innstillinger-side.test.js`,
+`test/innstillinger-skjema.test.js`, `test/innstillinger-motor.test.js` og
+`test/widget-visning.test.js`. Forbehold: at widgetenes høyde følger innholdet (D12a,
+`Homey.setHeight`) er ikke sett på en ekte Homey. Av det ubekreftede er klokkeslett i norsk tid og
+tomme tallfelt på husfanene rettet og testet; de to andre er ikke undersøkt videre.*
+
+- ☑ **D1 (P1, R) Mislykket lasting + lagring tømmer innstillingene.** `settings/index.html`
   ~806 (`m = m || {}`), ~1039 (`h = h || {}`), ~1386–1397 ser bort fra GET-feil, tegner tomt
   skjema, og «Lagre» skriver det. Varme: aktiv false, 0 rom. Hus: personer, relé, lader, lys
   borte. Strøm: måler og nettselskap null. Tiltak: vis feil + prøv igjen, sperr lagreknappen,
@@ -174,29 +187,29 @@ Granskernes prøveskript ligger i arbeidsmappa (`granskA`–`granskD`), ikke i p
 - ☑ **D2 (P1, R) «Laveste bortetemperatur» virker ikke.** Lagres i hus-innstillingene
   (`index.html` ~393, `lib/hus.js` 29), men `bortetemp()` leser motorens (`lib/motor.js` ~547/550).
   *Rettet (`318ce4e`):* `bortetemp()` får husets innstillinger; klemmes til 5 °C … dagtemperatur.
-- ☐ **D3 (P0/P1, R) Tomt felt «Dag (°C)» lagres som 0** (`index.html` ~717–718, ~759;
+- ☑ **D3 (P0/P1, R) Tomt felt «Dag (°C)» lagres som 0** (`index.html` ~717–718, ~759;
   `kobling/motor.js` ~73–75 lagrer uten kontroll). Termostaten settes til 5 °C utenfor
   skyggemodus. Tiltak: avvis tomme/urimelige verdier i skjemaet OG på tjenersiden.
-- ☐ **D4 (P2, R) Nyinstallert teller standard-nettselskapet (Elvia) som valgt**
+- ☑ **D4 (P2, R) Nyinstallert teller standard-nettselskapet (Elvia) som valgt**
   (`lib/stromkalkulator.js` 37 + `app.js` innstillinger() mot `index.html` ~1330, ~1388).
-- ☐ **D5 (P1, R) Veiviseren overskriver nyere innstillinger** (`index.html` ~1326
+- ☑ **D5 (P1, R) Veiviseren overskriver nyere innstillinger** (`index.html` ~1326
   `if (v.lastet) return`; ~1245 tilbyr bare 2/5/10/15/20, så lagret `maalTrinnKw` 7 blir null).
-- ☐ **D6 (P1, R) Veiviserens «Norgespris» slutter å virke 1.1.2027**: sender bare
+- ☑ **D6 (P1, R) Veiviserens «Norgespris» slutter å virke 1.1.2027**: sender bare
   `harNorgespris` (`index.html` ~1303); `lib/norgespris.js` godtar det bare for 2026.
-- ☐ **D7 (P2, R) «Ingen» kan ikke lagres** (`index.html` ~649–650 `innst.x || first`, ~934).
-- ☐ **D8 (P2, T) Prisområde kan ikke settes** selv om tjenersiden støtter `prisomraade`
+- ☑ **D7 (P2, R) «Ingen» kan ikke lagres** (`index.html` ~649–650 `innst.x || first`, ~934).
+- ☑ **D8 (P2, T) Prisområde kan ikke settes** selv om tjenersiden støtter `prisomraade`
   (`api.js` 13, `lib/stromkalkulator.js` 106/136). «Glitre Nett» står som NO1, «Egendefinert» er låst NO1.
-- ☐ **D9 (P2, R) Oversikten blir gammel**: bare `visHjem` går på 30 s-timeren (`index.html` ~1212).
-- ☐ **D10 (P2, R) Ulagrede romendringer forsvinner** (`index.html` ~1138 `tegnRom()` etter
+- ☑ **D9 (P2, R) Oversikten blir gammel**: bare `visHjem` går på 30 s-timeren (`index.html` ~1212).
+- ☑ **D10 (P2, R) Ulagrede romendringer forsvinner** (`index.html` ~1138 `tegnRom()` etter
   hus-lagring uten `lesRom()`; ~845 erstatter `rom` med forslag).
-- ☐ **D11 (P2, R) Navn settes inn uten koding i `valg()`** (`index.html` ~689; rå navn ~889, ~893, ~943).
-- ☐ **D12 (P3, R) Widgeter:** (a) fast høyde klipper med 8 rom, (b) «Pris nå» ulik mellom
+- ☑ **D11 (P2, R) Navn settes inn uten koding i `valg()`** (`index.html` ~689; rå navn ~889, ~893, ~943).
+- ☑ **D12 (P3, R) Widgeter:** (a) fast høyde klipper med 8 rom, (b) «Pris nå» ulik mellom
   strompris (marginal) og hus/oversikt (`pris.total`), (c) effektmaaler utelater berederen,
   (d) «Feil: …» fjernes aldri etter senere suksess (seks widgeter).
-- ☐ **D13 (P3, R/T) Feil tekster:** «Bereder: Varmer. Varmer. …» (`index.html` ~1023 + status),
+- ☑ **D13 (P3, R/T) Feil tekster:** «Bereder: Varmer. Varmer. …» (`index.html` ~1023 + status),
   «Sikret» rett etter valg av relé (rettes av B2), README lover overstyring «fra en widget»,
   hjelpetekst ~323 sier «noen timer», prisnotat ~1193 sier «strømstøtte» med Norgespris.
-- ☐ **D14 (P3, R) Veiviserens romside hopper til toppen hvert tick** (`index.html` ~1345 → ~1285).
+- ☑ **D14 (P3, R) Veiviserens romside hopper til toppen hvert tick** (`index.html` ~1345 → ~1285).
 - Ikke bekreftet: «Lagre strøm» gir kort falsk «måleren gir ingen verdier» (`app.js` ~107 nuller
   `this.siste` før `regnNaa()`); klokkeslett i telefonens tidssone (~667, ~799, ~1019, ~1026);
   tomme tallfelt på hus-fanene beholder gammel verdi men viser «Lagret ✓»; `#melding` nederst.
@@ -205,8 +218,13 @@ Granskernes prøveskript ligger i arbeidsmappa (`granskA`–`granskD`), ikke i p
 
 ### B — hus, bereder og lading (rapport mottatt; alt under «bekreftet» er gjenskapt av granskeren)
 
-Linjenumrene gjelder `main` 0.8.16 (før mine endringer). Prøveskriptene ligger i
-arbeidsmappa `granskB/` (`r1`–`r15`), og kjøres med `KI_ROT=<mappa med homey/>`.
+Linjenumrene gjelder `main` 0.8.16 (før mine endringer). Prøveskriptene lå i arbeidsmappa
+`granskB/` (`r1`–`r15`) og er borte etter containerbyttet.
+
+*Rettet i `318ce4e` (G1–G3, G8), `64d1e9a` (G4–G6, G9–G11) og `00e14e8` (utilgjengelige enheter,
+berederreleet slippes på). Gjenstår: berederens frist kan havne én time feil natt til
+klokkeskiftene (`lib/vvb.js`), og laderens brytetider lagres bare med den vanlige
+tilstandslagringen (hvert femte minutt).*
 
 - ☑ **G1 (P1) Berederens målte trekk telles ingen steder.** `kobling/hus.js` ~150 (nå ~191)
   trekker målt effekt fra reservasjonen OG legger den i `annetStyrtW` (ut av husets last).
@@ -221,13 +239,13 @@ arbeidsmappa `granskB/` (`r1`–`r15`), og kjøres med `KI_ROT=<mappa med homey/
 - ☑ **G3 (P2) Reservasjonen holder av `nominellKw` for et relé som bare står PÅ** (uten måler
   med «alltid på», automatikk av eller bortemodus: 2 kW døgnet rundt; med måler: til første
   trekk; uten måler etter dag 7: for godt). Utvider B7. (`r14`, `r1`)
-- ☐ **G4 (P2) `Lading.forrang()` holder av 1,38 kW som `vurder()` ikke bruker** (`lib/lading.js`
+- ☑ **G4 (P2) `Lading.forrang()` holder av 1,38 kW som `vurder()` ikke bruker** (`lib/lading.js`
   ~133–147): (a) minSoc over startUnder og 79 % etter full, (b) «billigste timer» utenfor valgte
   timer, (c) bil borte uten tilkoblet-føler — hver «endre» nullstiller `sist_endret`, så
   15-minutters­prøven aldri slår til, (d) lader stående på ved innplugging gir 2 t hvile. (`r5`)
-- ☐ **G5 (P2) Laderen slås av og på uten minstetid** (`lib/lading.js` ~261–267): 41 skift på én
+- ☑ **G5 (P2) Laderen slås av og på uten minstetid** (`lib/lading.js` ~261–267): 41 skift på én
   kveld med en ovn som sykler. Tiltak: minste av-tid og på-tid, unntatt ved rød/kritisk. (`r6`)
-- ☐ **G6 (P1) Bortemodus som starter på hjemkomstdagen etter klokkeslettet** bruker dagens
+- ☑ **G6 (P1) Bortemodus som starter på hjemkomstdagen etter klokkeslettet** bruker dagens
   passerte tidspunkt (`lib/hus.js` ~195–201, ~143–151): «Ingen kom til planlagt tid» → ferie →
   ingen forvarming neste søndag. Og «bort»-svaret på helgespørsmålet brukes om igjen
   (`lib/hus.js` ~124–129): bortemodus slått av for hånd kommer tilbake innen et minutt. (`r7`, `r7b`)
@@ -235,12 +253,12 @@ arbeidsmappa `granskB/` (`r1`–`r15`), og kjøres med `KI_ROT=<mappa med homey/
 - ☑ **G8 (P2) Oppvarmingstiden regnes fra releet slås på, ikke fra første trekk** (`lib/vvb.js`
   ~341, ~347): en dusj kl. 04:35 gir 431 min, `behovMin` 195 → 532, og neste netter starter
   kl. 22 med «må starte nå». Tiltak: regn fra første trekk til termostaten kobler ut. (`r4`)
-- ☐ **G9 (P2) `tilkoblet === false` sletter «billigst»/«nå» også før bilen plugges inn**
+- ☑ **G9 (P2) `tilkoblet === false` sletter «billigst»/«nå» også før bilen plugges inn**
   (`lib/lading.js` ~235). Tiltak: slett bare ved overgang tilkoblet → frakoblet. (`r12`)
-- ☐ **G10 (P1) `settHjemkomst` lagrer NaN** (`lib/hus.js` ~219–231; POST `/hjemkomst`
+- ☑ **G10 (P1) `settHjemkomst` lagrer NaN** (`lib/hus.js` ~219–231; POST `/hjemkomst`
   `{tid: "2026-12-20"}`): `Hus.bilde()` kaster hvert tick, og ingenting styres før omstart.
   Tiltak: avvis ugyldig tid før noe endres. (`r8`)
-- ☐ **G11 (P3) «Forvarmer»-varselet kommer 22 timer for tidlig** (`kobling/hus.js` ~120), og
+- ☑ **G11 (P3) «Forvarmer»-varselet kommer 22 timer for tidlig** (`kobling/hus.js` ~120), og
   sommertid: fast hjemkomst et døgn for sent kl. 23–24 natt til skiftet i mars, frist ±1 t. (`r9`, `r15`)
 - Ikke bekreftet: `verdi()` ser bort fra `available` (frakoblet relé/lader beholder siste effekt);
   `satt_trinn` lagres bare hvert femte minutt; håndklevarmeren skriver bare i 15 min etter et
@@ -252,10 +270,14 @@ arbeidsmappa `granskB/` (`r1`–`r15`), og kjøres med `KI_ROT=<mappa med homey/
 
 ### A — strømkalkulator og prisdel (rapport mottatt; alt under er gjenskapt av granskeren)
 
-Linjenumrene gjelder `08c5d40`. Prøveskriptene ligger i arbeidsmappa `granskA/`. Granskerens
-prototype for AB, AC og AH: `granskA/prototype_BCE.patch`.
+Linjenumrene gjelder `08c5d40`. Prøveskriptene lå i arbeidsmappa `granskA/` og er borte etter
+containerbyttet.
 
-- ☐ **AA (P1) En frossen eller frakoblet måler behandles som levende.** `app.js` ~146–168,
+*Rettet i `648b1ad` (54 tester som feiler på koden før). Kjente grenser står i
+innsendingsmeldingen: en måler Homey ikke oppgir tidspunkter for, eller som bare har
+kWh-register, vurderes bare etter «tilgjengelig».*
+
+- ☑ **AA (P1) En frossen eller frakoblet måler behandles som levende.** `app.js` ~146–168,
   ~209–220; `lib/maalerkilde.js` 31; `lib/stromkalkulator.js` ~291–297. Avleste verdier har
   ingen ferskhetskontroll; etter to timer integreres den gamle watten. Leser faller ut på
   6000 W i 13,5 t med reell last 1,5 kW: 68,91 kWh ført (riktig 22,50), falsk døgnmaks 6 kW,
@@ -263,40 +285,40 @@ prototype for AB, AC og AH: `granskA/prototype_BCE.patch`.
   Tiltak: bruk effekt bare mens måleren lever (enheten tilgjengelig, nyeste `lastUpdated`
   innen 15 min), ellers kilde «ingen»; ved retur føres registerdifferansen minus det effekten
   førte. (`frosset_maaler.js`)
-- ☐ **AB (P1) 90-minutters stilleprøven stempler en gammel registerverdi som fersk.**
+- ☑ **AB (P1) 90-minutters stilleprøven stempler en gammel registerverdi som fersk.**
   `lib/stromkalkulator.js` ~239–242, matet fra `app.js` ~218. Timeregister, jevn 3 kW, én
   ramme tapt: timen 12–13 = 6 kWh, trinn 5–10. (`timeregister_tapt_ramme.js`, `fuzz2.js`: 156
   falske topper.) Tiltak: skriv den bare når måleren lever og huset er i ro (≤ 150 W).
-- ☐ **AC (P1) En time lukkes som «mangler» fem minutter etter slutt og regnes aldri på nytt.**
+- ☑ **AC (P1) En time lukkes som «mangler» fem minutter etter slutt og regnes aldri på nytt.**
   `lib/timemaler.js` ~132–133. 7 kW-time 17–18 med måleren stille 17:55–18:07 får ingen
   verdi; døgnmaks viser 2,27 kW. Tiltak: merk raden som ventende, regn når en prøve kommer
   innen `MAKS_GAP_SEK`. (`kort_utfall_ved_timeskiftet.js`)
-- ☐ **AD (P1) Spotpris-lageret er ikke knyttet til prisområde.** `lib/spotpris.js` ~88–90, 106;
+- ☑ **AD (P1) Spotpris-lageret er ikke knyttet til prisområde.** `lib/spotpris.js` ~88–90, 106;
   `app.js` ~46–51. Ny bruker starter med NO1 (Elvia), velger NO4-selskap: NO1-priser resten av
   dagen og hele neste. Tiltak: lagre området med prisene; tøm ved bytte. (`prisomraade_bytte.js`)
-- ☐ **AE (P1) Nullpunktet overlever bytte av det som måles.** `app.js` ~37, ~113–128, 139, 210.
+- ☑ **AE (P1) Nullpunktet overlever bytte av det som måles.** `app.js` ~37, ~113–128, 139, 210.
   (a) Nytt register 60 kWh høyere: 68 kWh ført (riktig 8), døgnmaks 62 kW. (b) I effektmodus
   mater hver omstart/lagring registeret mot den syntetiske telleren: 49 kWh fantom, eller
   timens topp strykes. Tiltak: lagre kildenøkkel (enhet, kapabilitet, kilde); `byttKilde` ved
   endring. (`bytt_register_i_innstillinger.js`, `omstart_i_effektmodus.js`, `lagre_i_effektmodus*.js`)
-- ☐ **AF (P2) Registerverdi lest ved oppstart stemples med lesetidspunktet.** `app.js` ~122,
+- ☑ **AF (P2) Registerverdi lest ved oppstart stemples med lesetidspunktet.** `app.js` ~122,
   134. Timeregister, appen nede 11:30–12:20: 2,23 og 3,77 i stedet for 3 og 3. Tiltak: bruk
   kapabilitetens `lastUpdated`. (`omstart_timeregister.js`)
-- ☐ **AG (P1) Negativ watt i effektmodus returnerer uten å oppdatere `sist_effekt`.**
+- ☑ **AG (P1) Negativ watt i effektmodus returnerer uten å oppdatere `sist_effekt`.**
   `lib/stromkalkulator.js` ~210. Import 2 kW 1 min, eksport 1 kW 4 min, gjentatt: 8 kWh ført
   (riktig 1,60). Tiltak: regn negativ som 0 W. (`effekt_negativ.js`)
-- ☐ **AH (P2) Måneden ruller på et tick før en sen differanse kommer.**
+- ☑ **AH (P2) Måneden ruller på et tick før en sen differanse kommer.**
   `lib/stromkalkulator.js` ~303, ~317–322. November 153,99 (riktig 162), desember får de 8.
   Tiltak: før biter datert i forrige måned inn i `t.forrige`. (`maanedsskifte_timeregister.js`)
-- ☐ **AI (P2) Dagsloggen mister det som føres etter midnatt.** `app.js` ~246;
+- ☑ **AI (P2) Dagsloggen mister det som føres etter midnatt.** `app.js` ~246;
   `lib/dagslogg.js` 20. Timeregister: hver dag mangler timen 23–24. Tiltak: behold den ferdige
   dagen og skriv den først.
-- ☐ **AJ (P2) `estimert_kr` deler på forløpt kalendermåned, ikke på målt tid.**
+- ☑ **AJ (P2) `estimert_kr` deler på forløpt kalendermåned, ikke på målt tid.**
   `lib/stromkalkulator.js` ~504, ~613. Installert den 20.: 643 kr vist, ca. 2138 i den takten.
   Tiltak: del på andelen målt siden `startet_ms`. (`estimat_delmaaned.js`)
-- ☐ **AK (P1) `Number(null)` fra registerlytteren blir 0 kWh:** straks effektmodus, en
+- ☑ **AK (P1) `Number(null)` fra registerlytteren blir 0 kWh:** straks effektmodus, en
   7 kWh-time får ingen topp. `app.js` ~120. Tiltak: se bort fra null. (`null_fra_lytter.js`)
-- ☐ **AL (P3) `trinnfeil` blir stående etter at feltet tømmes** (`lib/stromkalkulator.js`
+- ☑ **AL (P3) `trinnfeil` blir stående etter at feltet tømmes** (`lib/stromkalkulator.js`
   ~118–126; `trinnfeil.js`), og Norgespris-kunde uten spotpriser får falsk «kWh uten spotpris»
   (`lib/kostnad.js` 66; `norgespris_uten_spot.js`).
 - Ikke bekreftet: kvarterspriser ville blitt ført per kvarter mens husholdninger avregnes på
@@ -311,38 +333,40 @@ prototype for AB, AC og AH: `granskA/prototype_BCE.patch`.
 
 ### C — romlæring og varmeplan (rapport mottatt; alt under «bekreftet» er gjenskapt av granskeren)
 
-Prøveskriptene ligger i arbeidsmappa `granskC/` (`e1`–`e16`), prøvde rettinger i `granskC/kopi/`.
+Prøveskriptene lå i arbeidsmappa `granskC/` (`e1`–`e16`) og er borte etter containerbyttet.
+*Rettet i `e62f60c` (20 nye tester; 19 feiler på koden før). Gjenstår: tilstand for rom som er
+fjernet, slettes ikke (`Motor.glemLaering`).*
 Linjenumrene i `lib/motor.js` gjelder `a3b6f03`. Granskeren retter selv (egne filer:
 `lib/omregning.js`, `lib/rommodell.js`, og `_treff`/`maal`/`bortetemp` + to steder i `tick`).
 Sjekket uten funn: `termisk.js`, `sol.js`, `program.js`, `sparing.js`, `vaer.js` (før V1–V3) og
 den dynamiske programmeringen i `varmeplan.js`.
 
-- ☐ **CA (P1) Nattlig omregning gjør P-matrisen indefinit.** `lib/omregning.js` 256 klemmer bare
+- ☑ **CA (P1) Nattlig omregning gjør P-matrisen indefinit.** `lib/omregning.js` 256 klemmer bare
   diagonalen og beholder kovariansene. RLS får da negativ nevner (`lib/rommodell.js` 259–262).
   30 døgn, 5 rom: feil i r 16–565 %, k 77–948 %, 1–5 falske «lærer om», omregning hoppet over
   3–15 av 27 netter; lukket sløyfe 124–219 min mer enn 0,7 °C for kaldt. Med symmetrisk
   skalering: r ≤ 4 %, k ≤ 10 %, ingen omlæring. (`e12c`, `e12d`, `e12e`)
-- ☐ **CB (P1) Treff-faktoren låser seg på 1,15.** `lib/motor.js` ~342: prisstyrt forvarming gjør
+- ☑ **CB (P1) Treff-faktoren låser seg på 1,15.** `lib/motor.js` ~342: prisstyrt forvarming gjør
   rommet varmt 45 min før, som tolkes som sterkere ovn; ingenting senker en faktor over 1 annet
   enn en bom. Ved −8 °C: 265 min for kaldt. Tak på 1,0: 0 min, kostnad +0,9 %. (`e13c`)
-- ☐ **CC (P2) `pmaks` avtar aldri** (`lib/rommodell.js` 173: avrunding til tre desimaler). Én
+- ☑ **CC (P2) `pmaks` avtar aldri** (`lib/rommodell.js` 173: avrunding til tre desimaler). Én
   prøve på 3000 W for en ovn på 1500 W: pmaks 2,5 for godt, 7/24 sene morgener. (`e5`, `e5b`)
-- ☐ **CD (P1) Det læres av en termostat som ikke svarer.** `lib/motor.js` ~850 kaller
+- ☑ **CD (P1) Det læres av en termostat som ikke svarer.** `lib/motor.js` ~850 kaller
   `modeller.observer` uten å sjekke `m.levende`, og `verdi` (`kobling/motor.js` 92–98) gir siste
   verdi. 14 timers utfall: r 2,95→2,33, k 0,078→0,036, «lærer om». (`e3`)
-- ☐ **CE (P2) `ueff` nullstilles i hvert nye målevindu** (`lib/rommodell.js` 183–185): gulv uten
+- ☑ **CE (P2) `ueff` nullstilles i hvert nye målevindu** (`lib/rommodell.js` 183–185): gulv uten
   effektmåling læres med r 0,59–0,89 (riktig 1,6) og merkes «lært». (`e1b`, `e2`)
-- ☐ **CF (P1) Soverom («kjølig natt») i bortemodus forvarmes bare siste time**
+- ☑ **CF (P1) Soverom («kjølig natt») i bortemodus forvarmes bare siste time**
   (`lib/motor.js` ~470–499), mens `bortetemp` regner med opptil 7,7 t. Hjemkomst kl. 16 ved
   −5 °C: 13,4 °C ved ankomst (krav 21). (`e16`)
-- ☐ **CG (P2) Kravet leses bare på hel time** (`lib/motor.js` ~477). Dag fra 06:15: 7/13
+- ☑ **CG (P2) Kravet leses bare på hel time** (`lib/motor.js` ~477). Dag fra 06:15: 7/13
   morgener mer enn 0,7 °C under kl. 06:15. Med kvartersprøver: 0/13, kostnad +0,5 %. (`e7d`)
-- ☐ **CH (P1) `bortetemp` gir null når ingenting under dagtemperaturen rekker opp**, og kravet
+- ☑ **CH (P1) `bortetemp` gir null når ingenting under dagtemperaturen rekker opp**, og kravet
   faller til faste 16 °C: 18 °C ved −10, 21 ved −14, så 16 ved −15. (`e6`)
-- ☐ **CI (P2) Sparerapporten overdriver:** referansen bruker solandel 0,5 og naborommenes
+- ☑ **CI (P2) Sparerapporten overdriver:** referansen bruker solandel 0,5 og naborommenes
   faktiske temperatur. Sørvendt rom holdt på komfort (reell sparing 0): 47 kWh / 71 kr «spart»
   på 28 døgn. (`e8`, `e8b`)
-- ☐ **CJ (P2) Én uforklart varmekilde utløser omlæring** (`lib/rommodell.js` 320–334, 346): en
+- ☑ **CJ (P2) Én uforklart varmekilde utløser omlæring** (`lib/rommodell.js` 320–334, 346): en
   kveld med peis gir `laert=false` neste dag. Krav om at feilen varer 6 t: ingen falske, og en
   reell endring (k 0,08→0,14) fanges fortsatt. (`e4`, `e4b`)
 - Ikke bekreftet: midtpunktsregelen forutsetter følere som runder av (følere som melder ved
@@ -351,6 +375,100 @@ den dynamiske programmeringen i `varmeplan.js`.
 - Ideer: lukket-sløyfe-test med ekte historikk som sjekker at P er positiv semidefinit; utled
   pådrag for ovner uten måling; strammere krav til «lært»; oppdag følerens meldemåte; planlegg
   de første timene i kvarter.
+
+## Containerbyttet 24. desember 2026
+
+Utviklingsmiljøet er en midlertidig container. Den ble byttet ut mens arbeidet pågikk, og bare
+det som var dyttet til GitHub, fulgte med. Dette var ikke sendt inn, og er borte:
+
+1. **Scenariosamlingen (fase 8):** `test/scenarier.test.js` (51 tester: de 40 scenarioene fra
+   oppdraget og 11 funn-tester), `test/simbolig.js` (simulert bolig med fem rom, måler, bil og
+   bereder, minutt for minutt gjennom appens egen kode), `scripts/simuler-scenarier.js` og
+   `docs/SCENARIER.md`.
+2. **Rettingene av F1, F2, F3, F6 og F9 og omleggingen av fordelingen:** endringer i
+   `lib/motor.js` (om lag 260 linjer), `lib/profil.js`, `lib/varmeplan.js`, `lib/timemaler.js`,
+   `lib/stromkalkulator.js`, `kobling/motor.js`, `test/motor.test.js`, og
+   `test/maaler-sprang.test.js` (11 tester).
+3. **Arbeidsmappa:** granskernes prøveskript, simuleringsskriptene for lading og fordeling, og
+   alle rå resultater fra kjøringene.
+
+Det som står under, er skrevet fra notatene mine. Rådataene finnes ikke lenger, så tallene kan
+ikke etterprøves før simulatoren er bygget på nytt. Ingenting av det er målt i et ekte hus.
+
+### Funnene fra scenariotestene
+
+| Funn | Hva som skjer | Status |
+| --- | --- | --- |
+| F1 (P1) | Senkede rom regnes som 0 kW i prognosen for timen, så «alt er senket» kommer for sent til at noe kan gjøres. Etter tre timers strømbrudd trakk alle ovnene fullt, og berederen ble slått på kl. 22:01 i en time som endte på over 8 kWh mot grensen 6 | Var rettet — tapt |
+| F2 (P1) | Faller strømmåleren ut midt i en time, fryses timens forbruk på siste verdi og vises som sikkert: «timen ligger an til 1,78 kWh av 4,7» mens det var brukt 5,45. Senkede rom slippes, og timen endte på 5,55 kWh uten at det ble sagt fra | Var rettet — tapt |
+| F3 (P1) | Hopper kWh-registeret 5000 kWh midt i en time, viser kalkulatoren spranget som timens forbruk (5002 kWh «foreløpig»), og motoren regner tillatt effekt til −15 000 kW resten av timen | Var rettet — tapt |
+| F4 (P2) | En føler som viser 60 °C (eller −30 °C) vises som rommets temperatur uten at det sies fra, og når tallet retter seg, tas spranget for lufting og varmen pauses | Åpen — rettes nå |
+| F5 (P1) | Henger føleren i termostaten like over settpunktet, slår ovnen aldri inn: rommet falt fra 22 til under 15 °C på seks timer ved −8 ute, mens appen viste 22,6 °C og «normal» | Åpen — rettes nå |
+| F6 (P2) | Når huset eksporterer og kWh-registeret står stille, anslår motoren timens forbruk fra negativ effekt og viser «timen ligger an til −4,9 kWh» | Var rettet — tapt |
+| F7 (P2) | Uten værvarsel og uten utemåler regner varmeplanen for lærte rom med 0 °C ute, og ingenting sier at utetemperaturen mangler | Åpen — rettes nå |
+| F8 (P1) | Overstyring av et rom (API-et og `MotorKobling.overstyr`) tar imot enhver temperatur — 45, 2, −40 og «ikke et tall» — mens «hold» og Flow-kortet krever 5–30 °C. Badet (prioritet 1) ble satt til termostatens laveste verdi | Åpen — rettes nå |
+| F9 (P2) | Appen skriver settpunktet til samme termostat fram og tilbake fra ett minutt til det neste, også om natten når bare ovnene den selv styrer slår av og på | Var rettet — tapt |
+| F10 (P2) | Skrur beboeren på termostaten innen tre minutter etter at appen selv endret settpunktet, oppfattes det ikke: appen skriver sin egen verdi tilbake uten å si fra | Åpen — rettes nå |
+
+### Omleggingen av fordelingen — slik den var bygget
+
+Skrevet ned så den kan bygges igjen uten å måtte finnes opp på nytt.
+
+- **Timens slutt.** Budsjettet var `tillatt = min(igjen / max(tid igjen, et kvarter), grense)`.
+  Kvartersgulvet lot minst 37 % av det som var igjen kl. :45 stå ubrukt. Nytt gulv: 7,5 minutter
+  (`SLUTT_MIN`). Valgt etter kjøringer med gulv på 6 / 7,5 / 10 / 15 minutter og termostater som
+  svarer 0, 2 og 3 minutter for sent: ingen timer over grensen i noen variant.
+- **Til gode.** `til_gode_kw` = det jevnt forbruk ville tålt ut over grensen (null når forbruket
+  er ukjent). Brukes til skiver.
+- **Skiver.** Et rom som ikke får plass som jevn effekt, kan få varme en del av timen (minst
+  ti minutter), i stedet for å stå senket hele timen.
+- **Senkede rom teller det de trekker.** Målt trekk glattes (τ 20 min). Uten måling: 30 % av
+  effekten. Med måling: aldri under 15 % av på-effekten. En senking som ikke kan bite — rommet
+  er alt på eller under det senkede settpunktet (0,3 °C slakk) — regnes som fullt trekk.
+- **Ro i settpunktene (F9).** Et senket rom står senket minst 3 minutter. Et rom som er sluppet,
+  står minst 6. Et mål som flytter seg ett trinn (0,5 °C), må ha stått 3 minutter før det gjelder
+  — unntatt ved timeskift, overstyring, endret krav og større sprang. Ingen rom slippes de siste
+  7,5 minuttene av timen.
+- **Settpunkt ved delvis pådrag.** `settpunktNaa`: termostaten settes til planens sluttemperatur
+  for timen, ikke til det føleren viser nå pluss et halvt trinn (føleren runder til 0,5 °C, og
+  settpunktet fulgte den).
+- **Prognosen.** «Last nå» glattes (τ 2 min) før den brukes; den enkle regelen «som nå», som
+  prognosen måles mot, får den rå verdien.
+- **Måleren (F2, F3, F6).** Faller måleren ut, merkes budsjettet som usikkert og ingenting
+  slippes. Et sprang i registeret som huset ikke kan ha brukt (over 150 kW i snitt pluss 2 kWh
+  slakk) føres ikke som forbruk. Negativ effekt regnes som null forbruk fra nettet.
+
+Simulert med fem rom (stue 2,0 kW, kjøkken 1,2 gulv, soverom 0,8, bad 0,7 gulv, gang 1,0) og
+grense 4,7 kWh per time. «Før» er `c340046`; «etter» er omleggingen:
+
+| Scenario | Snittavvik fra kravet (°C) før → etter | Høyeste time (kWh) før → etter | Skrivinger til termostatene før → etter |
+| --- | --- | --- | --- |
+| 1 Vinterdag −5 °C | 0,46 → 0,38 | 4,40 → 4,45 | 713 → 174 |
+| 2 Ekstrem kulde −25 °C | 2,17 → 2,29 | 6,58 → 6,58 (over i 5 av 5 timer begge) | 197 → 40 |
+| 4 Kulde til mildvær | 0,38 → 0,39 | 3,57 → 3,73 | 58 → 31 |
+| 7 Temperaturfall om natten | 0,35 → 0,33 | 3,92 → 3,99 | 71 → 28 |
+| 8 Morgen, flere rom | 0,92 → 1,01 | 4,47 → 4,67 | 480 → 90 |
+| 9 Varme og elbil | 0,88 → 0,77 | 4,31 → 4,46 | 393 → 109 |
+
+Ingen timer over grensen etter omleggingen, heller ikke med termostater som svarer tre minutter
+for sent (høyeste time 4,69). Unntaket er −25 °C, der huset ikke klarer grensen uansett.
+Skrivinger fram og tilbake innen to minutter: 0 i alle seks (1 i scenario 4 med tre minutters
+forsinkelse).
+
+Da containeren ble byttet, feilet ti tester etter omleggingen og var under gjennomgang: fem var
+testforutsetninger som ikke lenger holdt, og scenario 29, 35 og 36 var ikke undersøkt.
+
+### Notater som ikke er rettet
+
+- Berederens frist kan havne én time feil natt til klokkeskiftene (`lib/vvb.js`).
+- Laderens brytetider lagres bare med den vanlige tilstandslagringen.
+- Tilstand for rom som er fjernet, slettes ikke (`Motor.glemLaering`).
+- A1: `timeforbruk` skrives til innstillingene hvert minutt.
+- `lib/lading.js`: `DEL_BUFFER_T` (et kvarter) er satt etter motorens gamle kvartersgulv. Følger
+  gulvet med ned til 7,5 minutter, må ladesimuleringene kjøres på nytt først.
+- Ideer som ikke er bygget: lavere bortetemperatur i ferie, valgfritt «nødkutt» når alt er
+  senket, to biler på én lader, `/priser` fra lokal midnatt (ikke godkjent).
+- Home Assistant-integrasjonen har egen timemåler i Python og er ikke rørt.
 
 ## Beslutninger
 
@@ -386,3 +504,4 @@ den dynamiske programmeringen i `varmeplan.js`.
 | 2026-12-18 | `npm test` på det som ble sjekket inn i `5c1a782` (uthentet indeks) | 297 bestått, 0 feilet |
 | 2026-12-18 | `npm test` på det som ble sjekket inn i `dd3948f` (uthentet indeks) | 309 bestått, 0 feilet |
 | 2026-12-18 | Nytt søk etter Stortingets vedtak om elavgiften for 2027 | ikke funnet; satsen står fortsatt som foreløpig (se `docs/KILDER.md`) |
+| 2026-12-24 | `npm test` på `c340046` i ny container (etter `npm ci`) | 565 bestått, 0 feilet |
