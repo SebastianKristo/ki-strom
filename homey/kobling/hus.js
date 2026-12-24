@@ -22,6 +22,20 @@ function nesteKlokkeslett(tid, naa) {
   return naa + 24 * 3600000;
 }
 
+/**
+ * Et tall slik det kommer fra en Flow eller API-et: et tall, eller tekst som er et tall. Alt
+ * annet er ikke et tall — også null, '' og true, som Number() leser som 0 og 1.
+ */
+const strengtTall = (v) => (typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN);
+
+/** En varighet som kan mangle: standarden når den ikke er oppgitt, ellers et tall innenfor grensene. */
+function varighet(verdi, standard, lavest, hoyest, hva) {
+  if (verdi === undefined || verdi === null || verdi === '') return standard;
+  const n = strengtTall(verdi);
+  if (!(n >= lavest && n <= hoyest)) throw new Error(`${hva} må være mellom ${lavest} og ${hoyest}`);
+  return n;
+}
+
 const VARSLES = new Set(['borte_paa', 'kom_hjem', 'kom_ikke', 'ikke_klar', 'feil', 'bereder_av']);
 const UTFALLSVALG = new Set(['auto_paa', 'godtatt']);
 
@@ -496,14 +510,15 @@ class HusKobling {
    * Elbil fra Flow: 'naa' (timer), 'pause' (til kl.), 'billigst' (antall timer innen kl.) eller 'vanlig'.
    * Effektgrensen gjelder uansett: bilen får bare det varmen ikke bruker.
    */
-  ladehandling(hva, verdi = {}) {
+  ladehandling(hva, valg = {}) {
+    const verdi = valg !== null && typeof valg === 'object' ? valg : {};
     if (!this.lading.konfigurert()) throw new Error('Lading er ikke satt opp i Strømstyrer');
     if (hva !== 'vanlig' && !this.lading.i.automatikk) throw new Error('Automatisk elbillading er slått av');
     const naa = Date.now();
-    if (hva === 'naa') this.lading.ladNaa(naa, Number(verdi.timer) || 12);
+    if (hva === 'naa') this.lading.ladNaa(naa, varighet(verdi.timer, 12, 1, 48, 'Antall timer'));
     else if (hva === 'pause') this.lading.pauseTil(nesteKlokkeslett(verdi.tid, naa));
     else if (hva === 'billigst') {
-      const antall = Number(verdi.antall);
+      const antall = strengtTall(verdi.antall);
       if (!(antall >= 1 && antall <= 24)) throw new Error('Antall timer må være mellom 1 og 24');
       this.lading.billigste(naa, antall, nesteKlokkeslett(verdi.tid, naa));
     } else if (hva === 'vanlig') this.lading.vanlig();
@@ -547,7 +562,7 @@ class HusKobling {
   /** `valg` er minutter (boost), eller {minutter, timer, til} — `til` er et klokkeslett som «06:00». */
   berederHandling(handling, valg) {
     const v = valg !== null && typeof valg === 'object' ? valg : { minutter: valg };
-    if (handling === 'boost') this.bereder.boost(Date.now(), Number(v.minutter) || 60);
+    if (handling === 'boost') this.bereder.boost(Date.now(), varighet(v.minutter, 60, 1, 1440, 'Antall minutter'));
     else if (handling === 'paa') {
       if (v.til) this.bereder.staaPaaTil(Date.now(), v.til);
       else this.bereder.staaPaa(Date.now(), v.timer);

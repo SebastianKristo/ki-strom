@@ -132,8 +132,18 @@ class Motor {
   // ------------------------------------------------------------------
   //  Overstyring
   // ------------------------------------------------------------------
+  /**
+   * Sett rommet til en temperatur en stund. Grensene for hva som kan bes om (5–30 °C) settes
+   * der kommandoen kommer inn (MotorKobling); her tas bare tall imot. Noe som ikke er et tall,
+   * blir aldri en overstyring — lagret som null ville det blitt lest som 0 °C.
+   * @returns {boolean} om overstyringen ble satt
+   */
   overstyr(key, temp, minutter, ms) {
-    this.t.overstyringer[key] = { temp: Number(temp), tilMs: ms + Number(minutter) * 60000 };
+    const t = typeof temp === 'number' ? temp : NaN;
+    const min = typeof minutter === 'number' ? minutter : NaN;
+    if (!Number.isFinite(t) || !Number.isFinite(min) || !(min > 0)) return false;
+    this.t.overstyringer[key] = { temp: t, tilMs: ms + min * 60000 };
+    return true;
   }
 
   /**
@@ -141,13 +151,18 @@ class Motor {
    * viker til holdet fjernes. Må timen spares for kapasitetstrinnet, senkes rommet som ellers.
    */
   hold(key, temp, ms) {
-    this.t.overstyringer[key] = { temp: Number(temp), tilMs: ms + 3650 * 24 * TIME_MS, hold: true };
+    if (typeof temp !== 'number' || !Number.isFinite(temp)) return false;
+    this.t.overstyringer[key] = { temp, tilMs: ms + 3650 * 24 * TIME_MS, hold: true };
+    return true;
   }
 
   /** Pause varmen i et rom (frostsikring), til tiden er ute eller den gjenopptas. For egne vindus- og dør-Flows. */
   pause(key, minutter, ms) {
+    const min = Number(minutter);
+    if (!Number.isFinite(min) || !(min > 0)) return false;
     this.t.pauser = this.t.pauser || {};
-    this.t.pauser[key] = { tilMs: ms + Number(minutter) * 60000 };
+    this.t.pauser[key] = { tilMs: ms + min * 60000 };
+    return true;
   }
 
   gjenoppta(key = null) {
@@ -168,7 +183,10 @@ class Motor {
   _overstyring(key, ms) {
     const o = this.t.overstyringer[key];
     if (!o) return null;
-    if (ms >= o.tilMs) { delete this.t.overstyringer[key]; return null; }
+    // En overstyring uten gyldig temperatur eller sluttid (lagret av en eldre versjon, der «ikke
+    // et tall» ble til null) er ingen overstyring: rommet følger programmet.
+    const gyldig = typeof o.temp === 'number' && Number.isFinite(o.temp) && typeof o.tilMs === 'number' && Number.isFinite(o.tilMs);
+    if (!gyldig || ms >= o.tilMs) { delete this.t.overstyringer[key]; return null; }
     return o;
   }
 

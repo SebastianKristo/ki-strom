@@ -78,8 +78,10 @@ module.exports = {
 
   /** body: { rom, temp, minutter } — eller { rom, temp, hold: true } for å holde inntil videre */
   async overstyr({ homey, body }) {
-    if (body.hold) homey.app.motor.hold(body.rom, Number(body.temp));
-    else homey.app.motor.overstyr(body.rom, Number(body.temp), Number(body.minutter) || 120);
+    // Verdiene sendes videre som de kom: koblingen avgjør hva som er et tall (null og '' er ikke 0).
+    const b = body || {};
+    if (b.hold) homey.app.motor.hold(b.rom, b.temp);
+    else homey.app.motor.overstyr(b.rom, b.temp, b.minutter);
     const svar = { ok: true };
     await homey.app.regnNaa();
     return svar;
@@ -95,7 +97,8 @@ module.exports = {
 
   /** body: { rom, minutter } — pause varmen i et rom */
   async pause({ homey, body }) {
-    homey.app.motor.pause(body.rom, Number(body.minutter) || 60);
+    const b = body || {};
+    homey.app.motor.pause(b.rom, b.minutter);
     await homey.app.regnNaa();
     return { ok: true };
   },
@@ -109,7 +112,8 @@ module.exports = {
 
   /** body: { hva: 'naa'|'pause'|'billigst'|'vanlig', timer, antall, tid } */
   async lading({ homey, body }) {
-    homey.app.hus.ladehandling(body.hva, body);
+    const b = body || {};
+    homey.app.hus.ladehandling(b.hva, b);
     await homey.app.regnNaa();
     return { ok: true };
   },
@@ -123,7 +127,8 @@ module.exports = {
 
   /** body: { navn, watt, minutter } — hold av effekt til en last appen ikke styrer */
   async reserver({ homey, body }) {
-    homey.app.motor.reserver(body.navn, Number(body.watt), Number(body.minutter) || 120);
+    const b = body || {};
+    homey.app.motor.reserver(b.navn, b.watt, b.minutter);
     await homey.app.regnNaa();
     return { ok: true };
   },
@@ -199,7 +204,8 @@ module.exports = {
 
   /** body: { handling: 'boost' | 'avbryt' | 'tving', minutter } */
   async bereder({ homey, body }) {
-    homey.app.hus.berederHandling(body.handling, { minutter: body.minutter, timer: body.timer, til: body.til });
+    const b = body || {};
+    homey.app.hus.berederHandling(b.handling, { minutter: b.minutter, timer: b.timer, til: b.til });
     const svar = { ok: true };
     await homey.app.regnNaa();
     return svar;

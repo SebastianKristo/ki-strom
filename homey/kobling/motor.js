@@ -18,6 +18,18 @@ const nokkel = (navn) => String(navn).toLowerCase()
   .replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'rom';
 
 /**
+ * Et tall slik det kommer fra en Flow, API-et eller et skjema: et tall, eller tekst som er et
+ * tall. Alt annet er ikke et tall — også null, '' og true, som Number() leser som 0 og 1.
+ */
+const strengtTall = (v) => (typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN);
+const mangler = (v) => v === undefined || v === null || v === '';
+
+/** Det en overstyring eller et hold kan settes til. Samme grenser som Flow-kortene. */
+const OVERSTYR_LAVEST = 5;
+const OVERSTYR_HOYEST = 30;
+const LENGSTE_MIN = 1440;
+
+/**
  * Koblingen mellom effektmotoren (ren logikk i lib/motor.js) og Homey: leser termostatene,
  * skriver settpunkter, henter værvarsel og holder motorens innstillinger og tilstand lagret.
  */
@@ -406,8 +418,11 @@ class MotorKobling {
     if (hendelser.length) this.lagre();
   }
 
+  /** Hold av effekt til en last appen ikke styrer (to timer når varigheten ikke er oppgitt). */
   reserver(navn, watt, minutter) {
-    this.reservasjoner.be(navn, watt, minutter || 120, Date.now());
+    const w = strengtTall(watt);
+    if (!(w > 0 && w <= 25000)) throw new Error('Effekten må være mellom 1 og 25 000 W');
+    this.reservasjoner.be(navn, w, this._minutter(minutter, 120, 'Varigheten'), Date.now());
     this.lagre();
   }
 
@@ -640,16 +655,41 @@ class MotorKobling {
     this.lagre();
   }
 
-  overstyr(key, temp, minutter) {
+  /**
+   * Temperaturen i en overstyring går rett til termostaten, så den må være et tall fra 5 til
+   * 30 °C — uansett om den kommer fra en Flow, API-et eller en widget. Alt annet avvises før noe
+   * er endret: 0 fra et tomt felt ville styrt rommet mot termostatens laveste temperatur.
+   */
+  _overstyrTemp(temp) {
+    const t = strengtTall(temp);
+    if (!(t >= OVERSTYR_LAVEST && t <= OVERSTYR_HOYEST)) throw new Error(`Temperaturen må være mellom ${OVERSTYR_LAVEST} og ${OVERSTYR_HOYEST} °C`);
+    return t;
+  }
+
+  /** Varighet i minutter: standarden når den ikke er oppgitt, ellers et tall fra 1 til 1440. */
+  _minutter(minutter, standard, hva) {
+    if (mangler(minutter) || minutter === 0) return standard;
+    const min = strengtTall(minutter);
+    if (!(min >= 1 && min <= LENGSTE_MIN)) throw new Error(`${hva} må være mellom 1 og ${LENGSTE_MIN} minutter`);
+    return min;
+  }
+
+  _rom(key) {
     if (!this.motor.soner().some((s) => s.key === key)) throw new Error(`Ukjent rom: ${key}`);
-    this.motor.overstyr(key, temp, minutter || 120, Date.now());
+  }
+
+  /** Sett et rom til en temperatur en stund (to timer når varigheten ikke er oppgitt). */
+  overstyr(key, temp, minutter) {
+    this._rom(key);
+    const t = this._overstyrTemp(temp);
+    const min = this._minutter(minutter, 120, 'Varigheten');
+    this.motor.overstyr(key, t, min, Date.now());
     this.lagre();
   }
 
   pause(key, minutter) {
-    if (!this.motor.soner().some((s) => s.key === key)) throw new Error(`Ukjent rom: ${key}`);
-    const min = Number(minutter) || 60;
-    if (!(min >= 1 && min <= 1440)) throw new Error('Pausen må være mellom 1 og 1440 minutter');
+    this._rom(key);
+    const min = this._minutter(minutter, 60, 'Pausen');
     this.motor.pause(key, min, Date.now());
     this.lagre();
   }
@@ -660,9 +700,8 @@ class MotorKobling {
   }
 
   hold(key, temp) {
-    if (!this.motor.soner().some((s) => s.key === key)) throw new Error(`Ukjent rom: ${key}`);
-    if (!(Number(temp) >= 5 && Number(temp) <= 30)) throw new Error('Temperaturen må være mellom 5 og 30 °C');
-    this.motor.hold(key, temp, Date.now());
+    this._rom(key);
+    this.motor.hold(key, this._overstyrTemp(temp), Date.now());
     this.lagre();
   }
 
