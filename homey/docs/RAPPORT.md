@@ -7,17 +7,19 @@ Ikke flettet inn i `main`, ikke publisert, og ikke installert på noen Homey.
 
 - **Ingenting er prøvd på en ekte Homey**, og ingen kommando er sendt til noe utstyr. Alt som
   står som «testet» under, er kjørt i utviklingsmiljøet mot etterlignede enheter.
-- **Arbeidet er ikke ferdig.** Utviklingsmiljøet ble byttet ut 24. desember mens arbeidet
-  pågikk, og det som ikke var sendt til GitHub, gikk tapt: scenariosamlingen med de 40
-  scenarioene, og rettingene av fem funn (F1, F2, F3, F6, F9). De fem feilene finnes fortsatt
-  i koden. Tre av dem er P1. Se punkt 2 og 18.
+- **Det som gikk tapt, er bygget på nytt.** Utviklingsmiljøet ble byttet ut 24. desember mens
+  arbeidet pågikk, og scenariosamlingen og rettingene av fem funn (F1, F2, F3, F6, F9) gikk
+  tapt. Etter at du sa ja, er simulatoren, de 40 scenarioene og de fem rettingene bygget igjen.
+  Scenarioene fant fem feil til; fire er rettet, én står åpen (F18, punkt 2).
+- **Alt om scenarioene er simulert.** Det er en modell av et hus. Tallene sier hvordan appen
+  oppfører seg mot modellen, ikke hva som skjer hjemme hos deg. Se `docs/SCENARIER.md`.
 - **Teksten i oppdraget gikk tapt samtidig.** Rapporten følger punktlista i oppdraget slik jeg
   har den i notatene mine. Er et punkt gjengitt skjevt, er det grunnen.
 - **Berederen:** appen flytter ikke oppvarmingen før fire forutsetninger er bekreftet, og aldri
   uten at releet slår seg på av seg selv. Det er ikke funnet noe offentlig råd som dekker at en
   bereder står av det meste av døgnet. Om flyttingen skal finnes i det hele tatt, er ditt valg
   (punkt 11 og 26).
-- **Tall:** 666 automatiske tester, alle bestått. Publiseringsvalideringen er godkjent.
+- **Tall:** 724 automatiske tester, alle bestått. Publiseringsvalideringen er godkjent.
   Besparelser i kroner er ikke målt, og ingen slike tall oppgis.
 
 Detaljene bak hvert funn står i `ARBEIDSPLAN.md`. Kildene står i `docs/KILDER.md`.
@@ -65,20 +67,33 @@ ble gjenskapt mot koden før det ble rettet.
 | Hus, bereder, lading (G1–G11) | 11 | 10 | G7 bortfalt |
 | Romlæring og varmeplan (CA–CJ) | 10 | 10 | — |
 | Innstillinger, API, widgeter (D1–D14) | 14 | 14 | — |
-| Scenariotestene og senere gjennomlesing (F1–F13) | 13 | 8 | **F1, F2, F3, F6, F9** |
+| Scenariotestene og senere gjennomlesing (F1–F18) | 18 | 17 | **F18** |
 | Gransking av vakta og nødreguleringen | 14 | 14 | — |
 
-**De fem åpne feilene** var rettet, men rettingene gikk tapt og er ikke bygget på nytt:
+**De fem som gikk tapt, er rettet på nytt.** Tallene er fra simuleringen (`docs/SCENARIER.md`):
 
-| Funn | Hva som skjer |
-| --- | --- |
-| F1 (P1) | Senkede rom regnes som 0 kW i prognosen for timen. Etter et strømbrudd trakk alle ovnene fullt, og timen endte på over 8 kWh mot grensen 6 |
-| F2 (P1) | Faller strømmåleren ut midt i en time, vises timens forbruk som sikkert på den siste verdien, og senkede rom slippes |
-| F3 (P1) | Hopper kWh-registeret 5000 kWh midt i en time, regner motoren tillatt effekt til −15 000 kW resten av timen |
-| F6 (P2) | Når huset eksporterer og registeret står stille, vises «timen ligger an til −4,9 kWh» |
-| F9 (P2) | Appen skriver settpunktet til samme termostat fram og tilbake fra ett minutt til det neste |
+| Funn | Hva som var galt | Nå |
+| --- | --- | --- |
+| F1 (P1) | Senkede rom ble regnet som 0 kW i timens prognose, også når de var kaldere enn det de var senket til | Timen etter et strømbrudd endte på 8,26 kWh. Prognosen tjue minutter inn viste 8,21, mot 4,87 før. Timen går fortsatt over grensen (se under) |
+| F2 (P1) | Falt strømmåleren ut midt i en time, sto timens forbruk stille, og senkede rom ble sluppet opp | Timen regnes videre med det huset trakk sist, ingen slippes opp, og det sies fra. Timen endte på 5,58 kWh mot grensen 6, før 6,54 |
+| F3 (P1) | Et sprang på 5000 kWh i telleren ble vist som timens forbruk, og tillatt effekt ble regnet til minus flere tusen kW | Høyeste viste time 4,65 kWh, før 5003,7 |
+| F6 (P2) | Når huset leverte strøm, ble timens forbruk og prognose negativ | Laveste prognose 0, før −9,97 kWh |
+| F9 (P2) | Settpunktene hoppet fram og tilbake | 323 skrivinger på et døgn mot 1529; 14 som tok tilbake den forrige, mot 493 |
 
-Tallene i tabellen er fra notatene mine. Rådataene er borte.
+**Nye funn fra scenarioene:**
+
+| Funn | Hva som var galt | Status |
+| --- | --- | --- |
+| F14 (P2) | Et viktig rom ble forvarmet over kravet sitt mens timen lå an til å gå over, fordi rommene etter ikke kunne senkes mer | Rettet. Virkningen er liten: tre timer over grensen mot seks i seks simulerte perioder, og rommene 0,04 °C kaldere i snitt |
+| F15 (P1) | Ved hjemkomst sa appen «Huset er varmt og klart» med gangen på 13 °C av 20 | Rettet. Varselet nevner nå rommene som ikke rakk opp, med temperatur |
+| F16 (P3) | «Forvarming i billig time» ble sagt også når prisen er lik hele døgnet (Norgespris) | Rettet |
+| F17 (P3) | Sprang og nullstilling i telleren ble håndtert uten at det sto noe sted | Rettet: står under merknader i et døgn |
+| F18 (P2) | Etter lang ferie i kulde rekker ikke de minst viktige rommene opp til hjemkomst. To døgn borte ved −6 °C: bad og stue varme, kjøkkenet 1,8 °C under, soverommet 3,8, gangen 6,9 | **Åpen.** Hvert rom planlegges for seg og ser ikke at de andre vil ha den samme plassen under timegrensen. Appen sier fra (F15), men en samlet plan er ikke bygget |
+
+**Komfort mot timegrense.** Rangordningen din setter komfort over effektstyring. Derfor senkes
+et rom aldri mer enn 2 °C (panel) eller 3 °C (gulv) under målet for timens skyld, og et rom som
+alt er kaldere enn det, varmes uansett. Etter et strømbrudd i kulde, eller ved −25 °C, holder
+appen da ikke timegrensen. Den sier sannheten om timen i stedet.
 
 Kjente svakheter som ikke er undersøkt eller rettet: tilstand for rom som er fjernet, slettes
 ikke; fire ubekreftede punkter fra granskerne (`ARBEIDSPLAN.md`, «Ikke bekreftet»); at
@@ -287,8 +302,8 @@ og skal ikke være, den eneste sikringen mot legionella: det er berederens egen 
   ikke som forbruk, og innstillingene foreslår importregisteret først.
 - **Eksport og plusskunde er ikke modellert.** Appen regner ikke inntekt fra solceller, flytter
   ikke forbruk til timer med overskudd, og styrer ikke etter eksport.
-- **F6 er åpen:** når huset eksporterer og registeret står stille, kan motoren vise et negativt
-  forbruk for timen.
+- F6 er rettet: timens forbruk og prognose blir aldri negative når huset leverer strøm
+  (scenario 17, 18 og 19).
 
 ## 15. Lastbalansering
 
@@ -296,10 +311,17 @@ Hvert minutt finner motoren hvor mye timen tåler, anslår det den ikke styrer, 
 resten på rommene etter prioritet. Rom med prioritet 1 senkes aldri. Bilen får plass etter
 varmen, bortsett fra under minstenivået du setter. Berederens trekk telles.
 
-Det som er rettet her, står i punkt 4. Det som er åpent, er F1, F2, F3 og F9 (punkt 2). En
-omlegging av fordelingen som ga færre skrivinger til termostatene og bedre utnyttelse av
-slutten av timen, var bygget og simulert, men gikk tapt. Den er beskrevet i `ARBEIDSPLAN.md`
-så den kan bygges igjen.
+Fordelingen er lagt om (F1, F9, F14):
+
+- Senkede rom regnes med det de ventes å trekke, ikke som null.
+- Et rom senkes så dypt at termostaten faktisk slår av, og står senket minst tre minutter.
+- Ingen rom slippes opp de siste 7,5 minuttene av timen, og et mål må ha stått et kvarter før
+  et halvt trinns endring gjelder.
+- Det timen har til gode, kan brukes opp til den absolutte grensen.
+- Går timen over selv med reserven brukt, viker også rom som alt har kravet sitt.
+
+En del av den tapte utgaven er ikke bygget igjen: varme en del av timen («skiver») til rom som
+ikke får plass som jevn effekt. Detaljene står i `ARBEIDSPLAN.md`, «Bygget på nytt».
 
 ## 16. Feil og omstart
 
@@ -319,73 +341,90 @@ så den kan bygges igjen.
 
 ## 17. Tester som er kjørt
 
-- `npm test`: 666 tester i 57 filer, mot etterlignede enheter og et simulert rom med kjent
-  fysikk. Kjørt 24. desember på den siste koden.
+- `npm test`: 724 tester i 63 filer, mot etterlignede enheter, et simulert rom med kjent
+  fysikk og en simulert bolig. Kjørt 24. desember på den siste koden. Tar om lag halvannet minutt.
 - Publiseringsvalidering (`homey app validate --level publish`): godkjent, med en kjent
   advarsel om tillatelsen `homey:manager:api`.
 - For hver retting er de nye testene kjørt mot koden før, for å se at de faktisk feiler der.
   Tallene står i `ARBEIDSPLAN.md` under «Kjørte kontroller».
 - To simuleringer med syntetisk last: forbruksprognosen (`scripts/simuler-prognose.js`) og
   timegrensen (`scripts/simuler-trinn.js`).
+- De 40 scenarioene som hele forløp gjennom en simulert bolig (`scripts/simuler-scenarier.js`),
+  på koden nå og på koden før omleggingen.
 
-**Ikke kjørt:** noe på en ekte Homey; Home Assistant-integrasjonens Python-tester; de 40
-scenarioene som hele forløp (se under).
+**Ikke kjørt:** noe på en ekte Homey; Home Assistant-integrasjonens Python-tester.
 
 ### De 40 scenarioene
 
-Scenariosamlingen var skrevet og kjørt (51 tester gjennom et simulert hus med fem rom), men
-gikk tapt før den ble sendt inn. Tabellen sier hva som dekkes av testene som finnes nå. Det er
-enkelttester av mekanismene, ikke hele forløp gjennom et hus.
+Alle 40 kjøres som hele forløp: den ekte appen styrer en simulert bolig med fem rom, bereder,
+strømmåler og (der det trengs) elbil og solceller, minutt for minutt. Hvert scenario har
+mellom fire og tolv sjekker, 264 i alt. Hva som sjekkes i hvert, og alle tallene, står i
+`docs/SCENARIER.md`.
 
-| # | Scenario | Dekket nå |
-| --- | --- | --- |
-| 1 | Normal vinterdag, −5 °C | Delvis: ett rom i lukket sløyfe (`test/laering.test.js`, `test/rom-plan.test.js`) |
-| 2 | Ekstrem kulde, −25 °C | Nei |
-| 3 | Kraftig vind i kulde | Delvis: vind læres og flytter starten (`test/laering.test.js`, `test/varmeplan.test.js`) |
-| 4 | Rask overgang til mildvær | Nei |
-| 5 | Solrik vinterdag | Delvis: sol læres og brukes (`test/laering.test.js`, `test/varmeplan.test.js`) |
-| 6 | Overskyet dag med uventet sol | Delvis: uforklart varme utløser ikke omlæring (`test/rom-laering.test.js`) |
-| 7 | Brått temperaturfall om natten | Nei |
-| 8 | Morgenoppvarming, flere rom | Delvis: fordelingen (`test/fordeling.test.js`, `test/motor.test.js`) |
-| 9 | Oppvarming og elbillading samtidig | Delvis: `test/lading-forrang.test.js`, `test/lading-del-av-timen.test.js`, `test/fordeling.test.js` |
-| 10 | Bereder og høy effektbruk samtidig | Delvis: `test/reservasjon.test.js`, `test/berederkobling.test.js` |
-| 11 | Risiko for nytt kapasitetstrinn | Ja, som enkelttester: `test/fastledd.test.js`, `test/trinn.test.js`, `test/stromkalkulator.test.js` |
-| 12 | Høyt trinn allerede etablert | Delvis: `test/trinn.test.js`, `test/trinnraad.test.js` |
-| 13 | Norgespris innenfor taket | Ja: `test/pris-regnskap.test.js`, `test/stromkalkulator.test.js` |
-| 14 | Norgespris over taket | Ja: `test/pris-regnskap.test.js` |
-| 15 | Negativ spotpris | Ja, lagt til nå: `test/pris-regnskap.test.js`, `test/varmeplan.test.js` |
-| 16 | Svært høy spotpris | Delvis: strømstøtten (`test/stromkalkulator.test.js`), dyre timer i planen (`test/varmeplan.test.js`) |
-| 17 | Høy lokal solproduksjon | Delvis: måleren (`test/maaler-app.test.js`, `test/maaler-liv.test.js`). Ikke modellert i styringen |
-| 18 | Høy strømeksport | Delvis: måleren. **F6 åpen** |
-| 19 | Skifte mellom import og eksport | Delvis: `test/maaler-kilde.test.js`, `test/maaler-liv.test.js`. **F6 åpen** |
-| 20 | Manglende værdata | Ja: `test/avvik.test.js` |
-| 21 | Manglende strømprisdata | Delvis: regnskapet (`test/stromkalkulator.test.js`, `test/pris-regnskap.test.js`) |
-| 22 | Feil temperaturmåling | Ja: `test/avvik.test.js`, `test/maaledata.test.js` |
-| 23 | Fastlåst temperatursensor | Ja, så langt målingene rekker: `test/avvik.test.js` |
-| 24 | Utilgjengelig bereder | Ja: `test/berederkobling.test.js` |
-| 25 | Bereder som ikke varmer som ventet | Delvis: uvanlig kort oppvarming gir ANSLÅTT, ikke BEKREFTET (`test/vvbvern.test.js`, `test/vvb.test.js`) |
-| 26 | Omstart midt under regulering | Delvis: `test/motor.test.js`, `test/hus-kobling.test.js`, `test/maaler-app.test.js` |
-| 27 | Strømbrudd og gjenoppstart | Delvis. **F1 åpen** |
-| 28 | Overgang til sommertid | Ja, som enkelttester: `test/kalender.test.js`, `test/vvb.test.js`, `test/hus-kobling.test.js` |
-| 29 | Overgang til vintertid | Ja, som enkelttester: samme filer |
-| 30 | Månedsskifte | Ja: `test/stromkalkulator.test.js` |
-| 31 | Årsskifte | Ja: `test/avgifter.test.js`, `test/stromkalkulator.test.js` |
-| 32 | Endring av nettleietariff | Delvis: egne satser og varsel om fjorårets satser (`test/pris-regnskap.test.js`, `test/stromkalkulator.test.js`) |
-| 33 | Utløp eller endring av Norgespris | Ja: `test/avgifter.test.js`, `test/stromkalkulator.test.js`, `test/innstillinger-side.test.js`, `test/innstillinger-skjema.test.js` |
-| 34 | Manuell temperaturendring | Ja: `test/motor.test.js`, `test/manuell-rask.test.js` |
-| 35 | Ferie og hjemkomst | Ja, som enkelttester: `test/hus.test.js`, `test/hus-hjemkomst.test.js` |
-| 36 | Åpent vindu under oppvarming | Ja: `test/motor.test.js` |
-| 37 | Vedfyring eller annen ekstern varme | Ja: `test/rom-laering.test.js` |
-| 38 | Feil eller nullstilling i energimåler | Delvis: regnskapet (`test/maaler-*.test.js`). **F3 åpen** i motoren |
-| 39 | Flere samtidige styringskommandoer | Delvis: tick som overlapper (`test/nodregulering.test.js`), ugyldige kommandoer (`test/kommandoer.test.js`) |
-| 40 | Langvarig drift, høy hendelsesfrekvens | Nei |
+Tall i parentes er fra koden før omleggingen (`f9b2f19`), kjørt med samme simulator.
+
+| Nr | Scenario | Sjekker | Under kravet, snitt °C | Høyeste time kWh | Timer over grensen | Skrivinger | Tatt tilbake |
+|---:|---|---:|---:|---:|---:|---:|---:|
+| 1 | Normal vinterdag med minus 5 grader | 8/8 (6/8) | 0.3 (0.33) | 4.37 (4.58) | 0 | 323 (1529) | 14 (493) |
+| 2 | Ekstrem kulde med minus 25 grader | 7/7 (6/7) | 1.89 (1.92) | 8.43 (8.06) | 4 (5) | 157 (539) | 10 (102) |
+| 3 | Kraftig vind ved lave temperaturer | 5/5 | 1.19 (1.33) | 6.85 (8.03) | 4 | 175 (525) | 18 (145) |
+| 4 | Rask overgang fra kulde til mildvær | 4/4 | 0.58 (0.53) | 4.75 (4.66) | 1 (0) | 155 (741) | 7 (225) |
+| 5 | Solrik vinterdag | 5/5 | 0.32 | 4.72 (4.55) | 1 (0) | 134 (530) | 3 (198) |
+| 6 | Overskyet dag med uventet sol | 4/4 | 0.21 | 4.56 (4.33) | 0 | 137 (582) | 6 (211) |
+| 7 | Brått temperaturfall gjennom natten | 4/4 | 0.58 (0.64) | 6.79 (7.23) | 3 (4) | 167 (654) | 15 (188) |
+| 8 | Morgenoppvarming med flere aktive rom | 8/8 (7/8) | 0.5 (0.47) | 4.48 (4.87) | 0 (1) | 146 (509) | 16 (122) |
+| 9 | Samtidig oppvarming og elbillading | 5/5 | 0.12 (0.24) | 4.26 (4.23) | 0 | 136 (510) | 11 (145) |
+| 10 | Samtidig VVB-oppvarming og høy effektbruk | 7/7 | 0.37 (0.36) | 5.7 (5.64) | 1 | 50 (216) | 0 (61) |
+| 11 | Risiko for nytt kapasitetstrinn | 5/5 | 0.05 (0.07) | 4.03 (3.97) | 0 | 20 (177) | 0 (68) |
+| 12 | Allerede etablert høyt kapasitetstrinn | 4/4 | 0.07 (0.05) | 3.9 (5) | 0 | 17 (104) | 0 (38) |
+| 13 | Norgespris innenfor månedstaket | 6/6 (5/6) |  |  |  |  |  |
+| 14 | Norgespris ved overskridelse av månedstaket | 6/6 |  |  |  |  |  |
+| 15 | Negativ spotpris | 8/8 | 0.03 (0.04) | 4.35 (4.15) | 0 | 85 (317) | 6 (101) |
+| 16 | Svært høy spotpris | 6/6 | 0.07 (0.1) | 4.25 (4.1) | 0 | 124 (503) | 4 (145) |
+| 17 | Høy lokal solproduksjon | 6/6 (4/6) |  |  |  |  |  |
+| 18 | Høy strømeksport | 7/7 (5/7) |  |  |  |  |  |
+| 19 | Endring mellom import og eksport | 7/7 (6/7) | 0.03 (0.02) | 1.97 (1.89) | 0 | 17 (109) | 0 (51) |
+| 20 | Manglende værdata | 12/12 |  |  |  |  |  |
+| 21 | Manglende strømprisdata | 6/6 (5/6) | 1.14 (0.73) | 4.83 (5.6) | 2 (1) | 70 (440) | 4 (124) |
+| 22 | Feil temperaturmåling | 7/7 |  |  |  |  |  |
+| 23 | Fastlåst temperatursensor | 7/7 |  |  |  |  |  |
+| 24 | Utilgjengelig varmtvannsbereder | 6/6 |  |  |  |  |  |
+| 25 | VVB som ikke varmer som forventet | 7/7 |  |  |  |  |  |
+| 26 | Omstart av Homey midt under regulering | 7/7 |  |  |  |  |  |
+| 27 | Strømbrudd og gjenoppstart | 8/8 (7/8) |  |  | 1 |  |  |
+| 28 | Overgang til sommertid | 6/6 |  | 4.53 (4.58) |  |  |  |
+| 29 | Overgang til vintertid | 6/6 |  | 4.33 (4.41) |  |  |  |
+| 30 | Månedsskifte | 7/7 |  |  |  |  |  |
+| 31 | Årsskifte | 6/6 |  |  |  |  |  |
+| 32 | Endring av nettleietariff | 6/6 |  |  |  |  |  |
+| 33 | Utløp eller endring av Norgespris | 6/6 |  |  |  |  |  |
+| 34 | Manuell temperaturendring | 7/7 |  |  |  |  |  |
+| 35 | Ferie og hjemkomst | 10/10 (8/10) |  | 4.76 (5.19) | 1 (2) |  |  |
+| 36 | Åpent vindu under oppvarming | 8/8 |  |  |  |  |  |
+| 37 | Vedfyring eller annen ekstern varme | 6/6 |  |  |  |  |  |
+| 38 | Feil eller nullstilling i energimåler | 9/9 (5/9) |  |  |  |  |  |
+| 39 | Flere samtidige styringskommandoer | 8/8 |  |  |  |  |  |
+| 40 | Langvarig drift med høy hendelsesfrekvens | 7/7 (6/7) | 0.37 (0.3) | 5.86 (6.53) | 4 (5) |  |  |
+
+Huset i simuleringen er med vilje trangt: ved −5 °C og kaldere får det ikke både full varme og
+bereder innenfor 4,7 kWh i timen. Timer går derfor over grensen i scenario 2, 3, 4, 5, 7, 10,
+21, 27, 35 og 40. I scenario 4, 5, 21 og 35 er det med 0,02–0,13 kWh, under trinnet på 5 kWh
+som grensen forsvarer. I scenario 2, 3, 7, 10, 27 og 40 går timer også over trinnet; der er
+det sjekket at appen har sagt fra at alt som kan senkes, er senket.
 
 ## 18. Tester som besto og feilet
 
-- **Nå:** 666 av 666 består.
-- **Da containeren ble byttet,** feilet ti tester etter omleggingen av fordelingen. Fem var
-  testforutsetninger som ikke lenger holdt. Scenario 29, 35 og 36 var ikke undersøkt ferdig.
-  Den koden er borte, så dette kan ikke følges opp før den er bygget igjen.
+- **Nå:** 724 av 724 består, og 264 av 264 sjekker i scenarioene holder.
+- **På koden før omleggingen** holdt 19 av de 264 sjekkene ikke. De nye testene for
+  fordelingen (9) og måleren (6) feiler alle på den koden.
+- **Etter omleggingen** feilet seks eksisterende tester. To viste en reell mangel (målet må
+  følge med en gang når planen forsvinner), som ble rettet i koden. Fire hadde forutsetninger
+  som ikke lenger gjaldt, og fikk nye inndata.
+- **Scenario 29, 35 og 36,** som ikke var undersøkt da containeren ble byttet, er nå kjørt.
+  Scenario 35 fant F15 og F18.
+- **Sjekker jeg selv måtte rette:** fem sjekker i scenarioene var for strenge for det huset
+  fysisk klarer (bad ved −25 °C, alle rom varme kl. 08 ved −8 °C), og tre kunne ikke slå ut.
+  De er skrevet om. Det står i `docs/SCENARIER.md` hva hver sjekk krever.
 - **Underveis** feilet tester flere ganger før rettingene var riktige. Det som var feil i
   koden, ble rettet i koden. To tester ble rettet fordi testen selv var feil; det står i
   «Kjørte kontroller».
@@ -401,6 +440,11 @@ på nytt:
   ned fra om lag 0,5 til 0,35 kW.
 - **Timegrensen**, 300 syntetiske måneder: et lite hus uten elbil holder trinnet under 5 kW i
   43 % av månedene i mildt vær mot 25 % før, 21 % mot 6 % i normalt, 6 % mot 1 % i kaldt.
+- **De 40 scenarioene, før og etter omleggingen** (simulert bolig, `docs/SCENARIER.md`):
+  skrivinger til termostatene på en vinterdag 1529 → 323; skrivinger som tok tilbake den
+  forrige 493 → 14; høyeste time 4,58 → 4,37 kWh mot grensen 4,7; snittavvik fra kravet
+  0,33 → 0,30 °C. Ikke alt ble bedre: i tre scenarioer går én time mer enn før 0,02–0,13 kWh
+  over grensen (under trinnet på 5 kWh), og i morgentimene uten pris er rommene 0,4 °C kaldere.
 - **Enkelttilfeller gjenskapt før og etter:** bil under minstenivået i en full time: 3,88 kWh
   → 2,95 kWh mot grensen 3,0. Motoren feiler i en time: stue 17 °C, bad 7 °C, bereder av og
   ingen varsel → 19 °C, 24 °C, bereder på og ett varsel.
@@ -411,7 +455,7 @@ på nytt:
 - Bedre komfort om morgenen og ved hjemkomst av rettingene i romlæringen. Granskeren målte det
   i sitt simulerte hus, men de skriptene er borte.
 - Færre falske topper i kapasitetsleddet av rettingene i strømregnskapet.
-- Tallene fra omleggingen av fordelingen (i `ARBEIDSPLAN.md`) gjelder kode som ikke finnes nå.
+- Færre slitasjeskrivinger til termostatene i et ekte hus. Målt i simulering, ikke hjemme.
 
 ## 21. Det som krever reelle målinger
 
@@ -479,14 +523,14 @@ Ingen kode er kopiert fra andre prosjekter.
 
 ## 26. Anbefalinger
 
-1. **Avgjør de tapte delene.** Jeg anbefaler at de fem åpne feilene rettes før versjonen tas i
-   bruk for styring, og at scenariosamlingen bygges igjen. Tre av feilene er P1.
+1. **F18 er åpen.** Kommer du hjem fra ferie i kulde, bør hjemkomsten settes tidlig, eller
+   timegrensen heves den dagen. En samlet plan for alle rommene er det som løser det.
 2. **Avgjør B9.** Tre veier: la flyttingen av berederen stå som et opplyst valg (som nå), ta
    den helt bort, eller bygge en mildere variant der releet bare er av noen få timer i døgnet.
    Den siste ligger nærmest det FHI-rådgiveren beskrev. Den er ikke bygget.
 3. **Kjør i skyggemodus først.** Da regner appen og viser hva den ville gjort, uten å skrive til
    termostatene. Se på avvik, driftstall og læringsoversikt i en uke eller to.
-4. **Ikke flett inn og publiser før** minst punkt 1 er avgjort.
+4. **Publiser til test, ikke til alle,** til versjonen har gått i skyggemodus hos deg.
 5. **Senere:** eksport og plusskunde, temperaturføler på berederen som tilleggskilde, to biler
    på én lader, `/priser` fra lokal midnatt, og Home Assistant-integrasjonen, som har sin egen
    timemåler og ikke har fått rettingene.

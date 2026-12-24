@@ -195,6 +195,11 @@ Læringen er prøvd mot et simulert hus med kjent fysikk (`test/simhus.js`): mod
 lukket sløyfe er rommene varme i tide og billigere enn en vanlig termostat med samme program. Hvor mye du sparer i
 ditt hus avhenger av prisene, været og hvor mye rommene får senkes.
 
+Hele appen er dessuten kjørt gjennom 40 scenarioer i en simulert bolig (`test/simbolig.js`, `test/scenarier.js`):
+kulde, vind, sol, elbil, bereder, strømbrudd, målerfeil, klokkeskift, ferie og mer. Hva som sjekkes og hva som
+ble målt, står i [`docs/SCENARIER.md`](docs/SCENARIER.md). Det er simulering, ikke målinger fra et hus.
+Kjør dem selv med `node scripts/simuler-scenarier.js`.
+
 For best resultat: effektmåling på ovnene. Uten lærer appen bare når termostaten tydelig varmer eller tydelig står.
 Måler ikke termostaten effekt selv, men ovnen står i en stikkontakt med måling, velger du stikkontakten som
 «Effektmåler for ovnen» under rommet.

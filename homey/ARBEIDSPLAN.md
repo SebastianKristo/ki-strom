@@ -7,8 +7,12 @@ Sist oppdatert: 2026-12-24.
 
 > **24. desember 2026:** utviklingsmiljøets container ble byttet ut midt i arbeidet. Alt som var
 > sendt inn og dyttet til GitHub (til og med `c340046`) er intakt. Scenariosamlingen og
-> omleggingen av fordelingen var ikke sendt inn, og er borte — se «Containerbyttet» nederst.
-> Fra nå sendes hvert steg inn og dyttes med en gang.
+> omleggingen av fordelingen var ikke sendt inn, og gikk tapt — se «Containerbyttet» nederst.
+> Fra da er hvert steg sendt inn og dyttet med en gang.
+>
+> **Etter at eieren sa ja:** simulatoren, de 40 scenarioene, rettingene av F1, F2, F3, F6 og F9
+> og omleggingen av fordelingen er bygget på nytt (`f9b2f19` … `59475e5`). Se «Bygget på nytt»
+> nederst og `docs/SCENARIER.md`.
 
 ## Rammer som gjelder hele arbeidet
 
@@ -36,8 +40,8 @@ Sist oppdatert: 2026-12-24.
 | 5 | Vær: vilkår, posisjon, lært prognoseavvik | Ferdig og testet (`45fa393`) |
 | 6 | Lært trinn og råd, læringsoversikt i innstillingene | Ferdig og testet: holdbar timegrense (`12697f0`), råd om effekttrinn (`f8ee5e0`), visning i innstillingene (`c340046`) |
 | 7 | Bekreftede funn fra granskerne | Ferdig og testet: B (`64d1e9a`, `00e14e8`), C (`e62f60c`), A (`648b1ad`), D (`05fb568`). Lading en del av timen (`c750658`, `62b22d8`) kom til underveis |
-| 8 | Scenariotester og simulering før/etter | `scripts/simuler-trinn.js` og `scripts/simuler-prognose.js` ferdig. De 40 scenarioene var skrevet og kjørt, men **gikk tapt** ved containerbyttet før de ble sendt inn. Bygges ikke på nytt før eieren har sagt ja |
-| 8b | Funn fra scenariotestene (F1–F10) | F4, F5, F7, F8 og F10 er rettet og testet (`43f790d`, `fe7f06b`, `2814648`, `e5d0b65`). F1, F2, F3, F6, F9 var rettet, men gikk tapt (se nederst), og bygges ikke på nytt før eieren har sagt ja |
+| 8 | Scenariotester og simulering før/etter | ☑ `scripts/simuler-trinn.js`, `scripts/simuler-prognose.js` og `scripts/simuler-scenarier.js`. De 40 scenarioene gikk tapt ved containerbyttet og er bygget på nytt: `test/simbolig.js` (simulert bolig), `test/scenarier.js` (40 scenarioer, 264 sjekker), `test/scenarier-a … -d.test.js`, `docs/SCENARIER.md` med tall før og etter |
+| 8b | Funn fra scenariotestene (F1–F18) | ☑ F4, F5, F7, F8 og F10 (`43f790d`, `fe7f06b`, `2814648`, `e5d0b65`). F1 og F9 bygget på nytt i `1b8b2f8`, F2, F3 og F6 i `2c5484c`. Nye funn fra scenarioene: F14 (`1a80466`), F15, F16 og F17 (`3f108a9`). **Åpent:** F18 — etter lang ferie i kulde rekker ikke de minst viktige rommene opp til hjemkomst (appen sier nå fra om det) |
 | 8c | Det som ikke avhenger av det tapte | Ferdig og testet: A1 (`104727b`), berederens frist ved klokkeskift (`a045686`), F11 validering av utemåler, vind og ovnseffekt (`4dc766e`), F12 vakt og nødregulering når styringen svikter (`e9cd350`), F13 lagring i det berederen og laderen slås av og på (`fff735d`), B8 ingen flytting av berederens oppvarming uten sikring i releet (`9342043`), kildene lest direkte og elavgiften for 2027 bekreftet |
 | 9 | Dokumentasjon, versjon 0.8.18, validering, push, sluttrapport | Versjon 0.8.18 satt og validert for publisering (`b79d0a6`). Sluttrapporten: `docs/RAPPORT.md` |
 
@@ -428,19 +432,24 @@ ikke etterprøves før simulatoren er bygget på nytt. Ingenting av det er målt
 
 | Funn | Hva som skjer | Status |
 | --- | --- | --- |
-| F1 (P1) | Senkede rom regnes som 0 kW i prognosen for timen, så «alt er senket» kommer for sent til at noe kan gjøres. Etter tre timers strømbrudd trakk alle ovnene fullt, og berederen ble slått på kl. 22:01 i en time som endte på over 8 kWh mot grensen 6 | Var rettet — tapt |
-| F2 (P1) | Faller strømmåleren ut midt i en time, fryses timens forbruk på siste verdi og vises som sikkert: «timen ligger an til 1,78 kWh av 4,7» mens det var brukt 5,45. Senkede rom slippes, og timen endte på 5,55 kWh uten at det ble sagt fra | Var rettet — tapt |
-| F3 (P1) | Hopper kWh-registeret 5000 kWh midt i en time, viser kalkulatoren spranget som timens forbruk (5002 kWh «foreløpig»), og motoren regner tillatt effekt til −15 000 kW resten av timen | Var rettet — tapt |
+| F1 (P1) | Senkede rom regnes som 0 kW i prognosen for timen, så «alt er senket» kommer for sent til at noe kan gjøres. Etter tre timers strømbrudd trakk alle ovnene fullt, og berederen ble slått på kl. 22:01 i en time som endte på over 8 kWh mot grensen 6 | ☑ Bygget på nytt i `1b8b2f8`: senkede rom regnes med det de ventes å trekke — fullt når rommet er kaldere enn det senkede settpunktet. Simulert (scenario 27): timen etter strømbruddet endte på 8,26 kWh; prognosen tjue minutter inn viste 8,21, mot 4,87 før. Timen går fortsatt over: rom som er kaldere enn 2–3 °C under kravet, varmes uansett (komfort foran effektstyring) |
+| F2 (P1) | Faller strømmåleren ut midt i en time, fryses timens forbruk på siste verdi og vises som sikkert: «timen ligger an til 1,78 kWh av 4,7» mens det var brukt 5,45. Senkede rom slippes, og timen endte på 5,55 kWh uten at det ble sagt fra | ☑ Bygget på nytt i `2c5484c`: timen regnes videre med det huset trakk sist, budsjettet merkes som usikkert, ingen rom slippes opp, og det sies fra etter ti minutter. Simulert: timen endte på 5,58 kWh mot grensen 6, før 6,54 |
+| F3 (P1) | Hopper kWh-registeret 5000 kWh midt i en time, viser kalkulatoren spranget som timens forbruk (5002 kWh «foreløpig»), og motoren regner tillatt effekt til −15 000 kW resten av timen | ☑ Bygget på nytt i `2c5484c`: «hittil i timen» regner delen før og etter bruddet hver for seg, styringen bruker ikke et timeforbruk som ikke kan stemme, og grensen for et sprang er strammet til 150 kW i snitt pluss 2 kWh. Scenario 38: høyeste viste time 4,65 kWh, før 5003,7 |
 | F4 (P2) | En føler som viser 60 °C (eller −30 °C) vises som rommets temperatur uten at det sies fra, og når tallet retter seg, tas spranget for lufting og varmen pauses | ☑ Rettet i `2814648`: verdier utenfor −25 … 50 °C og sprang over 8 °C brukes ikke, rommet følger programmet, og det sies fra |
 | F5 (P1) | Henger føleren i termostaten like over settpunktet, slår ovnen aldri inn: rommet falt fra 22 til under 15 °C på seks timer ved −8 ute, mens appen viste 22,6 °C og «normal» | ☑ Rettet i `2814648`, så langt målingene rekker: varsel etter tre timer når føleren viser tideler og rommet skulle ha endret seg minst 3 °C; mulig avvik for grove følere. Appen kan ikke varme rommet for en termostat som ikke måler — det må noen se på |
-| F6 (P2) | Når huset eksporterer og kWh-registeret står stille, anslår motoren timens forbruk fra negativ effekt og viser «timen ligger an til −4,9 kWh» | Var rettet — tapt |
+| F6 (P2) | Når huset eksporterer og kWh-registeret står stille, anslår motoren timens forbruk fra negativ effekt og viser «timen ligger an til −4,9 kWh» | ☑ Bygget på nytt i `2c5484c`: forbruket fra nettet regnes aldri som negativt. Scenario 17 og 18: laveste timeprognose 0, før −6,23 og −9,97 kWh |
 | F7 (P2) | Uten værvarsel og uten utemåler regner varmeplanen for lærte rom med 0 °C ute, og ingenting sier at utetemperaturen mangler | ☑ Rettet i `fe7f06b`: planen hviler, rommene følger programmet, forvarmingen regnes som −10 °C, og det varsles etter en halvtime |
 | F8 (P1) | Overstyring av et rom (API-et og `MotorKobling.overstyr`) tar imot enhver temperatur — 45, 2, −40 og «ikke et tall» — mens «hold» og Flow-kortet krever 5–30 °C. Badet (prioritet 1) ble satt til termostatens laveste verdi | ☑ Rettet i `43f790d`: 5–30 °C og 1–1440 minutter kreves i API-et, koblingen og kjernen |
-| F9 (P2) | Appen skriver settpunktet til samme termostat fram og tilbake fra ett minutt til det neste, også om natten når bare ovnene den selv styrer slår av og på | Var rettet — tapt |
+| F9 (P2) | Appen skriver settpunktet til samme termostat fram og tilbake fra ett minutt til det neste, også om natten når bare ovnene den selv styrer slår av og på | ☑ Bygget på nytt i `1b8b2f8`. Scenario 1: 323 skrivinger til termostatene på et døgn mot 1529 før; 14 som tok tilbake den forrige, mot 493 |
 | F10 (P2) | Skrur beboeren på termostaten innen tre minutter etter at appen selv endret settpunktet, oppfattes det ikke: appen skriver sin egen verdi tilbake uten å si fra | ☑ Rettet i `e5d0b65`: endringen huskes, det skrives ikke til termostaten imens, og den holdes når den har stått i tre minutter |
 | F11 (P2) | Egen utemåler, vindmåler og ovnenes effektmåling brukes rått. Funnet ved gjennomlesing etter containerbyttet, ikke av scenariotestene. Prøvd mot koden før: en utemåler som viser 85 °C (vanlig feilkode), ble brukt som 85 °C ute; vind 250 m/s ble brukt; én måling på 65 535 W fra en ovn regnet resten av huset til 0 kW og ble lært som ovnens effekt (65,5 kW). En utemåler med tomt batteri ble brukt med sin siste verdi så lenge Homey meldte den som tilgjengelig | ☑ Rettet: se avsnittet under |
 | F12 (P1) | Svikter styringen, blir huset stående slik den sist satte det, uten at noen får vite det. Funnet ved gjennomlesing etter containerbyttet. Prøvd mot koden før: motoren kaster hvert minutt i en time → stua blir stående senket (17 °C), badet på luftetemperatur (7 °C), berederen appen hadde slått av, blir stående av, og det kommer ingen melding. Ett kall til Homey som aldri kommer tilbake → ett tick på en time: styringen står til appen startes på nytt | ☑ Rettet. Se «Vakt og nødregulering» under |
 | F13 (P2) | Slo appen berederens relé av og krasjet (eller strømmen gikk) før neste jevnlige lagring — opptil fem minutter — visste den ikke etter omstart at det var den som slo av. Da ble releet ikke sluppet på når appen sluttet å styre (skyggemodus, styringen av, appen stopper, nødregulering). Samme for laderen: hviletiden etter et av-slag ble glemt | ☑ Rettet: tilstanden lagres i det releet eller laderen slås av eller på (`kobling/hus.js`). Tester i `test/berederkobling.test.js` og `test/hus-kobling.test.js`; begge feiler mot koden før |
+| F14 (P2) | Fordelingen ga plass etter prioritet, ett rom om gangen. Var rommene lenger ned så kalde at de ikke kunne senkes mer, trakk de fullt likevel — og et viktigere rom fikk forvarmes over kravet sitt mens timen lå an til å gå over. Funnet i scenario 8 | ☑ Rettet i `1a80466`: rom som alt har kravet sitt, viker (minst viktige først) når timen går over selv med reserven brukt. Rom under kravet røres ikke; badet senkes aldri. Over seks simulerte perioder (−12 til −2 °C): tre timer over grensen mot seks, snittavvik 0,70 mot 0,66 °C — en liten forskjell, innenfor spredningen |
+| F15 (P1) | Ved hjemkomst sa appen «Huset er varmt og klart» med gangen på 13 °C av 20 og soverommet på 15 av 19: rommene ble målt mot bortetemperaturen, fordi motorens bilde var fra minuttet før klokka var slagen. Funnet i scenario 35 | ☑ Rettet i `3f108a9`: avgjøres på et bilde regnet ut etter hjemkomsttidspunktet. Varselet lyder nå «… ikke helt varmt ennå: Kjøkken 19,2 °C av 21, Soverom 15 °C av 19, Gang 13 °C av 20» |
+| F16 (P3) | «Forvarming i billig time» ble sagt også når prisen er den samme hele døgnet (Norgespris, eller ingen pris å gå etter): planen la rommet et halvt trinn over kravet for at det skulle holde gjennom timen. Funnet i scenario 13 og 21 | ☑ Rettet i `3f108a9`: sies bare når timen er minst 3 % billigere enn en av de neste tolv; ellers «Varmeplanen holder rommet litt over kravet, så det holder gjennom timen» |
+| F17 (P3) | Et sprang i telleren, eller en teller som begynner på nytt, ble håndtert uten at det ble sagt noe sted. Funnet i scenario 38 | ☑ Rettet i `3f108a9`: står under merknader i et døgn, med tidspunkt, og at det ikke er regnet som forbruk |
+| F18 (P2) | Etter lang ferie i kulde rekker ikke de minst viktige rommene opp til hjemkomst. Scenario 35 (to døgn borte, −6 °C): badet og stua var varme, kjøkkenet manglet 1,8 °C, soverommet 3,8 og gangen 6,9. Timene fra kl. 06 til 16 lå på 4,0–4,6 kWh av 4,7; natta før var det ledig plass (2,6–3,1 kWh). Hvert rom planlegges for seg og ser ikke at de andre vil ha den samme plassen | ☐ **Åpent.** Appen sier nå fra om hvilke rom som ikke rakk opp (F15). En samlet plan for alle rommene er ikke bygget |
 
 ### Avvik og validering av romtemperaturen — slik det er bygget (F4, F5, F7, F10)
 
@@ -572,9 +581,57 @@ Ikke endret, med vilje: et rom uten noen skrivbar termostat holder nødregulerin
 «ufullstendig», og den prøves annethvert minutt så lenge feilen varer (ingen skrivinger, ett
 varsel). Termostaten kan komme tilbake.
 
-### Omleggingen av fordelingen — slik den var bygget
+### Bygget på nytt (24. desember 2026)
 
-Skrevet ned så den kan bygges igjen uten å måtte finnes opp på nytt.
+Eieren sa ja til å bygge opp igjen det som gikk tapt. Dette er gjort, i denne rekkefølgen, med
+innsending og dytting etter hvert steg:
+
+| Commit | Hva |
+| --- | --- |
+| `f9b2f19` | Simulert bolig (`test/simbolig.js`) som kjører den ekte appen minutt for minutt. Planleggingen gjort raskere uten å endre resultatet (400 tilfeldige planer sammenliknet med forrige utgave: ingen forskjell) |
+| `1b8b2f8` | Omleggingen av fordelingen: F1 og F9 (`test/fordeling-ro.test.js`) |
+| `2c5484c` | Måleren: F2, F3 og F6 (`test/maaler-sprang.test.js`) |
+| `1a80466` | F14: varme rom viker når timen ikke går opp |
+| `3f108a9` | De 40 scenarioene som tester, og F15, F16 og F17 |
+| `59475e5` | `scripts/simuler-scenarier.js` og `docs/SCENARIER.md` |
+
+**Slik fordelingen er bygget nå** (`lib/motor.js`):
+
+- **Timens slutt.** `tillatt = min(igjen / max(tid igjen, 7,5 min), absolutt grense)`. Før var
+  gulvet et kvarter og taket trinngrensen, så reserven sto ubrukt i hver trang time.
+- **Senkede rom teller det de trekker.** Kaldere enn det senkede settpunktet (0,3 °C slakk):
+  full effekt. Rundt settpunktet: det rommet trenger for å holde temperaturen, minst 15 % av
+  på-effekten. Varmere: 15 %, eller det som måles når termostaten har hatt fire minutter på seg.
+  Uten effektmåling: 30 % som før.
+- **Senkinger som virker.** Et rom senkes så dypt at settpunktet kommer under romtemperaturen
+  (innenfor det rommet kan senkes), og mens det står senket i samme time, senkes det bare dypere.
+- **Ro (F9).** Et senket rom står minst 3 minutter. Et rom som nettopp er sluppet opp (under 6
+  minutter) og bare mangler litt, tas av reserven. Ingen slippes opp de siste 7,5 minuttene av
+  timen. Et mål som flytter seg ett hakk, må ha stått et kvarter; et fall på mer, tre minutter;
+  stigning på mer enn ett hakk, ny time, endret krav og overstyring gjelder med en gang.
+- **Varme rom viker (F14).** Går timen over selv med reserven brukt, senkes også rom som alt
+  har kravet sitt, de minst viktige først.
+- **Måleren.** Se F2, F3 og F6 over.
+
+**Komfort mot timegrense — avgjørelsen.** Rangordningen i oppdraget setter komfort (3) over
+effektstyring (4). Derfor står komfortgulvet: et rom senkes aldri mer enn 2 °C (panel) eller
+3 °C (gulv) under målet for timens skyld, og et rom som alt er kaldere enn det, varmes uansett
+grense. Etter et strømbrudd i kulde kan timegrensen da ikke holdes. Appen sier sannheten om
+timen i stedet (prognosen, «alt som kan senkes er senket»). Det ble ikke bygget noen kø som
+holder kalde rom tilbake.
+
+**Ikke bygget på nytt** fra den tapte utgaven, fordi tallene ikke lenger kunne etterprøves og
+gevinsten var usikker: «skiver» (varme en del av timen til rom som ikke får plass som jevn
+effekt), `til_gode_kw`, endringen i `settpunktNaa`, og glattingen av «last nå» i prognosen.
+
+**Tallene** står i `docs/SCENARIER.md`: alle 40 scenarioene på koden nå og på koden før
+omleggingen (`f9b2f19`), kjørt med samme simulator. 264 sjekker holder nå; 19 holdt ikke før.
+
+### Omleggingen av fordelingen — slik den var bygget (den tapte utgaven)
+
+Beholdt som historikk. Tallene i tabellen under er fra kjøringer som gikk tapt, med en annen
+simulator enn den som finnes nå, og kan ikke etterprøves. De gjeldende tallene står i
+`docs/SCENARIER.md`.
 
 - **Timens slutt.** Budsjettet var `tillatt = min(igjen / max(tid igjen, et kvarter), grense)`.
   Kvartersgulvet lot minst 37 % av det som var igjen kl. :45 stå ubrukt. Nytt gulv: 7,5 minutter
@@ -695,3 +752,9 @@ testforutsetninger som ikke lenger holdt, og scenario 29, 35 og 36 var ikke unde
 | 2026-12-24 | `npm run bygg`, `npm test` og publiseringsvalidering etter rettingene fra granskingen | 664 bestått, 0 feilet; godkjent for publisering (kjent advarsel om `homey:manager:api`) |
 | 2026-12-24 | Negativ pris (scenario 15), som ikke var dekket av noen test: prøvd direkte, og to tester lagt til (`test/varmeplan.test.js`, `test/pris-regnskap.test.js`) | Varmeplanen holder seg under rommets øvre grense og regner endelige tall; regnskapet gir fradrag for kraften, ingen støtte, og full nettleie. Ingen feil funnet. At merverdiavgiften ganges inn også på negativ spotpris, er ikke sjekket mot en faktura |
 | 2026-12-24 | `npm run bygg`, `npm test` og publiseringsvalidering på det som sendes inn med sluttrapporten | 666 bestått, 0 feilet; godkjent for publisering (kjent advarsel om `homey:manager:api`) |
+| 2026-12-24 | `test/fordeling-ro.test.js` (9 tester) på koden nå og på koden før omleggingen (`f9b2f19`) | 9 av 9 består nå; 0 av 9 før |
+| 2026-12-24 | `test/maaler-sprang.test.js` (6 tester) på koden nå og før (`f9b2f19`) | 6 av 6 består nå; 0 av 6 før |
+| 2026-12-24 | F2, F3 og F6 gjenskapt i simulatoren før retting, og kjørt på nytt etter | F2: timen 6,54 → 5,58 kWh mot grensen 6, og budsjettet merkes usikkert. F3: «hittil i timen» 5001,975 → 1,989 kWh. F6: anslått forbruk −1,838 → 0 kWh |
+| 2026-12-24 | Fire varianter av F14 over seks simulerte perioder (−12 til −2 °C, 69 timer) | Uten regelen: 6 timer over grensen, snittavvik 0,66 °C. Valgt regel (rom som har kravet sitt, med reserven): 3 timer, 0,70 °C. Strengere varianter: 4–6 timer, 0,71–0,83 °C. Forskjellene er små og innenfor spredningen |
+| 2026-12-24 | Alle 40 scenarioene (`node scripts/simuler-scenarier.js`) på koden nå og på `f9b2f19` | 264 av 264 sjekker holder nå; 19 holdt ikke før. Tallene står i `docs/SCENARIER.md` |
+| 2026-12-24 | `npm run bygg`, `npm test` og publiseringsvalidering etter gjenoppbyggingen | 724 bestått, 0 feilet (omtrent halvannet minutt); godkjent for publisering (kjent advarsel om `homey:manager:api`) |
