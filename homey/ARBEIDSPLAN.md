@@ -539,3 +539,4 @@ testforutsetninger som ikke lenger holdt, og scenario 29, 35 og 36 var ikke unde
 | 2026-12-24 | `npm test` etter A1 | 600 bestått, 0 feilet |
 | 2026-12-24 | Berederens frist natt til klokkeskift (28. mars 2027, 25. oktober 2026): ny test i `test/vvb.test.js` mot koden før | feilet — fristen lå én time feil (som ventet); etter: bestått |
 | 2026-12-24 | `npm test` etter fristrettingen | 601 bestått, 0 feilet |
+| 2026-12-24 | Versjon 0.8.18: `npm run bygg`, `npm test`, publiseringsvalidering (`homey app validate --level publish`, Homey CLI 4.4.0) | 601 bestått, 0 feilet; godkjent for publisering (kjent advarsel om `homey:manager:api`) |
