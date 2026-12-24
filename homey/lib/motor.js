@@ -63,6 +63,20 @@ const STAAR_MULIG_C = 6;
 const STAAR_DOGN_T = 24;                // en finoppløst føler helt stille så lenge: mulig avvik uansett
 const STAAR_KJENT_ANDEL = 0.8;          // så mye av tiden må vi vite hva ovnen gjorde
 const STAAR_HULL_MS = 10 * MIN_MS;      // lengre opphold enn dette mellom målingene: vi vet ikke hva som skjedde
+// Egen utemåler (se _utetemp). Lufta ute i Norge er målt til −51,4 og 35,6 °C; utenfor grensene
+// under er det ikke en utetemperatur (feilkoder som −127 og 85, eller en måler i steikende sol).
+const UTETEMP_LAVEST = -60;
+const UTETEMP_HOYEST = 50;
+const UTE_SPRANG_C = 10;                // et større sprang enn dette mellom to målinger gjør ikke lufta ute …
+const UTE_SPRANG_MS = 10 * MIN_MS;      // … så det nye nivået må stå så lenge før det tas for godt
+const UTE_STAAR_T = 6;                  // timer helt uten endring før måleren holdes opp mot værvarselet …
+const UTE_STAAR_C = 5;                  // … og så mye må varselet ha flyttet seg i den tiden
+const UTE_STAAR_DOGN_T = 24;            // helt stille så lenge: mulig avvik, uansett hva varselet sier
+const UTE_HULL_MS = 30 * MIN_MS;        // lengre opphold enn dette mellom målingene: vi vet ikke hva måleren viste imens
+// Egen vindmåler og ovnenes effektmåling (se _vind og _ovnseffekt)
+const VIND_HOYEST = 75;                 // m/s — sterkere vindkast er ikke målt i Norge
+const OVN_HOYEST_W = 25000;             // mer enn dette trekker ikke ovnene i ett rom i en bolig
+const OVN_STOY_W = 50;                  // en måler kan vise noen watt under null når ovnen står
 
 const STANDARD = {
   aktiv: true,
@@ -137,6 +151,7 @@ class Motor {
     this.t.avvik = this.t.avvik || {};             // id → {siden, meldt} — avvik som varer (se _avvik)
     this.t.romtemp = this.t.romtemp || {};         // key → {v, ms, kilde, kand} — sist godtatte romtemperatur (se _romtemp)
     this.t.staar = this.t.staar || {};             // key → {v, fra, sist, forv, kjent, trinn} — føler som står stille (se _folerStaar)
+    this.t.utemaaler = this.t.utemaaler || {};     // {v, ms, fra, varselDa, varselMs, kand} — sist godtatte utetemperatur (se _utetemp)
     // Det forrige læringssystemet (t.laering) er utgangspunkt for rom som alt var lært.
     this.modeller = new Rommodeller(this.t.modeller, this.t.laering, historikk);
     this.t.sparing = this.t.sparing || {};
@@ -238,8 +253,13 @@ class Motor {
     if (!Number.isFinite(f.siden) || f.siden > ms) f.siden = ms;
     f.sett = ms;
     liste.push({ id: a.id, grad, rom: a.rom || null, tittel: a.tittel, tekst: a.tekst, siden: new Date(f.siden).toISOString() });
-    if (f.meldt === null && ms - f.siden >= etterMin * MIN_MS) {
+    // Sagt én gang — og én gang til hvis det skjerpes (et «mulig avvik» som blir til et varsel,
+    // er en ny beskjed: det første ble aldri sendt som varsel).
+    const nivaa = AVVIKSGRADER.indexOf(grad);
+    const skjerpet = f.meldt !== null && nivaa > (Number.isFinite(f.nivaa) ? f.nivaa : AVVIKSGRADER.length);
+    if ((f.meldt === null || skjerpet) && ms - f.siden >= etterMin * MIN_MS) {
       f.meldt = ms;
+      f.nivaa = nivaa;
       hendelser.push({ type: 'avvik', id: a.id, grad, rom: a.rom || null, tekst: `${a.tittel}. ${a.tekst}` });
     }
   }
@@ -310,6 +330,119 @@ class Motor {
     }, 30);
     this.t.avvik[id].over = `${navn}: temperaturmålingen henger sammen igjen.`;
     return { temp: null, lest, hvorfor: `målingen hoppet fra ${grader(g.v)} til ${grader(lest)}, og brukes ikke før den har stått der i ti minutter` };
+  }
+
+  // ------------------------------------------------------------------
+  //  Måledata: utetemperatur, vind og ovnenes effekt valideres også
+  // ------------------------------------------------------------------
+  /**
+   * Utetemperaturen fra egen måler, slik den kan brukes. En verdi som ikke kan være en
+   * utetemperatur, et sprang lufta ute ikke gjør på få minutter, og en måler som står helt
+   * stille mens været skifter, regnes som at måleren mangler. Da brukes værvarselet — og finnes
+   * ikke det heller, hviler varmeplanen (se avviket «ute_mangler»).
+   *
+   * At måleren står, avgjøres mot værvarselet: har varselet flyttet seg fem grader på seks
+   * timer uten at måleren har endret seg ett eneste steg, måler den ikke lufta. Et fast avvik
+   * mellom måler og varsel (en måler i en kald grop, eller på en lun vegg) er ikke en feil, og
+   * utløser ingenting.
+   *
+   * @returns {{temp: number|null, lest: number|null}} temp brukes som måling, lest er det måleren viser
+   */
+  _utetemp(ms, maalt, vaer, liste, hendelser) {
+    const lest = Number.isFinite(maalt) ? maalt : null;
+    if (lest === null) return { temp: null, lest: null };
+    const varselNaa = vaer ? vaer.tempVed(ms) : null;
+    const isteden = varselNaa !== null ? 'Værvarselet brukes i stedet.' : 'Det finnes heller ikke noe værvarsel nå, så varmeplanen hviler og rommene følger programmet.';
+    const raad = 'Sjekk måleren (batteri og plassering), eller velg en annen utemåler under «Varme».';
+    if (lest < UTETEMP_LAVEST || lest > UTETEMP_HOYEST) {
+      this._avvik(liste, hendelser, ms, {
+        id: 'utemaaler_urimelig', grad: 'varsel', tittel: `Utemåleren viser ${grader(lest)}`,
+        tekst: `Det kan ikke være utetemperaturen, så målingen brukes ikke. ${isteden} ${raad}`,
+      }, 10);
+      this.t.avvik.utemaaler_urimelig.over = 'Utemåleren viser en rimelig temperatur igjen, og brukes.';
+      return { temp: null, lest };
+    }
+    const g = this.t.utemaaler;
+    // Varselet måleren holdes opp mot, må være ferskt: et gammelt varsel sier ikke hva været har gjort.
+    const varsel = vaer && !vaer.utdatert(ms) ? varselNaa : null;
+    const kanSammenlignes = Number.isFinite(g.v) && ms > g.ms && (ms - g.ms <= UTE_SPRANG_MS || Boolean(g.kand));
+    if (kanSammenlignes && Math.abs(lest - g.v) > UTE_SPRANG_C) {
+      // Et sprang. Det nye nivået må stå en stund før det tas for godt; imens gjelder det
+      // måleren viste før (lufta ute har ikke rukket å endre seg stort) — høyst en halvtime.
+      if (!g.sprangFra) g.sprangFra = ms;
+      if (!g.kand || Math.abs(lest - g.kand.v) > ROMTEMP_SAMME_C) g.kand = { v: lest, fra: ms };
+      if (ms - g.kand.fra < UTE_SPRANG_MS) {
+        const lenge = ms - g.sprangFra >= 30 * MIN_MS;
+        this._avvik(liste, hendelser, ms, {
+          id: 'utemaaler_sprang', grad: lenge ? 'varsel' : 'mulig_avvik', tittel: `Utemåleren hoppet fra ${grader(g.v)} til ${grader(lest)}`,
+          tekst: lenge
+            ? `Målingen har hoppet mellom verdier som ikke henger sammen i over en halvtime, og brukes ikke. ${isteden} ${raad}`
+            : 'Lufta ute endrer seg ikke så fort. Det måleren viste før spranget, brukes til den har stått på det nye nivået i ti minutter.',
+        }, 30);
+        this.t.avvik.utemaaler_sprang.over = 'Utemåleren henger sammen igjen, og brukes.';
+        return { temp: lenge ? null : g.v, lest };
+      }
+      hendelser.push({ type: 'ute_sprang', tekst: `Utemåleren gikk fra ${grader(g.v)} til ${grader(lest)} og har stått der i ti minutter. Den brukes igjen fra nå. Lufta ute endrer seg ikke så fort, så det er trolig måleren (flyttet, byttet, eller en feil som nå er over).` });
+      g.fra = null;                      // nytt nivå: «står stille» telles forfra
+    }
+    // En ny verdi: måleren lever, og tellingen av hvor lenge den har stått stille begynner forfra.
+    // Det gjør den også etter et opphold i målingene (appen har vært stoppet, eller måleren
+    // borte): hva måleren viste imens, vet vi ikke — men en måler som alt er slått fast som
+    // stille, og viser det samme som da, er det fortsatt.
+    const nyVerdi = g.v !== lest;
+    if (nyVerdi) delete g.staar;
+    if (nyVerdi || !Number.isFinite(g.fra) || ms - g.ms > UTE_HULL_MS) { g.fra = ms; g.varselDa = varsel; g.varselMs = ms; }
+    else if (!Number.isFinite(g.varselDa) && varsel !== null) { g.varselDa = varsel; g.varselMs = ms; }
+    g.v = lest; g.ms = ms;
+    delete g.kand; delete g.sprangFra;
+    // Står måleren helt stille mens været skifter? Er det først slått fast, gjelder det til
+    // måleren viser en ny verdi — også om varselet i mellomtiden blir for gammelt til å sammenligne med.
+    const timer = (ms - g.fra) / TIME_MS;
+    const flyttet = Number.isFinite(g.varselDa) && varsel !== null && ms - g.varselMs >= UTE_STAAR_T * TIME_MS ? Math.abs(varsel - g.varselDa) : 0;
+    if (timer >= UTE_STAAR_T && flyttet >= UTE_STAAR_C) g.staar = { siden: g.staar ? g.staar.siden : g.fra, fra: g.varselDa, til: varsel };
+    if (g.staar) {
+      this._avvik(liste, hendelser, ms, {
+        id: 'utemaaler_staar', grad: 'varsel', tittel: 'Utemåleren står stille',
+        tekst: `Den har vist nøyaktig ${grader(lest)} i ${Math.floor((ms - g.staar.siden) / TIME_MS)} timer, mens værvarselet har gått fra ${grader(g.staar.fra)} til ${grader(g.staar.til)}. Da måler den trolig ikke lufta ute lenger (tomt batteri, eller dekket av snø). Den brukes ikke før den viser en ny verdi. ${isteden} ${raad}`,
+      });
+      this.t.avvik.utemaaler_staar.over = 'Utemåleren viser nye verdier igjen, og brukes.';
+      return { temp: null, lest };
+    }
+    if (timer >= UTE_STAAR_DOGN_T) {
+      this._avvik(liste, hendelser, ms, {
+        id: 'utemaaler_staar', grad: 'mulig_avvik', tittel: 'Utemåleren har ikke endret seg på et døgn',
+        tekst: `Den har vist nøyaktig ${grader(lest)} i ${Math.floor(timer)} timer. Det kan være en måler som har sluttet å måle, eller helt stabilt vær — det er ikke grunnlag for å si hvilket. Den brukes fortsatt. ${raad}`,
+      });
+      this.t.avvik.utemaaler_staar.over = 'Utemåleren viser nye verdier igjen.';
+    }
+    return { temp: lest, lest };
+  }
+
+  /** Vind fra egen måler (m/s), slik den kan brukes. En verdi som ikke kan være vind, brukes ikke: da gjelder værvarselet. */
+  _vind(ms, maalt, liste, hendelser) {
+    if (!Number.isFinite(maalt)) return null;
+    if (maalt >= 0 && maalt <= VIND_HOYEST) return maalt;
+    this._avvik(liste, hendelser, ms, {
+      id: 'vindmaaler_urimelig', grad: 'mulig_avvik', tittel: `Vindmåleren viser ${String(Math.round(maalt * 10) / 10).replace('.', ',').replace('-', '−')} m/s`,
+      tekst: 'Det kan ikke være vinden, så målingen brukes ikke. Vinden hentes fra værvarselet så lenge. Sjekk måleren og enheten den melder i, eller velg en annen under «Varme».',
+    });
+    return null;
+  }
+
+  /**
+   * Målt effekt i et rom (W), slik den kan brukes. Noen watt under null er støy og regnes som
+   * null. Det ovnene i ett rom ikke kan trekke (en måler som melder i feil enhet, eller en
+   * feilverdi som 65 535), er ikke en måling: rommet regnes da som uten effektmåling.
+   */
+  _ovnseffekt(sone, ms, maalt, liste, hendelser) {
+    if (!Number.isFinite(maalt)) return null;
+    if (maalt >= -OVN_STOY_W && maalt <= OVN_HOYEST_W) return Math.max(0, maalt);
+    const navn = sone.navn || sone.key;
+    this._avvik(liste, hendelser, ms, {
+      id: `effekt_urimelig:${sone.key}`, grad: 'mulig_avvik', rom: sone.key, tittel: `${navn}: effektmåleren viser ${Math.round(maalt)} W`,
+      tekst: 'Det kan ikke være det ovnene i rommet trekker, så målingen brukes ikke. Rommet regnes som uten effektmåling så lenge: det teller med ovnens oppgitte effekt i timen, og læringen bruker bare det termostaten viser. Sjekk hvilken måler som er valgt for rommet under «Varme».',
+    });
+    return null;
   }
 
   /**
@@ -1029,32 +1162,39 @@ class Motor {
     const i = this.i;
     const soner = this.soner();
     const totalKw = Number.isFinite(inn.totalW) ? inn.totalW / 1000 : null;
-    const ute = Number.isFinite(inn.uteMaalt) ? inn.uteMaalt : (vaer ? vaer.tempVed(ms) : null);
+    const avviksliste = [];
+    const hendelser = [];
+    // Målingene valideres før de brukes til noe: det som ikke kan stemme, er ikke en måling.
+    // Utetemperatur og vind fra egne målere her, ovnenes effekt rett under, romtemperaturen lenger ned.
+    const uteInn = this._utetemp(ms, inn.uteMaalt, vaer, avviksliste, hendelser);
+    const uteMaalt = uteInn.temp;
+    const ute = uteMaalt !== null ? uteMaalt : (vaer ? vaer.tempVed(ms) : null);
     const antallTimer = Number(i.planTimer) || 36;
     // Egen utemåler mot varselet: det den pleier å avvike med på hver tid av døgnet, læres og
     // brukes i temperaturene planen regner med framover.
     const varsletNaa = vaer ? vaer.tempVed(ms) : null;
-    if (Number.isFinite(inn.uteMaalt) && varsletNaa !== null && !vaer.utdatert(ms)) this.varselavvik.laer(ms, inn.uteMaalt, varsletNaa);
+    if (uteMaalt !== null && varsletNaa !== null && !vaer.utdatert(ms)) this.varselavvik.laer(ms, uteMaalt, varsletNaa);
     // Uten måling og uten varsel for tiden nå finnes det ingen utetemperatur. Da lages det ingen
     // rekke av antatte tall (før: 0 °C time for time): planen for lærte rom hviler, rommene
     // følger programmet, og det sies fra (se avviket «ute_mangler» under).
-    const uteTimer = vaer && ute !== null ? vaer.timer(ms, antallTimer, ute, ute, Number.isFinite(inn.uteMaalt) ? this.varselavvik : null) : null;
-    const avviksliste = [];
+    const uteTimer = vaer && ute !== null ? vaer.timer(ms, antallTimer, ute, ute, uteMaalt !== null ? this.varselavvik : null) : null;
     // Vind og sol: nå (til læringen) og time for time framover (til planen).
     const sted = inn.sted || {};
-    const vindMaalt = Number.isFinite(inn.vindMaalt) ? inn.vindMaalt : null;
+    const vindMaalt = this._vind(ms, inn.vindMaalt, avviksliste, hendelser);
     const vindNaa = vindMaalt ?? (vaer ? vaer.feltVed(ms, 'vind') : null) ?? 0;
     const solNaa = solmot(ms, sted.lat, sted.lon, vaer ? vaer.feltVed(ms, 'sky') : null);
     const start = kal.timestart(ms);
     const forhold = vaer ? vaer.vindOgSky(ms, antallTimer, vindMaalt).map((f, h) => ({
       vind: f.vind, sol: solmot(start + (h + 0.5) * TIME_MS, sted.lat, sted.lon, f.sky),
     })) : null;
-    const hendelser = [];
 
     // Det motoren styrer, og resten
+    const maalinger = {};
     let styrtW = 0;
     for (const s of soner) {
-      const m = inn.maalinger[s.key] || {};
+      const m = { ...((inn.maalinger || {})[s.key] || {}) };
+      if ('effektW' in m) m.effektW = this._ovnseffekt(s, ms, m.effektW, avviksliste, hendelser);
+      maalinger[s.key] = m;
       if (Number.isFinite(m.effektW) && m.effektW > 0) styrtW += m.effektW;
     }
     const annetStyrtW = Number.isFinite(inn.annetStyrtW) ? inn.annetStyrtW : 0;
@@ -1080,7 +1220,7 @@ class Motor {
     // Romtemperaturene valideres før de brukes til noe (se _romtemp). En føler som står stille
     // (varslet i forrige tick), regnes heller ikke med i varmen fra naborommene.
     const tempInn = {};
-    for (const s of soner) tempInn[s.key] = this._romtemp(s, ms, inn.maalinger[s.key] || {}, avviksliste, hendelser);
+    for (const s of soner) tempInn[s.key] = this._romtemp(s, ms, maalinger[s.key], avviksliste, hendelser);
     const staarFast = (key) => Boolean(this.t.staar[key] && this.t.staar[key].varslet);
     // Rom som ikke finnes lenger, tar ikke med seg tilstand videre.
     for (const lager of [this.t.romtemp, this.t.staar]) for (const key of Object.keys(lager)) if (!(key in tempInn)) delete lager[key];
@@ -1107,7 +1247,7 @@ class Motor {
     let omregnetNaa = false;
     let spart = 0;
     for (const s of soner) {
-      const m = { settpunkt: null, effektW: null, levende: false, aapen: null, ...(inn.maalinger[s.key] || {}), temp: tempInn[s.key].temp };
+      const m = { settpunkt: null, effektW: null, levende: false, aapen: null, ...maalinger[s.key], temp: tempInn[s.key].temp };
       const lest = tempInn[s.key].lest;
       let utenTemp = tempInn[s.key].hvorfor;       // hvorfor det føleren viser ikke brukes (null når det brukes)
       const raa = this.modeller.modell(s.key);
@@ -1358,7 +1498,7 @@ class Motor {
       grense: { type: budsjett.grense_type, terskel_kw: budsjett.terskel_kw, kwh: budsjett.grense },
       uregulertKw,
       // «Resten» er bare ren når alt vi styrer er målt: ellers ligger varmen vi kunne senket (eller berederen), i den.
-      rentUregulert: inn.rentAnnet !== false && soner.every((s) => s.styrt === false || Number.isFinite((inn.maalinger[s.key] || {}).effektW)),
+      rentUregulert: inn.rentAnnet !== false && soner.every((s) => s.styrt === false || Number.isFinite(maalinger[s.key].effektW)),
       bilVenter: forrangKw > 0 && holdtAvBil === 0,
       forventetKwh: forventetTime,
     });
@@ -1397,8 +1537,10 @@ class Motor {
       prognose_uregulert_kw: rund(prognose),
       styrt_w: Math.round(styrtW),
       ute: rund(ute, 1),
+      ute_kilde: uteMaalt !== null ? 'maaler' : ute !== null ? 'varsel' : null,   // hvor utetemperaturen kommer fra akkurat nå
+      ute_lest: rund(uteInn.lest, 1),                                             // det egen utemåler viser (også når det ikke brukes)
       vaervarsel: Boolean(vaer && vaer.punkter.length && !vaer.utdatert(ms)),
-      varselavvik: Number.isFinite(inn.uteMaalt) ? rund(this.varselavvik.ved(ms), 1) : null,   // lært: egen utemåler minus varselet, nå
+      varselavvik: uteMaalt !== null ? rund(this.varselavvik.ved(ms), 1) : null,   // lært: egen utemåler minus varselet, nå
       plan_spart_kr: rund(spart),
       spart: this.sparing.bilde(maaned, forrigeMaaned, { med: spareRom.length, totalt: soner.length }),
       reservert_kw: rund(reservertKw + holdtAvBil),

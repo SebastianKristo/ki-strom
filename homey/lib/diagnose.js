@@ -176,8 +176,13 @@ function somTekst(d) {
       }
     }
   }
+  if ((d.avvik || []).length) {
+    const gradnavn = { info: 'til opplysning', mulig_avvik: 'mulig avvik', varsel: 'varsel', kritisk: 'kritisk' };
+    linjer.push('', '== Avvik ==');
+    for (const a of d.avvik) linjer.push(`${a.grad === 'varsel' || a.grad === 'kritisk' ? '⚠' : '·'} ${a.tittel} (${gradnavn[a.grad] || a.grad}, siden ${kl(Date.parse(a.siden))}). ${a.tekst}`);
+  }
   linjer.push('', '== Motor ==');
-  for (const [k, v] of Object.entries(d.motor || {})) linjer.push(`${k}: ${typeof v === 'object' && v !== null ? JSON.stringify(v) : v}`);
+  for (const [k, v] of Object.entries(d.motor || {})) if (v !== undefined) linjer.push(`${k}: ${typeof v === 'object' && v !== null ? JSON.stringify(v) : v}`);
   linjer.push('', '== Strøm ==');
   for (const [k, v] of Object.entries(d.strom || {})) linjer.push(`${k}: ${typeof v === 'object' && v !== null ? JSON.stringify(v) : v}`);
   if (d.bereder) {

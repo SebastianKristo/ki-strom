@@ -37,7 +37,8 @@ Sist oppdatert: 2026-12-24.
 | 7 | Bekreftede funn fra granskerne | Ferdig og testet: B (`64d1e9a`, `00e14e8`), C (`e62f60c`), A (`648b1ad`), D (`05fb568`). Lading en del av timen (`c750658`, `62b22d8`) kom til underveis |
 | 8 | Scenariotester og simulering før/etter | `scripts/simuler-trinn.js` og `scripts/simuler-prognose.js` ferdig. De 40 scenarioene var skrevet og kjørt, men **gikk tapt** ved containerbyttet før de ble sendt inn. Bygges ikke på nytt før eieren har sagt ja |
 | 8b | Funn fra scenariotestene (F1–F10) | F4, F5, F7, F8 og F10 er rettet og testet (`43f790d`, `fe7f06b`, `2814648`, `e5d0b65`). F1, F2, F3, F6, F9 var rettet, men gikk tapt (se nederst), og bygges ikke på nytt før eieren har sagt ja |
-| 9 | Dokumentasjon, versjon 0.8.18, validering, push, sluttrapport | Venter |
+| 8c | Det som ikke avhenger av det tapte | Ferdig og testet: A1 (`104727b`), berederens frist ved klokkeskift (`a045686`), F11 validering av utemåler, vind og ovnseffekt |
+| 9 | Dokumentasjon, versjon 0.8.18, validering, push, sluttrapport | Versjon 0.8.18 satt og validert for publisering (`b79d0a6`). Sluttrapporten: `docs/RAPPORT.md` |
 
 ## Funn (P0 kritisk sikkerhet … P4 senere)
 
@@ -224,10 +225,10 @@ tomme tallfelt på husfanene rettet og testet; de to andre er ikke undersøkt vi
 Linjenumrene gjelder `main` 0.8.16 (før mine endringer). Prøveskriptene lå i arbeidsmappa
 `granskB/` (`r1`–`r15`) og er borte etter containerbyttet.
 
-*Rettet i `318ce4e` (G1–G3, G8), `64d1e9a` (G4–G6, G9–G11) og `00e14e8` (utilgjengelige enheter,
-berederreleet slippes på). Gjenstår: berederens frist kan havne én time feil natt til
-klokkeskiftene (`lib/vvb.js`), og laderens brytetider lagres bare med den vanlige
-tilstandslagringen (hvert femte minutt).*
+*Rettet i `318ce4e` (G1–G3, G8), `64d1e9a` (G4–G6, G9–G11), `00e14e8` (utilgjengelige enheter,
+berederreleet slippes på) og `a045686` (berederens frist og vindu følger klokka nettene den
+stilles). Gjenstår: laderens brytetider lagres bare med den vanlige tilstandslagringen (hvert
+femte minutt).*
 
 - ☑ **G1 (P1) Berederens målte trekk telles ingen steder.** `kobling/hus.js` ~150 (nå ~191)
   trekker målt effekt fra reservasjonen OG legger den i `annetStyrtW` (ut av husets last).
@@ -412,6 +413,7 @@ ikke etterprøves før simulatoren er bygget på nytt. Ingenting av det er målt
 | F8 (P1) | Overstyring av et rom (API-et og `MotorKobling.overstyr`) tar imot enhver temperatur — 45, 2, −40 og «ikke et tall» — mens «hold» og Flow-kortet krever 5–30 °C. Badet (prioritet 1) ble satt til termostatens laveste verdi | ☑ Rettet i `43f790d`: 5–30 °C og 1–1440 minutter kreves i API-et, koblingen og kjernen |
 | F9 (P2) | Appen skriver settpunktet til samme termostat fram og tilbake fra ett minutt til det neste, også om natten når bare ovnene den selv styrer slår av og på | Var rettet — tapt |
 | F10 (P2) | Skrur beboeren på termostaten innen tre minutter etter at appen selv endret settpunktet, oppfattes det ikke: appen skriver sin egen verdi tilbake uten å si fra | ☑ Rettet i `e5d0b65`: endringen huskes, det skrives ikke til termostaten imens, og den holdes når den har stått i tre minutter |
+| F11 (P2) | Egen utemåler, vindmåler og ovnenes effektmåling brukes rått. Funnet ved gjennomlesing etter containerbyttet, ikke av scenariotestene. Prøvd mot koden før: en utemåler som viser 85 °C (vanlig feilkode), ble brukt som 85 °C ute; vind 250 m/s ble brukt; én måling på 65 535 W fra en ovn regnet resten av huset til 0 kW og ble lært som ovnens effekt (65,5 kW). En utemåler med tomt batteri ble brukt med sin siste verdi så lenge Homey meldte den som tilgjengelig | ☑ Rettet: se avsnittet under |
 
 ### Avvik og validering av romtemperaturen — slik det er bygget (F4, F5, F7, F10)
 
@@ -437,6 +439,33 @@ ikke etterprøves før simulatoren er bygget på nytt. Ingenting av det er målt
 - **Tersklene er valgt, ikke målt.** −25/50 °C, 8 °C, 3 timer/3 °C og 6 timer/6 °C er satt ut
   fra hva et rom fysisk kan gjøre og hvor mye modellen pleier å bomme. De er ikke prøvd mot
   målinger fra et ekte hus, og bør ses over når appen har gått en vinter.
+
+### Utemåler, vindmåler og ovnenes effekt — slik det er bygget (F11)
+
+Kode: `Motor._utetemp`, `_vind`, `_ovnseffekt` i `lib/motor.js`. Tester: `test/maaledata.test.js`
+(13 tester; alle feiler mot koden før).
+
+- **Utemåler utenfor −60 … 50 °C** (varsel etter 10 min): brukes ikke. Værvarselet brukes i
+  stedet; finnes ikke det heller, hviler varmeplanen som ved «utetemperaturen mangler».
+  Feilverdien læres ikke som avvik mot varselet.
+- **Sprang over 10 °C mellom to målinger:** det måleren viste før, brukes til det nye nivået har
+  stått i ti minutter. Hopper målingen rundt i over en halvtime, brukes den ikke, og det varsles.
+- **Utemåler som står helt stille:** varsel når den ikke har endret seg ett steg på seks timer
+  mens værvarselet (ferskt) har flyttet seg minst 5 °C i samme tid. Da brukes den ikke før den
+  viser en ny verdi — også om varselet i mellomtiden blir for gammelt, og over en omstart. Et
+  *fast* avvik mellom måler og varsel (kald grop, lun vegg) utløser ingenting. Uten endring på
+  et døgn og uten slikt grunnlag: mulig avvik, og måleren brukes fortsatt.
+- **Opphold i målingene over en halvtime** (appen stoppet, måleren borte): tellingen av «stille»
+  begynner forfra — hva måleren viste imens, vet vi ikke.
+- **Vind utenfor 0 … 75 m/s:** brukes ikke (mulig avvik); varselets vind gjelder.
+- **Ovnseffekt utenfor −50 … 25 000 W i ett rom:** ikke en måling (mulig avvik). Rommet regnes
+  da som uten effektmåling. Noen watt under null er støy og regnes som null.
+- **Et avvik som skjerpes, sies på nytt.** Før ble et «mulig avvik» som senere ble til et
+  varsel under samme navn, aldri sendt som varsel (gjaldt også F5: føler som står).
+- **Diagnosen** har fått avsnittet «Avvik», og sier hvor utetemperaturen kommer fra akkurat nå.
+- **Grenser.** At måleren står, kan bare slås fast mot et ferskt værvarsel. En måler i sola,
+  eller en som viser jevnt feil, oppdages ikke — det lærte avviket mot varselet (høyst ±3 °C)
+  tar noe av det. Tersklene er valgt, ikke målt.
 
 ### Omleggingen av fordelingen — slik den var bygget
 
@@ -540,3 +569,5 @@ testforutsetninger som ikke lenger holdt, og scenario 29, 35 og 36 var ikke unde
 | 2026-12-24 | Berederens frist natt til klokkeskift (28. mars 2027, 25. oktober 2026): ny test i `test/vvb.test.js` mot koden før | feilet — fristen lå én time feil (som ventet); etter: bestått |
 | 2026-12-24 | `npm test` etter fristrettingen | 601 bestått, 0 feilet |
 | 2026-12-24 | Versjon 0.8.18: `npm run bygg`, `npm test`, publiseringsvalidering (`homey app validate --level publish`, Homey CLI 4.4.0) | 601 bestått, 0 feilet; godkjent for publisering (kjent advarsel om `homey:manager:api`) |
+| 2026-12-24 | `test/maaledata.test.js` mot koden før F11 | 0 bestått, 13 feilet. Prøvd direkte mot koden før: utemåler 85 °C → brukt som 85; vind 250 m/s → brukt; ovn 65 535 W → resten av huset 0 kW og ovnens effekt lært som 65,5 kW |
+| 2026-12-24 | `npm test` etter F11 | 614 bestått, 0 feilet. To eldre tester slo først ut på den nye regelen: den ene fordi tellingen ikke tok hensyn til opphold i målingene (rettet i koden), den andre fordi testens utemåler sto på nøyaktig samme verdi i et døgn (testen rettet) |

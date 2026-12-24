@@ -151,7 +151,8 @@ function kjor(m, start, minutter, f, ekstra = {}) {
   for (let n = 0; n < minutter; n++) {
     const ms = start + n * MIN;
     const maalinger = { stue: { settpunkt: m.testSp, effektW: null, levende: true, steg: 0.5, min: 5, maks: 30, ...f(n, ms) } };
-    const b = m.tick({ ms, kalk: null, spot: new Spotpriser(), vaer: flattVaer(start - TIME, -8), uteMaalt: -8, totalW: 800, timeKwh: 0.1, maalinger, ...ekstra });
+    // Utemåleren lever: den vipper en tidel, slik en måler ute gjør. (En som viser nøyaktig det samme i et døgn, er et eget avvik — se maaledata.test.js.)
+    const b = m.tick({ ms, kalk: null, spot: new Spotpriser(), vaer: flattVaer(start - TIME, -8), uteMaalt: n % 30 ? -8 : -8.1, totalW: 800, timeKwh: 0.1, maalinger, ...ekstra });
     if (b.soner[0].settpunkt !== null) m.testSp = b.soner[0].settpunkt;
     ut.bilder.push(b);
     for (const h of b.hendelser) ut.hendelser.push({ n, ...h });

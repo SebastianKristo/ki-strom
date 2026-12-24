@@ -613,12 +613,18 @@ class MotorKobling {
     const b = this.bilde || {};
     const k = this.app.bilde || {};
     const i = this.innstillinger();
+    // Hvor utetemperaturen kommer fra akkurat nå — en egen måler som ikke kan brukes, sies det fra om.
+    const utekilde = !i.ute ? 'værvarsel'
+      : b.ute_kilde === 'varsel' ? 'værvarsel — egen sensor brukes ikke nå'
+        : b.ute_kilde === null ? 'egen sensor — gir ingen brukbar verdi nå' : 'egen sensor';
     const d = {
       versjon: this.app.manifest.version, ms: naa,
       rom: rom.map(({ termostater, maalere, kontakter, tempkilde, ...resten }) => resten),
+      // Data som mangler eller ikke kan stemme akkurat nå (se Motor._avvik).
+      avvik: (b.avvik || []).map((a) => ({ grad: a.grad, tittel: a.tittel, tekst: a.tekst, siden: a.siden })),
       motor: {
         aktiv: b.aktiv, skygge: b.skygge, status: b.status, forklaring: b.forklaring, ute: b.ute, vind: b.vind,
-        utekilde: i.ute ? 'egen sensor' : 'værvarsel', vindkilde: i.vind ? 'egen måler' : 'værvarsel',
+        utekilde, ute_lest: i.ute ? (b.ute_lest ?? null) : undefined, vindkilde: i.vind ? 'egen måler' : 'værvarsel',
         reservasjoner: b.reservasjoner || [], budsjett: b.budsjett || null, plan_spart_kr: b.plan_spart_kr ?? null, spart: b.spart || null,
         valg: Object.fromEntries(['kapasitetIPlan', 'holdManuelle', 'laerAvJusteringer', 'holdTilSkifte', 'korreksjonTimer', 'vinduPauseMin', 'kjoligNattForvarmMin'].map((n) => [n, i[n]])),
       },
