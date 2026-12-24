@@ -1199,10 +1199,20 @@ class Motor {
         this.synket.add(s.key);
         sp.sett = m.settpunkt;
         sp.settMs = ms;
+        // En endring som ventet på å bli avgjort før omstarten, er for gammel til å dømmes nå.
+        delete sp.uavklart;
       }
-      if (Number.isFinite(m.settpunkt) && m.settpunkt !== sp.sett) {
-        const stabil = sp.sett !== null && ms - sp.settMs >= 3 * MIN_MS;
-        const vaartSkifte = ms - sp.onsketMs < 3 * MIN_MS;
+      const skiftet = Number.isFinite(m.settpunkt) && m.settpunkt !== sp.sett;
+      // En endring vi ikke kunne avgjøre da den kom (se under), avgjøres når den har stått i tre minutter.
+      // Skrur du flere hakk etter hverandre, er det én endring: den regnes fra der termostaten sto først.
+      const ventet = sp.uavklart || null;
+      if (ventet && (skiftet || !Number.isFinite(m.settpunkt) || !m.levende)) delete sp.uavklart;
+      const moden = Boolean(sp.uavklart) && ms - sp.uavklart.ms >= 3 * MIN_MS;
+      if (skiftet || moden) {
+        // Verdien før endringen: det termostaten sto på.
+        const fra = ventet ? ventet.fra : sp.sett;
+        const stabil = moden || (sp.sett !== null && ms - sp.settMs >= 3 * MIN_MS);
+        const vaartSkifte = !moden && ms - sp.onsketMs < 3 * MIN_MS;
         // En termostat som bare tar hele grader melder 22 når vi ba om 21,5: det er ikke en
         // justering. Det er heller ikke en treg termostat som først nå melder det vi ba om sist.
         const slakk = Math.max(0.5, Number(m.steg) || 0.5);
@@ -1217,8 +1227,17 @@ class Motor {
         // faller tilbake til en verdi de har hatt før. Det er ikke deg: en verdi vi selv har
         // bedt om det siste døgnet regnes som et tilbakefall, og rettes opp igjen.
         const tilbakefall = (sp.historikk || []).some((h) => ms - h.ms < 36 * TIME_MS && vaart(h.v));
-        const endret = styrer && s.styrt !== false && m.levende && stabil && !vaartSkifte && sp.onsket !== null
-          && Math.abs(m.settpunkt - sp.sett) >= 0.5 && !vaart(sp.onsket) && !treg;
+        const ikkeVaar = styrer && s.styrt !== false && m.levende && sp.onsket !== null && fra !== null
+          && Math.abs(m.settpunkt - fra) >= 0.5 && !vaart(sp.onsket) && !treg;
+        const endret = ikkeVaar && stabil && !vaartSkifte;
+        // Kom endringen rett etter at vi selv skrev, eller rett etter en annen endring, kunne den
+        // før ikke kjennes igjen — og ble stille skrevet over ti minutter senere. Sto termostaten
+        // på det vi ba om like før (den var i takt med oss, og så endret noen den), huskes
+        // endringen, og avgjøres når den har stått i tre minutter. En termostat som svarer med noe
+        // annet enn vi ba om (klemmer, avviser), har aldri vært i takt, og regnes ikke som deg.
+        const iTakt = Boolean(ventet) || (fra !== null && Math.abs(fra - klemt(sp.onsket)) < slakk + (slakk > 0.5 ? 0.01 : 0));
+        if (skiftet && ikkeVaar && !endret && iTakt) sp.uavklart = { v: m.settpunkt, fra, ms };
+        else delete sp.uavklart;
         if (endret && tilbakefall) {
           sp.tilbakefall = (sp.tilbakefall || 0) + 1;
           if (!sp.tilbakefallMs || ms - sp.tilbakefallMs > 6 * TIME_MS) {
@@ -1232,8 +1251,7 @@ class Motor {
           const baOmKravet = !kontekst.borte && Math.abs(sp.onsket - (grunnkrav + this.justering(s.key, ms))) < 0.3;
           hendelser.push(...this._manuellEndring(s, ms, m.settpunkt, grunnkrav, baOmKravet, kontekst));
         }
-        sp.sett = m.settpunkt;
-        sp.settMs = ms;
+        if (skiftet) { sp.sett = m.settpunkt; sp.settMs = ms; }
       }
 
       const andreKw = 0.4 * (nominellAlle - (Number(s.nominell) || 1));
@@ -1305,6 +1323,9 @@ class Motor {
         sp.forrige = sp.onsket; sp.onsket = p.settpunkt; sp.onsketMs = ms; sp.bekreftet = false;
         sp.onsketManuell = Boolean(this.t.overstyringer[p.key]);
       }
+      // Mens en endring på termostaten venter på å bli avgjort (den kan være din), skrives det
+      // ikke til den: ellers ville vi selv fjernet det vi venter på å se om blir stående.
+      if (sp && sp.uavklart && i.holdManuelle !== false) p.vent = true;
     }
     // Det rommene ventes å trekke: de som får varme, og de vi ikke styrer (målt).
     const styrtKw = plan.filter((p) => p.handling === 'normal' || p.handling === 'manuell' || p.handling === 'utilgjengelig').reduce((s, p) => s + p.effekt, 0);
@@ -1466,7 +1487,7 @@ class Motor {
   static skriveliste(bilde) {
     if (!bilde.aktiv || bilde.skygge) return [];
     return bilde.soner
-      .filter((p) => p.settpunkt !== null && p.settpunkt !== undefined && (p.settpunkt_naa === null || Math.abs(p.settpunkt - p.settpunkt_naa) >= 0.25))
+      .filter((p) => !p.vent && p.settpunkt !== null && p.settpunkt !== undefined && (p.settpunkt_naa === null || Math.abs(p.settpunkt - p.settpunkt_naa) >= 0.25))
       .map((p) => ({ key: p.key, settpunkt: p.settpunkt }));
   }
 }
