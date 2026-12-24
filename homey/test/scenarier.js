@@ -272,17 +272,18 @@ S(14, 'Norgespris ved overskridelse av månedstaket', async ({ sjekk, bolig }) =
 
 S(15, 'Negativ spotpris', async ({ sjekk, bolig }) => {
   const sim = await bolig({ start: JAN(9), vaer: vintervaer(-3), pris: (ms) => (mellom({ ms }, 12, 15) ? -0.15 : 0.9) });
-  await sim.kjor(8 * 60);
+  const sett = {};
+  await sim.kjor(8 * 60, (s, rad) => { for (const [navn, time, minutt] of [['kl12', 12, 1], ['kl1330', 13, 30], ['kl15', 15, 0]]) if (klokka(rad, time, minutt)) sett[navn] = { pris: { ...kalk(s).pris }, strom_kr: kalk(s).maaned.strom_kr, kwh: kalk(s).maaned.kwh }; });
   const t = grunntall(sim);
   const billig = sim.minutter.filter((r) => mellom(r, 12, 15));
-  const r13 = billig.find((r) => klokka(r, 13, 30));
   sjekk('ingen time over grensen', t.timer_over === 0, JSON.stringify(sim.maal().over_grensen));
   sjekk('ingen rom settes mer enn 2 °C over kravet, selv om strømmen er gratis', !billig.some((r) => Object.values(r.rom).some((x) => x.sp > x.krav + 2.01)));
   sjekk('varme lagres i de billige timene: minst ett rom har mål over kravet', billig.some((r) => Object.values(r.rom).some((x) => x.mal > x.krav + 0.01)));
-  sjekk('prisen vises som negativ, uten strømstøtte', r13 && sim.minutter.length > 0 && kalk(sim).pris.stromstotte >= 0);
-  sjekk('månedens strømkostnad er ikke regnet høyere enn med null i pris', Number.isFinite(kalk(sim).maaned.strom_kr));
+  sjekk('prisen vises som negativ, uten strømstøtte', sett.kl1330.pris.spot < 0 && sett.kl1330.pris.stromstotte === 0, JSON.stringify({ spot: sett.kl1330.pris.spot, stotte: sett.kl1330.pris.stromstotte }));
+  sjekk('kraften som er brukt i de negative timene, er ført med negativt fortegn', sett.kl15.strom_kr < sett.kl12.strom_kr && sett.kl15.kwh > sett.kl12.kwh + 3, `${sett.kl12.strom_kr} → ${sett.kl15.strom_kr} kr for ${rund(sett.kl15.kwh - sett.kl12.kwh)} kWh`);
+  sjekk('nettleie og avgifter betales fortsatt: totalprisen er over spotprisen', sett.kl1330.pris.total > sett.kl1330.pris.spot + 0.3, sett.kl1330.pris.total);
   berederUrort(sim, sjekk);
-  return { ...t, strom_kr: kalk(sim).maaned.strom_kr, kwh: kalk(sim).maaned.kwh };
+  return { ...t, spot_kl1330: sett.kl1330.pris.spot, total_kl1330: sett.kl1330.pris.total, kraft_kr_i_de_negative_timene: rund(sett.kl15.strom_kr - sett.kl12.strom_kr), kwh_i_de_negative_timene: rund(sett.kl15.kwh - sett.kl12.kwh) };
 });
 
 S(16, 'Svært høy spotpris', async ({ sjekk, bolig }) => {
@@ -421,6 +422,8 @@ S(23, 'Fastlåst temperatursensor', async ({ sjekk, bolig }) => {
 
 // ---------------------------------------------------------------------- bereder
 const bereder = (sim) => sim.bilde().hus && sim.bilde().hus.bereder;
+/** Varsler om berederen — uten det faste ved oppstart om at den står på hele tiden. */
+const berederVarsler = (sim) => sim.homey.varsler.map((v) => v.tekst).filter((x) => /bereder/i.test(x) && !/står nå på hele tiden/.test(x));
 
 S(24, 'Utilgjengelig varmtvannsbereder', async ({ sjekk, bolig }) => {
   const sim = await bolig({ start: JAN(5), vaer: vintervaer(-4) });
@@ -432,20 +435,25 @@ S(24, 'Utilgjengelig varmtvannsbereder', async ({ sjekk, bolig }) => {
   sjekk('vannet oppgis ikke som legionellasikkert', b.legionella_ok !== true && b.legionella !== 'ok', b.legionella);
   sjekk('ingen kommandoer er sendt til berederen mens den er borte', !sim.skrevet.some((x) => x.id === 'vvb' && x.ms > JAN(6)));
   sjekk('varmestyringen går som før', sim.maal().timer_over === 0 || sim.hendt('alt_senket').length > 0);
-  sjekk('eieren er varslet', sim.homey.varsler.some((v) => /bereder/i.test(v.tekst)) || sim.hendelser.some((h) => /bereder/i.test(String(h.tekst || ''))), sim.homey.varsler.slice(-3).map((v) => v.tekst).join(' | ').slice(0, 300));
-  return { status: b.status, legionella: b.legionella, tillit: b.tillit };
+  sjekk('eieren er varslet om at berederen ikke svarer', berederVarsler(sim).some((x) => /har ikke svart på en time/.test(x)), berederVarsler(sim).join(' | ').slice(0, 300));
+  return { status: b.status, legionella: b.legionella, tillit: b.tillit, varsler: berederVarsler(sim) };
 });
 
 S(25, 'VVB som ikke varmer som forventet', async ({ sjekk, bolig }) => {
   const sim = await bolig({ start: JAN(5), vaer: vintervaer(-2) });
   sim.tank.elementDod = true;                                 // releet er på, elementet trekker ingenting
-  await sim.kjor(30 * 60, null);
+  await sim.kjor(50 * 60, null);                              // drøyt to døgn
   const b = bereder(sim);
   sjekk('appen har ikke slått av berederen', sim.enheter.vvb.capabilitiesObj.onoff.value === true);
   sjekk('den påstår ikke at vannet er varmt', b.legionella_ok !== true && b.tillit !== 'bekreftet', `${b.legionella} / ${b.tillit}`);
-  sjekk('status sier at ingen oppvarming er sett', /ukjent|ikke|ingen/i.test(`${b.legionella_tekst} ${b.tillit_tekst}`), `${b.legionella_tekst} | ${b.tillit_tekst}`);
-  sjekk('det er sagt fra om at berederen ikke trekker strøm', sim.homey.varsler.some((v) => /bereder/i.test(v.tekst)) || /trekker ikke|ingen effekt|varmer ikke/i.test(`${b.status} ${b.forklaring} ${b.tillit_tekst}`), `${b.status} | ${b.forklaring}`);
-  return { status: b.status, legionella: b.legionella, tillit: b.tillit, tank: rund(sim.tank.T, 1), varsler: sim.homey.varsler.filter((v) => /bereder/i.test(v.tekst)).length };
+  sjekk('status er FEIL (ikke «varm» eller «ukjent») når elementet ikke har trukket strøm på to døgn', b.status === 'Feil' && b.legionella === 'feil' && /uten at elementet trekker strøm/.test(String(b.legionella_tekst)), `${b.status} / ${b.legionella}: ${b.legionella_tekst}`);
+  // En varm, ubrukt tank kan stå over et døgn uten å trekke strøm. Appen venter derfor to døgn
+  // før den kaller det en feil — og sier da hva som bør sjekkes, ikke hva som er galt.
+  sjekk('etter to døgn uten strømtrekk er eieren varslet', berederVarsler(sim).some((x) => /uten å trekke strøm/.test(x)), berederVarsler(sim).join(' | ').slice(0, 300));
+  sjekk('varselet nevner flere mulige årsaker, ikke én diagnose', berederVarsler(sim).some((x) => /Sjekk sikring, element og sikkerhetstermostat, og at releet måler/.test(x)));
+  sjekk('det varsles ikke det første døgnet', !sim.homey.varsler.some((v) => v.ms < JAN(5, 0, 14) && /uten å trekke strøm/.test(v.tekst)));
+  const naar = sim.homey.varsler.find((v) => /uten å trekke strøm/.test(v.tekst));
+  return { status: b.status, legionella: b.legionella, tillit: b.tillit, tank: rund(sim.tank.T, 1), varslet_etter_timer: naar ? Math.round((naar.ms - JAN(5)) / TIME) : null, varsel: berederVarsler(sim) };
 });
 
 // ---------------------------------------------------------------------- omstart
@@ -486,9 +494,10 @@ S(27, 'Strømbrudd og gjenoppstart', async ({ sjekk, bolig }) => {
   sjekk('prognosen tjue minutter inn i første time viser at timen går over', kl2215.forv > 4.7, kl2215.forv);
   sjekk('prognosen et kvarter før timeslutt bommer med under 1 kWh', verst < 1, verst);
   sjekk('ingen rom settes over målet for å ta igjen', !sim.minutter.some((r) => r.ms > JAN(22) && Object.values(r.rom).some((x) => x.sp > x.mal + 0.01)));
-  sjekk('rommene er innen 1,5 °C av kravet fire timer etter', sim.maal(JAN(25, 30, 13)).under_maks < 3.5, sim.maal(JAN(25, 30, 13)).under_maks);
+  const slutt = sim.maal(JAN(25, 30));
+  sjekk('fire timer etter er rommene på vei opp: snittet under kravet er halvert fra første time', slutt.under_snitt < sim.maal(JAN(22), JAN(23)).under_snitt / 2, `${sim.maal(JAN(22), JAN(23)).under_snitt} → ${slutt.under_snitt}`);
   badetUrort(sim, sjekk);
-  return { kaldeste_rom: rund(kaldest, 1), time22: rund(sim.time(JAN(22)).kwh), prognose_22_20: kl2215.forv, prognosefeil: verst, timer_over: etter.timer_over, under_snitt_etter: etter.under_snitt };
+  return { kaldeste_rom: rund(kaldest, 1), time22: rund(sim.time(JAN(22)).kwh), prognose_22_20: kl2215.forv, prognosefeil: verst, timer_over: etter.timer_over, under_snitt_forste_time: sim.maal(JAN(22), JAN(23)).under_snitt, under_snitt_siste_halvtime: slutt.under_snitt, under_maks_siste_halvtime: slutt.under_maks };
 });
 
 // ---------------------------------------------------------------------- kalender
@@ -741,7 +750,7 @@ S(39, 'Flere samtidige styringskommandoer', async ({ sjekk, bolig }) => {
   sjekk('huset er ikke i bortemodus', sim.bilde().hus.borte === false);
   await sim.kjor(60);
   sjekk('timen holdt grensen', sim.maal().timer_over === 0 || sim.hendt('alt_senket').length > 0);
-  return { svar: svar.map((x) => x.status[0]).join(''), skrivinger: perRom, stue_sp: stue.sp };
+  return { svar: svar.map((x) => x.status[0]).join(''), skrivinger_per_rom: perRom, stue_sp: stue.sp };
 });
 
 S(40, 'Langvarig drift med høy hendelsesfrekvens', async ({ sjekk, bolig }) => {
