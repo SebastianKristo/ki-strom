@@ -37,6 +37,14 @@ const LEDDNAVN = { vind: 'vind', sol: 'sol', nabo: 'varme fra naborom', dogn: 'd
 const INGEN_SOL = { ost: 0, sor: 0, vest: 0 };
 const HOLD_MIN_KW = 0.05;             // under dette trekker ikke et rom på måltemperatur noe å regne med
 const GLATT_TAU_MS = 20 * MIN_MS;     // tidskonstanten for det glattede trekket i et rom
+// Uten utetemperatur regnes forvarmingen som om det er kaldt: da starter den heller for tidlig
+// enn for sent. Tallet brukes bare til det — aldri til å planlegge eller lære.
+const UTE_UKJENT_C = -10;
+// Avvik: data som mangler eller ikke kan stemme. Graden er aldri sterkere enn målingene gir
+// grunnlag for: «info» (til opplysning), «mulig_avvik» (kan være en feil, kan være normalt),
+// «varsel» (noe virker ikke som det skal, og appen har gått over til en tryggere måte å styre
+// på), «kritisk» (krever at noen ser på det nå).
+const AVVIKSGRADER = ['info', 'mulig_avvik', 'varsel', 'kritisk'];
 
 const STANDARD = {
   aktiv: true,
@@ -107,6 +115,7 @@ class Motor {
     this.t.overstyringer = this.t.overstyringer || {};
     this.t.senket = this.t.senket || {};
     this.t.trekk = this.t.trekk || {};             // key → {kw, ms} — glattet målt effekt i rommet
+    this.t.avvik = this.t.avvik || {};             // id → {siden, meldt} — avvik som varer (se _avvik)
     // Det forrige læringssystemet (t.laering) er utgangspunkt for rom som alt var lært.
     this.modeller = new Rommodeller(this.t.modeller, this.t.laering, historikk);
     this.t.sparing = this.t.sparing || {};
@@ -188,6 +197,40 @@ class Motor {
     const gyldig = typeof o.temp === 'number' && Number.isFinite(o.temp) && typeof o.tilMs === 'number' && Number.isFinite(o.tilMs);
     if (!gyldig || ms >= o.tilMs) { delete this.t.overstyringer[key]; return null; }
     return o;
+  }
+
+  // ------------------------------------------------------------------
+  //  Avvik: data som mangler eller ikke kan stemme
+  // ------------------------------------------------------------------
+  /**
+   * Før et avvik appen ser akkurat nå. Det står i bildet så lenge det varer, og det sies fra én
+   * gang (en hendelse) når det har vart `etterMin` minutter — ikke igjen før det har vært borte.
+   * Slik blir et kort utfall ved oppstart ikke til et varsel, mens noe som varer, blir sagt.
+   *
+   * @param {Array} liste avvikene i dette ticket (fylles)
+   * @param {Array} hendelser hendelsene i dette ticket (fylles)
+   * @param {object} a {id, grad, rom, tittel, tekst} — grad: en av AVVIKSGRADER
+   */
+  _avvik(liste, hendelser, ms, a, etterMin = 0) {
+    const grad = AVVIKSGRADER.includes(a.grad) ? a.grad : 'info';
+    const f = this.t.avvik[a.id] || (this.t.avvik[a.id] = { siden: ms, meldt: null });
+    if (!Number.isFinite(f.siden) || f.siden > ms) f.siden = ms;
+    f.sett = ms;
+    liste.push({ id: a.id, grad, rom: a.rom || null, tittel: a.tittel, tekst: a.tekst, siden: new Date(f.siden).toISOString() });
+    if (f.meldt === null && ms - f.siden >= etterMin * MIN_MS) {
+      f.meldt = ms;
+      hendelser.push({ type: 'avvik', id: a.id, grad, rom: a.rom || null, tekst: `${a.tittel}. ${a.tekst}` });
+    }
+  }
+
+  /** Avvik som ikke ble sett i dette ticket, er over. Var det sagt fra om dem, sies det at de er over. */
+  _ryddAvvik(liste, hendelser, ms) {
+    const naa = new Set(liste.map((a) => a.id));
+    for (const [id, f] of Object.entries(this.t.avvik)) {
+      if (naa.has(id)) continue;
+      if (f.meldt !== null && f.over) hendelser.push({ type: 'avvik_over', id, tekst: f.over });
+      delete this.t.avvik[id];
+    }
   }
 
   // ------------------------------------------------------------------
@@ -483,7 +526,7 @@ class Motor {
    * Hva rommet skal ha nå: krav fra programmet, og mål fra varmeplanen når rommet er lært.
    * Returnerer {krav, mal, grunn, plan, modell}.
    */
-  maal(sone, ms, maaling, { kalk, spot, uteTimer, forhold = null, grenseKwh = null, andreKw = 0, kontekst = {}, nabo = null }) {
+  maal(sone, ms, maaling, { kalk, spot, uteTimer, uteNaa = null, forhold = null, grenseKwh = null, andreKw = 0, kontekst = {}, nabo = null }) {
     const i = { ...this.i, ...(kontekst.husinnst || {}) };
     const o = this._overstyring(sone.key, ms);
     // Lagret av en eldre versjon kan treff-faktoren stå over 1 (se _treff). Planen leser den
@@ -577,12 +620,15 @@ class Motor {
       return ut;
     }
 
-    // Ulært rom: programmet, med enkel forvarming mot neste gang kravet stiger.
+    // Ulært rom: programmet, med enkel forvarming mot neste gang kravet stiger. Det samme gjelder
+    // et lært rom når utetemperaturen mangler: da finnes det ikke noe å planlegge på.
+    const utenUte = !(uteTimer && uteTimer.length) && !Number.isFinite(uteNaa);
+    if (i.planAktiv && modell.laert && utenUte) ut.grunn = `${krav.grunn} — varmeplanen hviler: utetemperaturen mangler`;
     const maksMin = Number(i.forvarmingMaksTimer) * 60;
     for (let m = 15; m <= maksMin; m += 15) {
       const neste = this.krav(sone, ms + m * 60000, i, o, kx);
       if (neste.min > krav.min + 0.2) {
-        const ute = uteTimer && uteTimer.length ? uteTimer[0] : 0;
+        const ute = uteTimer && uteTimer.length ? uteTimer[0] : Number.isFinite(uteNaa) ? uteNaa : UTE_UKJENT_C;
         let behov = forvarmingMinutter(modell, temp, neste.min, ute, vilkaarVed(0));
         if (behov === null) behov = maksMin;
         if (TREGE.has(sone.type)) behov = Math.max(behov, 45);
@@ -817,7 +863,11 @@ class Motor {
     // brukes i temperaturene planen regner med framover.
     const varsletNaa = vaer ? vaer.tempVed(ms) : null;
     if (Number.isFinite(inn.uteMaalt) && varsletNaa !== null && !vaer.utdatert(ms)) this.varselavvik.laer(ms, inn.uteMaalt, varsletNaa);
-    const uteTimer = vaer ? vaer.timer(ms, antallTimer, ute, ute ?? 0, Number.isFinite(inn.uteMaalt) ? this.varselavvik : null) : null;
+    // Uten måling og uten varsel for tiden nå finnes det ingen utetemperatur. Da lages det ingen
+    // rekke av antatte tall (før: 0 °C time for time): planen for lærte rom hviler, rommene
+    // følger programmet, og det sies fra (se avviket «ute_mangler» under).
+    const uteTimer = vaer && ute !== null ? vaer.timer(ms, antallTimer, ute, ute, Number.isFinite(inn.uteMaalt) ? this.varselavvik : null) : null;
+    const avviksliste = [];
     // Vind og sol: nå (til læringen) og time for time framover (til planen).
     const sted = inn.sted || {};
     const vindMaalt = Number.isFinite(inn.vindMaalt) ? inn.vindMaalt : null;
@@ -999,7 +1049,7 @@ class Motor {
       }
 
       const andreKw = 0.4 * (nominellAlle - (Number(s.nominell) || 1));
-      const maal = this.maal(s, ms, m, { kalk, spot, uteTimer, forhold, grenseKwh: budsjett.grense, andreKw, kontekst, nabo: naboTimer(s.key) });
+      const maal = this.maal(s, ms, m, { kalk, spot, uteTimer, uteNaa: ute, forhold, grenseKwh: budsjett.grense, andreKw, kontekst, nabo: naboTimer(s.key) });
       const treff = this._treff(s, ms, maal, m.temp, { ...i, ...(kontekst.husinnst || {}) }, maal.kx, Object.prototype.hasOwnProperty.call(this.t.senket, s.key), ute);
       if (treff) hendelser.push(treff);
       if (maal.plan) spart += maal.plan.spart;
@@ -1030,6 +1080,15 @@ class Motor {
         modell: { ...innsikt(lm, effektKw), tekst: innsiktTekst(lm, effektKw), laert: lm.laert, vinduer: lm.n, treff_faktor: faktor, effekt_kw: rund(effektKw, 2), omlaeringer: lm.omlaeringer },
         plan: maal.plan ? maal.plan.timer.slice(0, 24).map((t) => ({ u: t.u, til: rund(t.til, 1), min: t.min, pris: rund(t.pris, 3) })) : null,
       });
+    }
+
+    // Utetemperaturen mangler: verken måler eller varsel. Sies fra når det har vart en halvtime.
+    if (i.aktiv && soner.length && ute === null) {
+      this._avvik(avviksliste, hendelser, ms, {
+        id: 'ute_mangler', grad: 'varsel', tittel: 'Utetemperaturen mangler',
+        tekst: `Verken værvarselet eller en utemåler gir utetemperaturen nå. Varmeplanen hviler: rommene følger programmet, og forvarmingen regnes som om det er ${UTE_UKJENT_C} °C ute, så den heller starter for tidlig enn for sent. Ingenting læres om rommene så lenge temperaturen mangler. Sjekk at Homey har posisjon og nett, eller velg en utemåler under «Varme».`,
+      }, 30);
+      this.t.avvik.ute_mangler.over = 'Utetemperaturen er tilbake. Varmeplanen brukes igjen.';
     }
 
     // Sparerapporten føres bare når motoren faktisk styrer.
@@ -1104,6 +1163,9 @@ class Motor {
     else if (farge === 'gronn') forklaring = `God margin: timen ligger an til ${rund(forventetTime)} kWh av ${budsjett.grense}.`;
     else forklaring = `Følger med: timen ligger an til ${rund(forventetTime)} kWh av ${budsjett.grense}.`;
     if (i.aktiv && i.skygge && soner.length) forklaring += ' Skyggemodus: termostatene røres ikke.';
+    this._ryddAvvik(avviksliste, hendelser, ms);
+    const viktige = avviksliste.filter((a) => a.grad === 'varsel' || a.grad === 'kritisk');
+    if (viktige.length) forklaring += ` Obs: ${viktige.map((a) => a.tittel).join('; ')}.`;
 
     if (hendelser.length) this.t.logg = this.t.logg.concat(hendelser.map((h) => ({ ms, type: h.type, tekst: h.tekst }))).slice(-30);
 
@@ -1120,6 +1182,7 @@ class Motor {
       balanse_kw: balanse,           // som ledig_kw, men under null når timen alt er for full
       forrang_kw: rund(holdtAvBil),  // holdt av til bilen foran varmen (0 når det ikke er plass uansett)
       alt_senket: Boolean(altSenket),
+      avvik: avviksliste,            // data som mangler eller ikke kan stemme: [{id, grad, rom, tittel, tekst, siden}]
       uregulert_kw: rund(uregulertKw),
       prognose_uregulert_kw: rund(prognose),
       styrt_w: Math.round(styrtW),
@@ -1219,4 +1282,4 @@ class Motor {
   }
 }
 
-module.exports = { Motor, STANDARD, TYPER, TREGE, BORTE_MARGIN, sonefarge };
+module.exports = { Motor, STANDARD, TYPER, TREGE, BORTE_MARGIN, UTE_UKJENT_C, AVVIKSGRADER, sonefarge };

@@ -1107,3 +1107,49 @@ test('uten råd vises ikke rådkortet, og læringsoversikten viser appens egne s
   utenFeil(s2);
   utenFeil(s3);
 });
+
+// ---------------------------------------------------------------------------
+//  Avvik
+// ---------------------------------------------------------------------------
+test('avvik vises på oversikten med grad, tekst og siden når — som tekst — og kortet skjules når de er over', async () => {
+  const b = await startApp(fulltHus(), kal.osloTilUtc(2026, 12, 18, 8, 0));
+  const motor = await b.kall('GET', '/motor');
+  assert.deepEqual(motor.avvik, [], 'forutsetning: huset i testen har ingen avvik');
+  const s = await aapneSiden(b);
+  assert.equal(s.el('avvikkort').classList.contains('skjult'), true, 'uten avvik vises ikke kortet');
+
+  const farlig = '<img src=x onerror="window.__x=1">Stue';
+  const avvik = [
+    { id: 'ute_mangler', grad: 'varsel', rom: null, tittel: 'Utetemperaturen mangler', tekst: 'Varmeplanen hviler.', siden: new Date(kal.osloTilUtc(2026, 12, 18, 6, 30)).toISOString() },
+    { id: 'foler_staar:stue', grad: 'mulig_avvik', rom: 'stue', tittel: `${farlig}: temperaturen har stått stille`, tekst: 'Kan være en føler som henger.', siden: null },
+    { id: 'ukjent', grad: 'noe_nytt', rom: null, tittel: 'En grad siden ikke kjenner', tekst: 'Vises som opplysning.' },
+    { id: 'tom', grad: 'varsel', tittel: '', tekst: 'Uten tittel tegnes ikke.' },
+  ];
+  b.svikter.set('GET /motor', { ...motor, avvik });
+  const oppdater = async () => { s.tidere.filter((t) => t.ms === 30000)[0].f(); await s.ro(); };
+  await oppdater();
+  assert.equal(s.el('avvikkort').classList.contains('skjult'), false);
+  const bokser = s.el('avvikliste').querySelectorAll('.raad');
+  assert.deepEqual(bokser.map((x) => x.querySelector('b').textContent), [
+    'Varsel: Utetemperaturen mangler',
+    `Mulig avvik: ${farlig}: temperaturen har stått stille`,
+    'Til opplysning: En grad siden ikke kjenner',
+  ]);
+  assert.deepEqual(bokser.map((x) => x.querySelector('p').textContent), [
+    'Varmeplanen hviler. Siden 18. des., 06:30.',
+    'Kan være en føler som henger.',
+    'Vises som opplysning.',
+  ]);
+  assert.equal(s.dok.querySelectorAll('#avvikliste img').length, 0, 'navn fra Homey settes inn som tekst');
+
+  // En oppdatering som svikter, lar avvikene stå. Når appen svarer uten avvik, skjules kortet.
+  b.svikter.set('GET /motor', new Error('Tidsavbrudd'));
+  await oppdater();
+  assert.equal(s.el('avvikliste').querySelectorAll('.raad').length, 3, 'det som var vist, står');
+  b.svikter.clear();
+  await oppdater();
+  assert.equal(s.el('avvikkort').classList.contains('skjult'), true);
+  assert.equal(s.el('avvikliste').querySelectorAll('.raad').length, 0);
+  assert.deepEqual(s.sendt, []);
+  utenFeil(s);
+});

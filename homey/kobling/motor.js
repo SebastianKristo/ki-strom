@@ -384,6 +384,13 @@ class MotorKobling {
       this.app.log(`Læring: ${h.tekst}`);
       // Det som endrer hvordan huset styres framover, sies fra om; resten står i loggen på innstillingssiden.
       if (h.type === 'laert_justering' || h.type === 'raad') this.homey.notifications.createNotification({ excerpt: `Strømstyrer: ${h.tekst}` }).catch(() => {});
+      // Avvik som gjør at appen styrer på en tryggere, enklere måte, sies i tidslinjen og til
+      // Flow-kortet «Et varsel ble sendt». Mulige avvik og opplysninger står bare i oversikten.
+      if (h.type === 'avvik' && (h.grad === 'varsel' || h.grad === 'kritisk')) {
+        const varsler = this.homey.notifications;
+        if (varsler && typeof varsler.createNotification === 'function') Promise.resolve(varsler.createNotification({ excerpt: `Strømstyrer: ${h.tekst}` })).catch(() => {});
+        this._utlos('varsel', { tekst: h.tekst, type: 'avvik' });
+      }
       if (h.type === 'alt_senket') this._utlos('alt_senket', { forventet_kwh: h.forventet_kwh, grense_kwh: h.grense_kwh, over_w: Math.round(h.over_kw * 1000) });
     }
     if ((this.bilde.hendelser || []).length) this.lagre();

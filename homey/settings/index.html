@@ -206,6 +206,11 @@
       </div>
       <div class="topper" id="h_topper"></div>
     </div>
+    <div class="kort skjult" id="avvikkort">
+      <h2>Avvik</h2>
+      <p class="hjelp">Data som mangler eller ikke kan stemme, og hva appen gjør mens det varer.</p>
+      <div id="avvikliste"></div>
+    </div>
     <div class="kort skjult" id="raadkort">
       <h2>Råd</h2>
       <div id="raadliste"></div>
@@ -1626,6 +1631,8 @@
         Homey.api('GET', '/motor', null, (f2, m) => {
           m = m || {};
           const b = m.budsjett || null;
+          // Svikter hentingen, står avvikene som sist vist: et utfall i ett sekund skal ikke skjule dem.
+          if (!f2) tegnAvvik(m.avvik);
           el('h_prikk').className = `prikk ${m.status || ''}`;
           el('h_kw').textContent = komma(Number.isFinite(s.effekt_w) ? s.effekt_w / 1000 : null);
           const senket = (m.soner || []).filter((p) => p.handling === 'senket').length;
@@ -1707,6 +1714,28 @@
         ['Komfort og drift', linjer(o.drift && o.drift.tekst)],
         ['På vent', linjer(o.paa_vent, 'tekst')],
       ].filter(([, l]) => l.length);
+    }
+
+    const AVVIKSGRAD = { info: 'Til opplysning', mulig_avvik: 'Mulig avvik', varsel: 'Varsel', kritisk: 'Kritisk' };
+
+    /** Avvik appen ser nå: data som mangler eller ikke kan stemme. Setningene er appens egne og settes inn som tekst. */
+    function tegnAvvik(avvik) {
+      const liste = (Array.isArray(avvik) ? avvik : []).filter((a) => a && a.tittel && a.tekst);
+      el('avvikkort').classList.toggle('skjult', !liste.length);
+      const rot = el('avvikliste');
+      rot.textContent = '';
+      for (const a of liste) {
+        const boks = document.createElement('div');
+        boks.className = 'raad';
+        const tittel = document.createElement('b');
+        tittel.textContent = `${AVVIKSGRAD[a.grad] || AVVIKSGRAD.info}: ${a.tittel}`;
+        const linje = document.createElement('p');
+        const siden = a.siden ? Date.parse(a.siden) : NaN;
+        linje.textContent = Number.isFinite(siden) ? `${a.tekst} Siden ${datoOgKlokke(siden)}.` : a.tekst;
+        boks.appendChild(tittel);
+        boks.appendChild(linje);
+        rot.appendChild(boks);
+      }
     }
 
     /** Knappen til et råd som peker på «Hold snittet under», eller null når rådet ikke har et forslag appen kan sette. */
