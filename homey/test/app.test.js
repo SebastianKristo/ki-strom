@@ -477,6 +477,41 @@ test('måleren leses også når den ikke melder selv, og et register som står s
   assert.ok(Math.max(...app.status().nettleie.topper.map((x) => x.kw)) < 3.5);
 });
 
+test('timens forbruk fra effekten lagres med resten av tilstanden, ikke hvert minutt — og overlever en omstart', async (t) => {
+  const naa = kal.osloTilUtc(2026, 11, 26, 10, 0);
+  t.mock.timers.enable({ apis: ['Date'], now: naa });
+  t.mock.method(global, 'fetch', async () => ({ ok: false, json: async () => ({}) }));
+  const KiEnergiApp = require('../app');
+  const homey = lagHomey({ nettselskap: 'elvia', maalerEnhet: 'maaler1', effektKapabilitet: 'measure_power', energiKapabilitet: 'meter_power' });
+  const start = (h) => { const app = new KiEnergiApp(); app.homey = h; app.manifest = manifest; h.app = app; return app; };
+  let app = start(homey);
+  await app.onInit();
+  const lagringer = [];
+  const ekteSett = homey.settings.set;
+  homey.settings.set = (k, v) => { if (k === 'timeforbruk') lagringer.push(Date.now()); ekteSett(k, v); };
+  const steg = async (minutter) => { for (let n = 0; n < minutter; n++) { t.mock.timers.setTime(Date.now() + 60000); await app._tick(); } };
+  // Huset bruker 3 kW, og registeret står stille: timens forbruk regnes fra effekten.
+  homey.maaler.capabilitiesObj.measure_power.value = 3000;
+  await steg(31);
+  assert.deepEqual(lagringer, [], 'ingen lagring per minutt (før: én hvert minutt)');
+  assert.ok(Math.abs(app.timeforbruk.kwh - 1.5) < 0.06, `en halvtime på 3 kW: ${app.timeforbruk.kwh}`);
+  // Den jevnlige lagringen (hvert femte minutt i drift) tar den med.
+  app._lagre();
+  assert.equal(lagringer.length, 1);
+  await steg(4);
+  // Appen stopper (oppdatering): tilstanden lagres på vei ut, og den nye starter derfra.
+  await app.onUninit();
+  assert.equal(lagringer.length, 2);
+  const lagret = homey.settings.get('timeforbruk');
+  assert.ok(Math.abs(lagret.kwh - 1.7) < 0.06, `lagret ved stopp: ${lagret.kwh}`);
+  t.mock.timers.setTime(Date.now() + 2 * 60000);
+  app = start(homey);
+  await app.onInit();
+  await app._tick();
+  assert.ok(Math.abs(app.timeforbruk.kwh - 1.8) < 0.07, `etter omstarten, med de to minuttene appen var nede: ${app.timeforbruk.kwh}`);
+  assert.ok(app.status().time.kwh >= 1.7, `timen ser ikke ubrukt ut etter omstarten: ${app.status().time.kwh}`);
+});
+
 test('app.json er bygget fra tabellene', () => {
   const { MOTOR_SENSORER } = require('../lib/sensorer');
   assert.deepEqual(manifest.drivers[0].capabilities, ['measure_power', ...SENSORER.map((s) => s.id)]);

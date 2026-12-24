@@ -116,7 +116,10 @@ releet er av — krever auto-på i releet (`docs/BEREDER.md`).
 
 ### P3 — forbedringer
 
-- ☐ **A1 `timeforbruk` skrives til innstillingene hvert minutt** (unødig slitasje/last).
+- ☑ **A1 `timeforbruk` skrives til innstillingene hvert minutt** (unødig slitasje/last).
+  *Rettet:* lagres med resten av tilstanden — hvert femte minutt, ved timeskift og når appen
+  stopper. Etter en omstart fylles tiden siden sist lagring med effekten fra da (som før, inntil
+  20 minutter). Test i `test/app.test.js`.
 - ☑ **M3 Ved månedsstart forsvares et trinn huset ikke klarer.** Lær husets uunngåelige topper,
   og gi råd når grensen står lavere enn trinnet tåler. *Bygget i to deler:*
   (1) **Holdbar timegrense** (`12697f0`): grensen er det hver gjenstående dag i måneden kan ende
@@ -488,7 +491,6 @@ testforutsetninger som ikke lenger holdt, og scenario 29, 35 og 36 var ikke unde
 - Berederens frist kan havne én time feil natt til klokkeskiftene (`lib/vvb.js`).
 - Laderens brytetider lagres bare med den vanlige tilstandslagringen.
 - Tilstand for rom som er fjernet, slettes ikke (`Motor.glemLaering`).
-- A1: `timeforbruk` skrives til innstillingene hvert minutt.
 - `lib/lading.js`: `DEL_BUFFER_T` (et kvarter) er satt etter motorens gamle kvartersgulv. Følger
   gulvet med ned til 7,5 minutter, må ladesimuleringene kjøres på nytt først.
 - Ideer som ikke er bygget: lavere bortetemperatur i ferie, valgfritt «nødkutt» når alt er
@@ -534,3 +536,5 @@ testforutsetninger som ikke lenger holdt, og scenario 29, 35 og 36 var ikke unde
 | 2026-12-24 | `test/avvik.test.js` mot koden før (F7, F4, F5) | 0 bestått, 18 feilet. Fem av dem feiler bare fordi feltet `avvik` ikke fantes: de er vakter, ikke feil som er vist |
 | 2026-12-24 | `test/manuell-rask.test.js` mot koden før `e5d0b65` (F10) | 2 bestått, 4 feilet: de to som viser feilen, og to som spør etter nye felt. De to som besto, er vakter |
 | 2026-12-24 | `npm test` på `e5d0b65` | 599 bestått, 0 feilet |
+| 2026-12-24 | A1-testen i `test/app.test.js` mot koden før | feilet på «ingen lagring per minutt» (som ventet) |
+| 2026-12-24 | `npm test` etter A1 | 600 bestått, 0 feilet |

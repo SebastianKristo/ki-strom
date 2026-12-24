@@ -365,8 +365,9 @@ module.exports = class KiEnergiApp extends Homey.App {
       this.bilde.effekt_w = this.siste.effekt;
       // Et register som bare oppdateres hver time, viser null forbruk helt til timen er over.
       // Effekten summert hittil i timen brukes når den viser mer enn registeret.
+      // Lagres med resten av tilstanden (hvert femte minutt, ved timeskift og når appen stopper)
+      // — ikke hvert minutt. Etter en omstart fylles tiden siden sist lagring med effekten fra da.
       const fraEffekt = this.timeforbruk.oppdater(naa, this.siste.effekt);
-      this.homey.settings.set('timeforbruk', this.timeforbruk.tilstand());
       if (fraEffekt !== null && fraEffekt > (this.bilde.time.kwh ?? 0) + 0.01) {
         this.bilde.time = { kwh: Math.round(fraEffekt * 1000) / 1000, kvalitet: 'fra effekten' };
       }
@@ -466,6 +467,7 @@ module.exports = class KiEnergiApp extends Homey.App {
 
   _lagre(alt = false) {
     this.homey.settings.set('tilstand', this.tilstand);
+    this.homey.settings.set('timeforbruk', this.timeforbruk.tilstand());
     this.motor.lagre(alt);
     this.hus.lagre();
   }
