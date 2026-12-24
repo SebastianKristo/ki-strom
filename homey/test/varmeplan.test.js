@@ -98,3 +98,35 @@ test('henter høyst én gang i timen, med User-Agent', async () => {
   assert.deepEqual(kall[0], [adresse(59.9139, 10.7522), 'ki-energi/1']);
   assert.equal(await hent(new Vaer(), NaN, 10, start, hentFn, 'x'), 0);
 });
+
+test('pris under null: planen varmer i de timene, men aldri over rommets øvre grense, og regnestykket holder seg endelig', () => {
+  // kl. 10–14 er totalprisen negativ (spotprisen langt under null, mer enn nettleie og avgifter)
+  const t = timer(24, (h) => ({ ute: 0, pris: h >= 10 && h < 14 ? -0.5 : 1, min: 21, maks: 23 }));
+  const plan = planlegg({ start: 21, modell: MODELL, effektKw: 2, timer: t });
+  assert.ok(plan.timer.every((x) => x.til <= 23.01), `høyeste ${Math.max(...plan.timer.map((x) => x.til))}`);
+  assert.ok(plan.timer.every((x) => x.til >= 20.6), 'komforten holdes');
+  const snitt = (fra, til) => plan.timer.slice(fra, til).reduce((s, x) => s + x.u, 0) / (til - fra);
+  assert.ok(snitt(10, 14) > snitt(14, 18), 'mer varme i timene med pris under null enn etterpå');
+  for (const tall of [plan.kostnad, plan.referanse, plan.spart]) assert.ok(Number.isFinite(tall));
+});
+
+test('hvert steg i planen er den samme regningen som i termisk.js, også for trege anlegg med vind og sol', () => {
+  const { simuler, simulerTreg } = require('../lib/termisk');
+  for (const treghet of [0, 0.75, 2.5]) {
+    const modell = { r: 1.9, k: 0.05, treghet };
+    const timer = Array.from({ length: 18 }, (_, h) => ({
+      ute: -8 + h * 0.4, pris: h % 5 === 0 ? 2.4 : 0.7, min: h < 6 ? 19 : 22, maks: (h < 6 ? 19 : 22) + 1,
+      ...(h % 3 === 0 ? { vilkaar: { k: 0.07, gevinst: 0.3 } } : {}),
+    }));
+    const plan = planlegg({ start: 20.3, modell, effektKw: 1.2, timer, ueff: 0.4 });
+    let ue = treghet > 0 ? 0.4 : 0;
+    for (let h = 0; h < timer.length; h++) {
+      const p = plan.timer[h];
+      const fasit = treghet > 0
+        ? simulerTreg(p.fra, timer[h].ute, p.u, ue, modell, 1, timer[h].vilkaar)
+        : { T: simuler(p.fra, timer[h].ute, p.u, modell, 1, timer[h].vilkaar), ueff: p.u };
+      assert.ok(Math.abs(p.til - fasit.T) < 1e-9, `treghet ${treghet}, time ${h}: ${p.til} mot ${fasit.T}`);
+      ue = fasit.ueff;
+    }
+  }
+});

@@ -18,7 +18,46 @@ const { minutter } = require('./program');
 
 const TIME_MS = 3600000;
 const DOGN_MS = 86400000;
+const VENT_MS = 6 * TIME_MS;       // så lenge holdes huset varmt etter planlagt hjemkomst før «ingen kom»
+const TUR_MS = 12 * TIME_MS;       // borte så lenge er en tur, ikke et ærend (samme grense som vanene bruker)
 const PERSONTYPER = ['barn', 'ungdom', 'voksen'];
+
+/** Et tidspunkt (UTC-ms) et Date kan holde? NaN, uendelig, tekst og null er det ikke. */
+const erTid = (v) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 8.64e15;
+
+/**
+ * Hjemkomsten slik den oppgis: «HH:MM» (neste gang klokka er det i Oslo) eller et tidspunkt i
+ * millisekunder (tall eller talltekst). Alt annet avvises med en forklaring, så et ugyldig
+ * tidspunkt aldri blir lagret.
+ */
+function tolkHjemkomst(naar, ms) {
+  const hjelp = 'Oppgi et klokkeslett som «17:00», eller et tidspunkt i millisekunder.';
+  if (naar === undefined || naar === null || naar === '') throw new Error(`Tidspunktet for hjemkomst mangler. ${hjelp}`);
+  const ugyldig = () => new Error(`Ugyldig tidspunkt for hjemkomst: «${String(naar).slice(0, 40)}». ${hjelp}`);
+  let tid;
+  if (typeof naar === 'string') {
+    const m = /^\s*(\d{1,2}):(\d{2})\s*$/.exec(naar);
+    if (m) {
+      const time = Number(m[1]);
+      const minutt = Number(m[2]);
+      if (time > 23 || minutt > 59) throw ugyldig();
+      const d = osloDeler(ms);
+      // «I morgen» er neste kalenderdag, ikke 24 timer senere: døgnet er 23 eller 25 timer ved klokkeskiftene.
+      const idag = osloTilUtc(d.aar, d.mnd, d.dag, time, minutt);
+      return idag > ms ? idag : osloTilUtc(d.aar, d.mnd, d.dag + 1, time, minutt);
+    }
+    if (!/^\s*\d+(\.\d+)?\s*$/.test(naar)) throw ugyldig();
+    tid = Number(naar);
+  } else if (typeof naar === 'number') {
+    tid = naar;
+  } else {
+    throw ugyldig();
+  }
+  if (!erTid(tid)) throw ugyldig();
+  // Et tidspunkt som er passert med mer enn ventetiden, kan bare ende som «ingen kom til planlagt tid».
+  if (tid < ms - VENT_MS) throw new Error('Tidspunktet for hjemkomst er passert for mer enn seks timer siden. Oppgi et tidspunkt som ikke er passert.');
+  return tid;
+}
 
 const STANDARD = {
   personer: [],                  // [{key, navn, type, kilde: {type: 'bruker'|'variabel'|'enhet', id, kap}, natt, dag, borteFra, borteTil, vekking, vekkingHelg, ferie}]
@@ -53,9 +92,12 @@ const UKEDAGER = ['mandag', 'tirsdag', 'onsdag', 'torsdag', 'fredag', 'lørdag',
 class Hus {
   constructor(tilstand, innstillinger) {
     this.t = tilstand;
-    for (const [k, v] of Object.entries({ borte: false, borte_siden: null, hjemkomst: null, auto_dag: null, forlenget: null, helg: null, ferie: false, varslet: {} })) {
+    for (const [k, v] of Object.entries({ borte: false, borte_siden: null, borte_fra: null, hjemkomst: null, auto_dag: null, forlenget: null, helg: null, ferie: false, varslet: {} })) {
       if (this.t[k] === undefined) this.t[k] = v;
     }
+    // Et lagret tidspunkt som ikke er et tidspunkt (en eldre versjon kunne lagre NaN som hjemkomst)
+    // ryddes bort ved lasting: det ville ellers fått bilde() til å kaste i hvert eneste tick.
+    for (const k of ['hjemkomst', 'borte_siden', 'borte_fra']) if (!erTid(this.t[k])) this.t[k] = null;
     this.settInnstillinger(innstillinger);
     this.tilstede = {};
   }
@@ -77,7 +119,7 @@ class Hus {
    * @param {number} ms
    * @param {object} tilstede {key: true|false|null}
    * @param {object|null} vaner Vaner — får ankomster og avreiser
-   * @param {object} varme fra motoren: {forvarmer: boolean, kalde: [{navn, temp, krav}]}
+   * @param {object} varme fra motoren: {forvarmer: boolean, kalde: [{navn, temp, krav}], ms: når rommene ble regnet ut}
    * @returns {Array<{type: string, tekst: string, varsle?: boolean}>} `varsle` false = utløs flow-kortet, men send ikke varsel
    */
   tick(ms, tilstede, vaner = null, varme = {}) {
@@ -94,9 +136,12 @@ class Hus {
       t.borte_siden = null;
       if (varBorteSiden !== null) {
         if (vaner) vaner.ankomst(ms, ms - varBorteSiden);
+        // Dere er hjemme igjen etter en tur: helgesvaret «bort» er brukt, og senker ikke huset
+        // en gang til neste gang alle er ute. (Et ærend før avreisen bruker det ikke opp.)
+        if (t.helg && t.helg.svar === 'bort' && ms - varBorteSiden >= TUR_MS) t.helg.brukt = true;
         if (t.borte || t.hjemkomst !== null) {
           const varFerie = t.ferie;
-          t.borte = false; t.hjemkomst = null; t.forlenget = null; t.ferie = false; t.varslet = {};
+          t.borte = false; t.borte_fra = null; t.hjemkomst = null; t.forlenget = null; t.ferie = false; t.varslet = {};
           hendelser.push({ type: 'kom_hjem', tekst: varFerie ? 'Velkommen hjem fra ferie — tilbake til vanlig program.' : 'Noen kom hjem — tilbake til vanlig program.', varsle: this.v.hjemkomst });
         }
       }
@@ -120,9 +165,11 @@ class Hus {
         hendelser.push({ type: 'helg_sporsmaal', varsle: v.helg, tekst: 'Dere er fortsatt hjemme. Blir dere hjemme i helgen, eller drar dere bort?' });
       }
     }
-    // Svaret «bort»: huset senkes i det siste person drar, uten å vente noen timer først
-    if (t.helg && t.helg.svar === 'bort' && borte === true && !t.borte) {
-      t.borte = true;
+    // Svaret «bort»: huset senkes i det siste person drar, uten å vente noen timer først.
+    // Svaret gjelder én tur: er det brukt (dere har vært bort og kommet hjem, eller bortemodus er
+    // slått av for hånd), slår det ikke bortemodus på igjen.
+    if (t.helg && t.helg.svar === 'bort' && !t.helg.brukt && borte === true && !t.borte) {
+      this._borteFra(ms);
       t.auto_dag = osloDato(ms);
       const hjem = this.hjemkomstMs(ms, vaner);
       hendelser.push({ type: 'borte_paa', tekst: `Alle har dratt — huset er satt i bortemodus${hjem !== null ? ` og er varmt igjen ${UKEDAGER[osloDeler(hjem).ukedag]} kl. ${kl(hjem)}` : ''}.` });
@@ -134,14 +181,14 @@ class Hus {
     if (borte === true && i.borteAuto && !t.borte && dagOk && !blirHjemme && t.borte_siden !== null
         && ms - t.borte_siden >= Number(i.borteAutoTimer) * TIME_MS && t.auto_dag !== osloDato(ms)) {
       t.auto_dag = osloDato(ms);
-      t.borte = true;
+      this._borteFra(ms);
       hendelser.push({ type: 'borte_paa', tekst: `Alle har vært borte i ${i.borteAutoTimer} timer — huset er satt i bortemodus.` });
     }
 
     // Satt hjemkomst er passert med god margin og ingen kom: tilbake til bortetemperatur
     // Gjelder både en hjemkomst du har satt selv og den faste ukentlige.
     const planlagt = t.borte ? this.hjemkomstMs(ms, vaner) : null;
-    if (planlagt !== null && ms > planlagt + 6 * TIME_MS && borte !== false) {
+    if (planlagt !== null && ms > planlagt + VENT_MS && borte !== false) {
       t.hjemkomst = null;
       t.forlenget = osloDato(ms);
       // Fra nå regnes huset som på ferie: den faste hjemkomsten varmer ikke opp et tomt hus uke etter uke.
@@ -157,10 +204,10 @@ class Hus {
     }
     if (t.borte && t.ferie && !t.varslet.ferie) {
       t.varslet.ferie = true;
-      const hjem = t.hjemkomst;
+      const hjem = erTid(t.hjemkomst) ? t.hjemkomst : null;
       hendelser.push({ type: 'ferie', varsle: v.ferie, tekst: hjem !== null
-        ? `Feriemodus: huset holder bortetemperatur og berederen hviler. Det er varmt igjen ${UKEDAGER[osloDeler(hjem).ukedag]} ${osloDeler(hjem).dag}.${osloDeler(hjem).mnd}. kl. ${kl(hjem)}.`
-        : 'Huset har stått tomt lenge og regnes som på ferie: det holder bortetemperatur og berederen hviler. Si fra når dere kommer med «Vi kommer hjem kl. …», så er det varmt.' });
+        ? `Feriemodus: huset holder bortetemperatur. Berederen varmes som ellers. Det er varmt igjen ${UKEDAGER[osloDeler(hjem).ukedag]} ${osloDeler(hjem).dag}.${osloDeler(hjem).mnd}. kl. ${kl(hjem)}.`
+        : 'Huset har stått tomt lenge og regnes som på ferie: det holder bortetemperatur. Berederen varmes som ellers. Si fra når dere kommer med «Vi kommer hjem kl. …», så er det varmt.' });
     }
 
     // --- Hjemkomst: si fra når oppvarmingen starter, og når huset er klart ---
@@ -170,11 +217,15 @@ class Hus {
         t.varslet.forvarm = hjem;
         hendelser.push({ type: 'forvarmer', varsle: v.hjemkomst, tekst: `Oppvarmingen til hjemkomst ${UKEDAGER[osloDeler(hjem).ukedag]} kl. ${kl(hjem)} har startet.` });
       }
-      if (ms >= hjem && ms < hjem + TIME_MS && t.varslet.klar !== hjem) {
+      // Om huset er varmt, måles mot det rommene skal ha når dere kommer. Det står først i det
+      // motoren regner ut etter at klokka er slagen: bildet fra minuttet før har fortsatt
+      // bortetemperaturen som krav, og da var alt «varmt» — også et rom på 13 °C som skulle hatt 20.
+      const ferskt = varme.ms === undefined || varme.ms === null || varme.ms >= hjem;
+      if (ms >= hjem && ms < hjem + TIME_MS && t.varslet.klar !== hjem && ferskt) {
         t.varslet.klar = hjem;
         const kalde = varme.kalde || [];
         hendelser.push({ type: 'hjemkomst_klar', varsle: v.hjemkomst, tekst: kalde.length
-          ? `Klokka er ${kl(hjem)}, men huset er ikke helt varmt ennå: ${kalde.map((r) => `${r.navn} ${String(r.temp).replace('.', ',')} °C av ${r.krav}`).join(', ')}.`
+          ? `Klokka er ${kl(hjem)}, men huset er ikke helt varmt ennå: ${kalde.map((r) => `${r.navn} ${String(Math.round(r.temp * 10) / 10).replace('.', ',')} °C av ${String(r.krav).replace('.', ',')}`).join(', ')}.`
           : `Huset er varmt og klart til dere kommer (kl. ${kl(hjem)}).` });
       }
     }
@@ -186,7 +237,7 @@ class Hus {
     const t = this.t;
     const i = this.i;
     if (!t.borte) return null;
-    if (t.hjemkomst !== null) return t.hjemkomst;
+    if (erTid(t.hjemkomst)) return t.hjemkomst;
     if (t.ferie) return null;            // på ferie gjelder bare en hjemkomst du selv har satt
     if (!i.forvarmHjemkomst || i.hjemkomstUkedag === null || i.hjemkomstUkedag === undefined) return null;
     const ukedag = Number(i.hjemkomstUkedag);
@@ -194,11 +245,22 @@ class Hus {
     if (i.vanerStyrer && vaner) min = vaner.hjemkomstMinutter(ukedag) ?? min;
     const d = osloDeler(ms);
     const fram = (ukedag - d.ukedag + 7) % 7;
-    const dag = osloDeler(ms + fram * DOGN_MS);
-    const tid = osloTilUtc(dag.aar, dag.mnd, dag.dag, Math.floor(min / 60), min % 60);
+    // Dagen regnes i kalenderdager, ikke i døgn på 24 timer: ved klokkeskiftene er døgnet 23
+    // eller 25 timer, og da havnet hjemkomsten på feil dag sett fra timen rundt midnatt.
+    const ved = (dager) => osloTilUtc(d.aar, d.mnd, d.dag + dager, Math.floor(min / 60), min % 60);
+    let tid = ved(fram);
+    // Var klokkeslettet alt passert da bortemodus begynte (avreise søndag kl. 14 med fast hjemkomst
+    // søndag kl. 13), er det ikke i dag dere ventes: da gjelder neste uke.
+    if (erTid(t.borte_fra) && tid <= t.borte_fra) tid = ved(fram + 7);
     // I dag: tiden gjelder også etter at den er passert, til noen kommer. «Forleng» hopper over dagen.
     if (t.forlenget === osloDato(tid)) return null;
     return tid;
+  }
+
+  /** Bortemodus på. Husker når den begynte: en fast hjemkomst som alt var passert da, gjelder ikke. */
+  _borteFra(ms) {
+    if (!this.t.borte) this.t.borte_fra = ms;
+    this.t.borte = true;
   }
 
   /** Det programmet og berederen trenger å vite om huset akkurat nå. */
@@ -209,22 +271,24 @@ class Hus {
   }
 
   settBorte(paa, ms) {
-    this.t.borte = Boolean(paa);
-    if (!paa) { this.t.hjemkomst = null; this.t.forlenget = null; this.t.ferie = false; this.t.varslet = {}; }
+    if (paa) this._borteFra(ms);
+    else {
+      this.t.borte = false; this.t.borte_fra = null;
+      this.t.hjemkomst = null; this.t.forlenget = null; this.t.ferie = false; this.t.varslet = {};
+      // Slått av for hånd: helgesvaret «bort» slår den ikke på igjen i neste minutt.
+      if (this.t.helg && this.t.helg.svar === 'bort') this.t.helg.brukt = true;
+    }
     // Ikke la automatikken slå den på igjen samme dag etter at den er slått av for hånd.
     this.t.auto_dag = osloDato(ms);
   }
 
-  /** Sett hjemkomst til et klokkeslett («HH:MM», neste gang det inntreffer) eller et tidspunkt (ms). */
+  /**
+   * Sett hjemkomst til et klokkeslett («HH:MM», neste gang det inntreffer) eller et tidspunkt (ms).
+   * Alt annet gir en feil med forklaring, og da er ingenting endret.
+   */
   settHjemkomst(naar, ms) {
-    let tid = Number(naar);
-    if (typeof naar === 'string' && naar.includes(':')) {
-      const min = minutter(naar, 13 * 60);
-      const d = osloDeler(ms);
-      tid = osloTilUtc(d.aar, d.mnd, d.dag, Math.floor(min / 60), min % 60);
-      if (tid <= ms) tid += DOGN_MS;
-    }
-    this.t.borte = true;
+    const tid = tolkHjemkomst(naar, ms);
+    this._borteFra(ms);
     this.t.hjemkomst = tid;
     this.t.forlenget = null;
     return tid;
@@ -245,9 +309,9 @@ class Hus {
 
   /** Ferie: bortemodus uten den faste ukentlige hjemkomsten. `tilMs` er når huset skal være varmt igjen, eller null. */
   settFerie(tilMs, ms) {
-    this.t.borte = true;
+    this._borteFra(ms);
     this.t.ferie = true;
-    this.t.hjemkomst = Number.isFinite(tilMs) && tilMs > ms ? tilMs : null;
+    this.t.hjemkomst = erTid(tilMs) && tilMs > ms ? tilMs : null;
     this.t.forlenget = null;
     this.t.varslet = {};
     this.t.auto_dag = osloDato(ms);
@@ -271,8 +335,9 @@ class Hus {
     return {
       modus, borte: Boolean(t.borte), alle_borte: borte, ferie: Boolean(t.borte && t.ferie),
       helg: t.helg ? { svar: t.helg.svar, spurt: t.helg.spurt > 0 } : null,
-      borte_siden: t.borte_siden ? new Date(t.borte_siden).toISOString() : null,
-      hjemkomst: hjemkomst !== null ? new Date(hjemkomst).toISOString() : null,
+      // Bare gyldige tidspunkt vises: toISOString() kaster på alt annet, og bildet lages i hvert tick.
+      borte_siden: erTid(t.borte_siden) ? new Date(t.borte_siden).toISOString() : null,
+      hjemkomst: erTid(hjemkomst) ? new Date(hjemkomst).toISOString() : null,
       personer: this.i.personer.map((p) => ({ key: p.key, navn: p.navn || p.key, type: p.type || 'voksen', hjemme: this.tilstede[p.key] ?? null })),
     };
   }

@@ -6,6 +6,11 @@ module.exports = {
     const m = homey.app.motor.bilde;
     const h = homey.app.hus.bilde;
     const k = homey.app.status();
+    // Samme pris som i strømpris- og oversikt-widgeten: det én kWh til koster denne timen
+    // (uten fastleddet). Uten spotpris for timen brukes prisen appen regner nå.
+    const naa = Date.now();
+    const denne = homey.app.prisdag(naa).idag.find((x) => x.start <= naa && naa < x.start + 3600000);
+    const prisNaa = denne && denne.pris !== null ? denne.pris : (k.pris.strompris ?? null);
     const temp = m ? m.soner.map((p) => p.temp).filter((t) => Number.isFinite(t)) : [];
     return {
       modus: h ? h.modus : null,
@@ -18,7 +23,7 @@ module.exports = {
       rom: m ? m.soner.length : 0,
       bereder: h && h.bereder ? h.bereder.status : null,
       elbil: h && h.lading && h.lading.handling !== 'ingen' ? { lader: ['start', 'hold', 'endre'].includes(h.lading.handling), soc: h.lading.soc } : null,
-      pris: k.pris.total, nivaa: k.pris.nivaa || null,
+      pris: prisNaa, nivaa: k.pris.nivaa || null,
     };
   },
 };

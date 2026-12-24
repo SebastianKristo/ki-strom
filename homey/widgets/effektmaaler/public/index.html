@@ -18,7 +18,7 @@
     .midt { text-align: center; margin-top: -58px; height: 58px; }
     .midt b { display: block; font-size: 24px; line-height: 26px; }
     .midt span { opacity: .7; font-size: 11px; }
-    .tre { display: grid; grid-template-columns: 1fr 1fr 1fr; text-align: center; padding: 6px 12px 0; }
+    .tre { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; text-align: center; padding: 6px 12px 0; }
     .tre b { display: block; font-size: 14px; }
     .tre span { opacity: .7; font-size: 11px; }
     .pad { padding: 4px 12px; }
@@ -34,6 +34,7 @@
   <div id="time" class="liten"></div>
   <div class="tre">
     <div><b id="varme">–</b><span>varme</span></div>
+    <div id="berederboks" style="display: none"><b id="bereder">–</b><span>bereder</span></div>
     <div><b id="ovrig">–</b><span>øvrig</span></div>
     <div><b id="bil">–</b><span>elbil</span></div>
   </div>
@@ -58,13 +59,32 @@
         sett('time', `Timen: ${tall(d.time.brukt, 2)} kWh brukt · ligger an til ${tall(d.time.forventet, 2)} av ${tall(d.time.grense, 2)} · ${d.time.minutter_igjen} min igjen`);
       } else sett('time', d.forklaring);
       sett('varme', `${tall(d.varme_kw)} kW`);
+      // Berederen vises for seg når den har effektmåling: da er den ikke med i «øvrig».
+      const harBereder = d.bereder_kw !== null && d.bereder_kw !== undefined;
+      el('berederboks').style.display = harBereder ? '' : 'none';
+      sett('bereder', `${tall(d.bereder_kw)} kW`);
       sett('ovrig', `${tall(d.ovrig_kw)} kW`);
       sett('bil', d.bil_kw === null ? '–' : `${tall(d.bil_kw)} kW`);
     }
 
+    /** Høyden følger innholdet, så ingenting kuttes når det er mange rader. Aldri lavere enn den som er oppgitt. */
+    function tilpassHoyde(Homey, oppgitt) {
+      try {
+        if (typeof Homey.setHeight !== 'function') return;
+        const bunn = Math.max(0, ...Array.from(document.body.children, (e) => e.getBoundingClientRect().bottom + window.scrollY));
+        const luft = Math.max(8, parseFloat(getComputedStyle(document.body).paddingBottom) || 0);
+        Homey.setHeight(Math.max(oppgitt, Math.ceil(bunn + luft)));
+      } catch (e) { /* høyden står som oppgitt */ }
+    }
+
     function onHomeyReady(Homey) {
-      const hent = () => Homey.api('GET', '/', {}).then(tegn).catch((e) => { el('feil').textContent = `Feil: ${e.message || e}`; });
-      Homey.ready({ height: 230 });
+      const HOYDE = 230;
+      // Feilmeldingen fjernes når en henting går bra, så en feil som er over ikke blir stående.
+      const hent = () => Homey.api('GET', '/', {})
+        .then((d) => { el('feil').textContent = ''; tegn(d); })
+        .catch((e) => { el('feil').textContent = `Feil: ${e.message || e}`; })
+        .then(() => tilpassHoyde(Homey, HOYDE));
+      Homey.ready({ height: HOYDE });
       hent();
       setInterval(hent, 60000);
     }

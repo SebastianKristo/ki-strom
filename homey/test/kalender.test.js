@@ -47,3 +47,15 @@ test('ukestart er mandagen', () => {
   assert.equal(kal.ukestart('2026-11-29'), '2026-11-23');
   assert.equal(kal.ukestart('2026-12-01'), '2026-11-30');
 });
+
+test('osloDeler gir samme svar andre gang, og den som endrer svaret, endrer ikke det neste', () => {
+  const ms = Date.UTC(2026, 2, 29, 0, 59, 30);
+  const forste = kal.osloDeler(ms);
+  assert.deepEqual(forste, { aar: 2026, mnd: 3, dag: 29, time: 1, minutt: 59, sekund: 30, ukedag: 6 });
+  forste.time = 99;
+  assert.equal(kal.osloDeler(ms).time, 1);
+  // Flere tidspunkter enn minnet rommer: alle svarene er fortsatt riktige
+  for (let n = 0; n < 6000; n++) kal.osloDeler(ms + n * 60000);
+  assert.equal(kal.osloDeler(ms + 60000).time, 3, 'kl. 02:00 finnes ikke natta til sommertid');
+  assert.deepEqual(kal.osloDeler(ms), { aar: 2026, mnd: 3, dag: 29, time: 1, minutt: 59, sekund: 30, ukedag: 6 });
+});

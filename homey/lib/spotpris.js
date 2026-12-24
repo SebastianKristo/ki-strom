@@ -38,9 +38,13 @@ function tolk(svar) {
 }
 
 class Spotpriser {
-  /** @param {Array} intervaller tidligere lagrede intervaller */
-  constructor(intervaller = []) {
+  /**
+   * @param {Array} intervaller tidligere lagrede intervaller
+   * @param {string|null} omraade prisområdet de gjelder (null = ukjent, lagret før dette ble husket)
+   */
+  constructor(intervaller = [], omraade = null) {
     this.intervaller = intervaller;
+    this.omraade = omraade || null;
   }
 
   /** Legg til nye intervaller; samme starttid erstatter det gamle. */
@@ -94,8 +98,14 @@ class Spotpriser {
  * Hent priser for datoene som mangler (i dag, og i morgen etter kl. 13).
  * `hent` er en fetch-lignende funksjon, så modulen kan testes uten nett.
  * Returnerer antall nye intervaller. En dato som ikke er publisert ennå (404) er ikke en feil.
+ *
+ * Prisene hører til ett prisområde. Bytter området (nytt nettselskap, eller valgt for hånd),
+ * kastes de gamle: ellers ville «har vi denne datoen?» svart ja, og et annet områdes priser
+ * blitt brukt til dagen var omme. Priser lagret uten område regnes som det som gjelder nå.
  */
 async function hentManglende(spot, omraade, naaMs, hent) {
+  if (spot.omraade && spot.omraade !== omraade) spot.intervaller = [];
+  spot.omraade = omraade;
   const idag = osloDato(naaMs);
   const imorgen = osloDato(naaMs + 24 * TIME_MS);
   const datoer = [idag];

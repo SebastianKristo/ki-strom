@@ -43,7 +43,26 @@ function planlegg({ start, modell, effektKw, timer, ueff = 0 }) {
   // gulvet alt er» en del av tilstanden, ellers ville planen startet for sent hver morgen.
   const treg = (Number(modell.treghet) || 0) > 0;
   const nivaaer = treg ? PAADRAG.length : 1;
-  const steg = (T, ue, u, t) => (treg ? simulerTreg(T, t.ute, u, ue, modell, 1, t.vilkaar) : { T: simuler(T, t.ute, u, modell, 1, t.vilkaar), ueff: u });
+  // Ett steg (én time) er den samme regningen som simuler/simulerTreg i termisk.js. Den gjøres
+  // noen titusen ganger per plan, og det meste av den avhenger bare av timen og pådraget — ikke
+  // av temperaturen. Det regnes derfor ut én gang per time og pådrag, og selve steget blir et
+  // par multiplikasjoner. Tallene som kommer ut, er de samme som fra termisk.js.
+  const tau = Number(modell.treghet) || 0;
+  const faste = timer.map((t) => {
+    const k = Math.max(0.005, t.vilkaar && Number.isFinite(t.vilkaar.k) ? t.vilkaar.k : modell.k);
+    const gevinst = t.vilkaar && Number.isFinite(t.vilkaar.gevinst) ? t.vilkaar.gevinst : 0;
+    const b = Math.exp(-k * 1);
+    const a = treg ? Math.exp(-1 / tau) : 0;
+    const hale = treg ? (Math.abs(k - 1 / tau) < 1e-9 ? 1 * b : (a - b) / (k - 1 / tau)) : 0;
+    return { a, b, hale, likevekt: PAADRAG.map((u) => t.ute + (modell.r * u + gevinst) / k) };
+  });
+  const steg = (T, ue, ai, h) => {
+    const f = faste[h];
+    const u = PAADRAG[ai];
+    const likevekt = f.likevekt[ai];
+    if (!treg) return { T: likevekt + (T - likevekt) * f.b, ueff: u };
+    return { T: likevekt + (T - likevekt) * f.b + modell.r * (ue - u) * f.hale, ueff: u + (ue - u) * f.a };
+  };
   const plass = (i, j) => i * nivaaer + j;
 
   // Verdien av en tilstand mellom rutepunktene: lineær interpolasjon i temperatur og treghet.
@@ -62,12 +81,13 @@ function planlegg({ start, modell, effektKw, timer, ueff = 0 }) {
       + (tabell[plass(i0, j0 + 1)] * (1 - fx) + tabell[plass(i1, j0 + 1)] * fx) * fy;
   };
   /** Beste pådrag fra en tilstand i time h, gitt verdien av det som kommer etter. */
-  const velg = (T, ue, t, etterpaa) => {
+  const velg = (T, ue, h, etterpaa) => {
+    const t = timer[h];
     let lavest = Infinity;
     let best = 0;
     for (let a = 0; a < PAADRAG.length; a++) {
       const u = PAADRAG[a];
-      const etter = steg(T, ue, u, t);
+      const etter = steg(T, ue, a, h);
       if (etter.T > t.maks + 1e-9 && u > 0) continue;            // ikke varm over båndet
       const under = Math.max(0, t.min - etter.T);
       const kost = u * effektKw * t.pris + under * STRAFF_KR_PER_GRAD_TIME + verdiVed(etterpaa, etter.T, etter.ueff);
@@ -89,7 +109,7 @@ function planlegg({ start, modell, effektKw, timer, ueff = 0 }) {
   for (let h = n - 1; h >= 0; h--) {
     const verdi = new Float64Array(antall * nivaaer);
     for (let i = 0; i < antall; i++) {
-      for (let j = 0; j < nivaaer; j++) verdi[plass(i, j)] = velg(temp(i), treg ? j / (nivaaer - 1) : 0, timer[h], verdier[h + 1]).kost;
+      for (let j = 0; j < nivaaer; j++) verdi[plass(i, j)] = velg(temp(i), treg ? j / (nivaaer - 1) : 0, h, verdier[h + 1]).kost;
     }
     verdier[h] = verdi;
   }
@@ -101,8 +121,9 @@ function planlegg({ start, modell, effektKw, timer, ueff = 0 }) {
   let kostnad = 0;
   for (let h = 0; h < n; h++) {
     const t = timer[h];
-    const u = PAADRAG[velg(T, ue, t, verdier[h + 1]).a];
-    const etter = steg(T, ue, u, t);
+    const valgt = velg(T, ue, h, verdier[h + 1]).a;
+    const u = PAADRAG[valgt];
+    const etter = steg(T, ue, valgt, h);
     const kwh = u * effektKw;
     kostnad += kwh * (t.grunnpris ?? t.pris);
     ut.push({ u, fra: T, til: etter.T, kwh, kostnad: kwh * (t.grunnpris ?? t.pris), min: t.min, maks: t.maks, pris: t.pris, ute: t.ute });

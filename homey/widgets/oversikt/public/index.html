@@ -23,7 +23,7 @@
   <div class="linje"><div id="fyll" class="fyll" style="width: 0"></div></div>
   <div class="tall">
     <div><b id="time">–</b><span>kWh denne timen</span></div>
-    <div><b id="pris">–</b><span>kr/kWh nå</span></div>
+    <div title="Det én kWh til koster nå: strøm etter strømstøtte eller Norgespris, og nettleiens energiledd. Fastleddet er ikke med."><b id="pris">–</b><span>kr/kWh nå, med nettleie</span></div>
     <div><b id="maaned">–</b><span>kr denne måneden</span></div>
   </div>
   <div id="hus" class="liten"></div>
@@ -31,7 +31,7 @@
 
   <script type="text/javascript">
     const sett = (id, tekst) => { document.getElementById(id).textContent = tekst; };
-    const tall = (v, n = 1) => (v === null || v === undefined ? '–' : Number(v).toFixed(n));
+    const tall = (v, n = 1) => (v === null || v === undefined ? '–' : Number(v).toFixed(n).replace('.', ','));
 
     function tegn(d) {
       document.getElementById('prikk').className = `prikk ${d.status}`;
@@ -57,9 +57,20 @@
       }
     }
 
+    /** Høyden følger innholdet, så ingenting kuttes når det er mange rader. Aldri lavere enn den som er oppgitt. */
+    function tilpassHoyde(Homey, oppgitt) {
+      try {
+        if (typeof Homey.setHeight !== 'function') return;
+        const bunn = Math.max(0, ...Array.from(document.body.children, (e) => e.getBoundingClientRect().bottom + window.scrollY));
+        const luft = Math.max(8, parseFloat(getComputedStyle(document.body).paddingBottom) || 0);
+        Homey.setHeight(Math.max(oppgitt, Math.ceil(bunn + luft)));
+      } catch (e) { /* høyden står som oppgitt */ }
+    }
+
     function onHomeyReady(Homey) {
-      const hent = () => Homey.api('GET', '/', {}).then(tegn).catch((e) => sett('forklaring', `Feil: ${e.message || e}`));
-      Homey.ready({ height: 260 });
+      const HOYDE = 260;
+      const hent = () => Homey.api('GET', '/', {}).then(tegn).catch((e) => sett('forklaring', `Feil: ${e.message || e}`)).then(() => tilpassHoyde(Homey, HOYDE));
+      Homey.ready({ height: HOYDE });
       hent();
       setInterval(hent, 60000);
     }

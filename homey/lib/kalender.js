@@ -19,15 +19,28 @@ const format = new Intl.DateTimeFormat('en-GB', {
 });
 const UKEDAG = { Mon: 0, Tue: 1, Wed: 2, Thu: 3, Fri: 4, Sat: 5, Sun: 6 };
 
+// Omregningen til norsk tid er det dyreste appen gjør mange ganger i minuttet: styringen spør om
+// de samme tidspunktene (hver hele time de neste halvannet døgnene) for hvert rom. Svarene for de
+// sist spurte tidspunktene huskes. Et tidspunkt har alltid samme svar, så minnet kan ikke bli feil.
+const HUSKES = 4096;
+const husket = new Map();
+
 /** Lokale datodeler i Oslo for et UTC-tidspunkt. ukedag: mandag = 0. */
 function osloDeler(ms) {
+  const kjent = husket.get(ms);
+  if (kjent) return { ...kjent };
   const d = {};
   for (const p of format.formatToParts(new Date(ms))) d[p.type] = p.value;
-  return {
+  const deler = {
     aar: Number(d.year), mnd: Number(d.month), dag: Number(d.day),
     time: Number(d.hour), minutt: Number(d.minute), sekund: Number(d.second),
     ukedag: UKEDAG[d.weekday],
   };
+  if (typeof ms === 'number' && Number.isFinite(ms)) {
+    if (husket.size >= HUSKES) husket.clear();
+    husket.set(ms, deler);
+  }
+  return { ...deler };
 }
 
 const to = (n) => String(n).padStart(2, '0');

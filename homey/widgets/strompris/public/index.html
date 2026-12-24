@@ -16,7 +16,7 @@
   </style>
 </head>
 <body class="homey-widget">
-  <div class="topp"><b id="pris">–</b><span>kr/kWh nå</span><span id="merke" class="merke">–</span></div>
+  <div class="topp" title="Det én kWh til koster nå: strøm etter strømstøtte eller Norgespris, og nettleiens energiledd. Fastleddet er ikke med."><b id="pris">–</b><span>kr/kWh nå, med nettleie</span><span id="merke" class="merke">–</span></div>
   <div id="tekst" class="liten">Henter …</div>
   <div id="stolper" class="stolper"></div>
   <div class="akse"><span id="fra"></span><span id="midt"></span><span id="til"></span></div>
@@ -53,9 +53,20 @@
       sett('til', '24');
     }
 
+    /** Høyden følger innholdet, så ingenting kuttes når det er mange rader. Aldri lavere enn den som er oppgitt. */
+    function tilpassHoyde(Homey, oppgitt) {
+      try {
+        if (typeof Homey.setHeight !== 'function') return;
+        const bunn = Math.max(0, ...Array.from(document.body.children, (e) => e.getBoundingClientRect().bottom + window.scrollY));
+        const luft = Math.max(8, parseFloat(getComputedStyle(document.body).paddingBottom) || 0);
+        Homey.setHeight(Math.max(oppgitt, Math.ceil(bunn + luft)));
+      } catch (e) { /* høyden står som oppgitt */ }
+    }
+
     function onHomeyReady(Homey) {
-      const hent = () => Homey.api('GET', '/', {}).then(tegn).catch((e) => sett('tekst', `Feil: ${e.message || e}`));
-      Homey.ready({ height: 190 });
+      const HOYDE = 190;
+      const hent = () => Homey.api('GET', '/', {}).then(tegn).catch((e) => sett('tekst', `Feil: ${e.message || e}`)).then(() => tilpassHoyde(Homey, HOYDE));
+      Homey.ready({ height: HOYDE });
       hent();
       setInterval(hent, 5 * 60000);
     }

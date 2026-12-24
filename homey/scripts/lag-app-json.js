@@ -14,7 +14,7 @@ const pakke = require('../package.json');
 const IKON_ID = {
   ki_tariff: 'tariff', ki_kapasitetstrinn: 'trinn', ki_motor_status: 'status', ki_motor_forklaring: 'forklaring',
   ki_modus: 'hus', ki_hjemkomst: 'hus', ki_senkede_rom: 'hus', ki_bereder_status: 'bereder', ki_bereder_dager: 'bereder',
-  ki_bereder_klar: 'bereder', ki_legionella_ok: 'bereder',
+  ki_bereder_klar: 'bereder', ki_legionella_ok: 'bereder', ki_bereder_tillit: 'bereder',
   ki_lading_status: 'lading', ki_norgespris_aktiv: 'status',
 };
 const IKON_ENHET = { 'kr/kWh': 'pris', 'kr/mnd': 'kostnad', kr: 'kostnad', kWh: 'energi', kW: 'effekt', W: 'effekt' };
@@ -129,6 +129,7 @@ const app = {
     bereder: { method: 'POST', path: '/bereder' },
     alleEnheter: { method: 'GET', path: '/alleenheter' },
     diagnose: { method: 'GET', path: '/diagnose' },
+    laering: { method: 'GET', path: '/laering' },
   },
   capabilities: kapabiliteter,
   widgets: Object.fromEntries(fs.readdirSync(path.join(__dirname, '..', 'widgets')).map((id) => [id,
@@ -250,7 +251,7 @@ const app = {
       {
         id: 'varsel',
         title: { no: 'Et varsel ble sendt', en: 'A notification was sent' },
-        hint: { no: 'Utløses for hvert varsel appen sender: helg, ferie, hjemkomst, bereder og bortemodus. Bruk teksten til å sende push til en bestemt person eller lese den opp.', en: 'Fires for every notification the app sends. Use the text to send a push message or read it aloud.' },
+        hint: { no: 'Utløses for hvert varsel appen sender: helg, ferie, hjemkomst, bereder, bortemodus, avvik i måledata og når styringen ikke virker (typen «styring_feiler», og «styring_virker» når den er tilbake). Bruk teksten til å sende push til en bestemt person eller lese den opp.', en: 'Fires for every notification the app sends, including when the control has stopped working (type "styring_feiler", and "styring_virker" when it is back). Use the text to send a push message or read it aloud.' },
         tokens: [
           { name: 'tekst', type: 'string', title: { no: 'Tekst', en: 'Text' }, example: 'Oppvarmingen til hjemkomst søndag kl. 13:00 har startet.' },
           { name: 'type', type: 'string', title: { no: 'Type', en: 'Type' }, example: 'forvarmer' },
@@ -429,7 +430,7 @@ const app = {
         args: [{ name: 'tid', type: 'time', placeholder: { no: '06:00', en: '06:00' } }],
       },
       { id: 'bereder_avbryt', title: { no: 'Avbryt overstyringen av berederen', en: 'Cancel the water heater override' } },
-      { id: 'bereder_tving', title: { no: 'Kjør en full oppvarming av berederen (legionella)', en: 'Run a full water heater cycle' } },
+      { id: 'bereder_tving', title: { no: 'Kjør en full oppvarming av berederen', en: 'Run a full water heater cycle' } },
     ],
   },
 };

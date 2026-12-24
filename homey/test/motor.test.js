@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const kal = require('../lib/kalender');
 const { Motor, sonefarge } = require('../lib/motor');
 const { kravVed } = require('../lib/program');
-const { Lastprofil } = require('../lib/profil');
+const { Lastprofil, snittfaktor } = require('../lib/profil');
 const { ferdigLaert } = require('../lib/rommodell');
 const { Stromkalkulator } = require('../lib/stromkalkulator');
 const { Spotpriser } = require('../lib/spotpris');
@@ -47,12 +47,12 @@ test('programmet: dag, natt, konstant, sjelden og overstyring', () => {
   assert.equal(kravVed(SONER[0], oslo(2026, 11, 23, 14, 1), innst, o).min, 22);
 });
 
-test('lastprofilen læres per ukedag og time og brukes lenger fram', () => {
+test('lastprofilen læres per ukedag og time, og et avvik dør ut jo lenger fram det regnes', () => {
   const p = new Lastprofil({});
   const mandag12 = oslo(2026, 11, 23, 12);
   assert.equal(p.prognose(mandag12, 2.0, 15), 2.0);             // ulært: lasten nå
   for (let n = 0; n < 12; n++) p.laer(mandag12 + n * 300000, 1.0);
-  // Rett fram veier avviket fra mønsteret tungt; lenger fram dør det ut mot mønsteret.
+  // Snittet over det neste kvarteret ligger nær lasten nå; over tre kvarter nærmere mønsteret.
   const kort = p.prognose(mandag12, 2.0, 15);
   const lang = p.prognose(mandag12, 2.0, 45);
   assert.ok(kort > 1.5 && kort < 2.0, `kort: ${kort}`);
@@ -62,20 +62,113 @@ test('lastprofilen læres per ukedag og time og brukes lenger fram', () => {
   assert.equal(p.monster(oslo(2026, 11, 28, 3)), null);         // lørdag natt: ingenting lært
 });
 
-test('forbruksprognosen måler sine egne bom, og reserven følger dem', () => {
+test('prognosen gjelder snittet for resten av timen', () => {
+  const p = new Lastprofil({});
+  const kl12 = oslo(2026, 11, 23, 12);
+  for (let n = 0; n < 12; n++) p.laer(kl12 + n * 300000, 1.0);
+  // Samme avvik (huset bruker 2 kW mot vanlig 1): tidlig i timen rekker det å dø ut, sent ikke.
+  const tidlig = p.prognose(kl12 + 2 * 60000, 2.0);
+  const sent = p.prognose(kl12 + 55 * 60000, 2.0);
+  assert.ok(tidlig > 1.0 && tidlig < sent && sent < 2.0, `tidlig ${tidlig}, sent ${sent}`);
+  naer(tidlig, 1 + snittfaktor(0.75, 58), 1e-9);
+  naer(sent, 1 + snittfaktor(0.75, 5), 1e-9);
+  // Et avvik som varer hele veien teller fullt; et som dør ut med en gang, nesten ikke.
+  naer(snittfaktor(1, 60), 1, 1e-9);
+  assert.ok(snittfaktor(0.2, 60) < 0.2);
+});
+
+/** Kjør en profil minutt for minutt, slik motoren gjør. */
+function kjorProfil(p, fra, dogn, last) {
+  for (let n = 0; n < dogn * 1440; n++) p.observer(fra + n * 60000, last(n));
+}
+
+test('forbruksprognosen måler sine egne bom ved timeslutt, og reserven følger dem', () => {
   const jevn = new Lastprofil({});
   const ujevn = new Lastprofil({});
   assert.equal(jevn.reserve(0.35), 0.35);                       // til nok er lært gjelder standarden
-  let ms = oslo(2026, 11, 23, 0);
-  for (let n = 0; n < 7 * 288; n++) {
-    jevn.laer(ms, 1.0 + 0.05 * Math.sin(n));
-    // Et hus der store laster slår inn og ut uten mønster
-    ujevn.laer(ms, 1.0 + ((n * 7919) % 13 < 3 ? 2.5 : 0));
-    ms += 300000;
-  }
+  const start = oslo(2026, 11, 23, 0);
+  kjorProfil(jevn, start, 7, (n) => 1.0 + 0.05 * Math.sin(n / 7));
+  // Et hus der store laster slår inn og ut i tre kvarter om gangen, uten mønster
+  kjorProfil(ujevn, start, 7, (n) => 1.0 + ((Math.floor(n / 45) * 7919) % 13 < 3 ? 2.5 : 0));
   assert.ok(jevn.reserve() <= 0.2, `jevn: ${jevn.reserve()}`);
-  assert.ok(ujevn.reserve() >= 0.8, `ujevn: ${ujevn.reserve()}`);
+  assert.ok(ujevn.reserve() >= 0.5, `ujevn: ${ujevn.reserve()}`);
+  assert.ok(ujevn.reserve() >= 3 * jevn.reserve(), `ujevn ${ujevn.reserve()} mot jevn ${jevn.reserve()}`);
   assert.ok(jevn.treffsikkerhet().feil_kw < 0.1);
+  assert.ok(jevn.treffsikkerhet().n > 7 * 24 * 8, 'omtrent ti prognoser i timen blir etterprøvd');
+  // Reserven holder seg alltid innenfor de faste grensene
+  const vill = new Lastprofil({});
+  kjorProfil(vill, start, 3, (n) => ((n * 7919) % 97 < 30 ? 9 : 0));
+  assert.ok(vill.reserve() <= 1.5 && vill.reserve() >= 0.15, `vill: ${vill.reserve()}`);
+});
+
+test('reserven følger tiden på døgnet: uforutsigbar middagstime, rolig natt', () => {
+  const p = new Lastprofil({});
+  const start = oslo(2026, 11, 2, 0);
+  // Natta er helt jevn. Mellom kl. 16 og 18 slår en stor last inn annenhver dag, på ulike tidspunkt.
+  kjorProfil(p, start, 42, (n) => {
+    const dag = Math.floor(n / 1440);
+    const minutt = n % 1440;
+    const fra = 16 * 60 + ((dag * 37) % 90);
+    const middag = dag % 2 === 0 && minutt >= fra && minutt < fra + 40;
+    return 0.6 + (middag ? 3.0 : 0);
+  });
+  const natt = p.reserve(0.35, oslo(2026, 12, 14, 3, 10));
+  const middag = p.reserve(0.35, oslo(2026, 12, 14, 16, 10));
+  assert.ok(natt <= 0.25, `natt: ${natt}`);
+  assert.ok(middag >= natt + 0.3, `middag ${middag} mot natt ${natt}`);
+  const o = p.oversikt();
+  assert.equal(o.length, 24);
+  assert.equal(o[3].reserve_kw, natt);
+  assert.ok(o[16].feil_kw > o[3].feil_kw);
+  naer(o[3].monster_kw, 0.6, 0.02);
+});
+
+test('hull i målingene regnes ikke som målt tid, og en halvmålt time gir ingen fasit', () => {
+  const p = new Lastprofil({});
+  const kl = oslo(2026, 11, 23, 12);
+  for (let n = 0; n < 12; n++) p.laer(kl + n * 300000, 1.0);
+  // Målinger de første ti minuttene, så er måleren borte til timen er slutt.
+  for (let n = 0; n <= 10; n++) p.observer(kl + n * 60000, 1.0);
+  assert.ok(p.m._.vent.length >= 2);
+  p.observer(kl + 61 * 60000, 5.0);
+  assert.equal(p.m._.n, 0, 'ingen prognose ble dømt på ti minutters måling');
+  assert.equal(p.m._.vent.length, 1, 'bare den nye timens prognose venter');
+  // Samme tick to ganger, og en klokke som stilles tilbake, velter ingenting
+  p.observer(kl + 61 * 60000, 5.0);
+  p.observer(kl + 30 * 60000, 1.0);
+  assert.ok(Number.isFinite(p.prognose(kl + 30 * 60000, 1.0)));
+});
+
+test('tilstand fra forrige utgave tas over: mønster og varighet beholdes, gammel bom gir reserven', () => {
+  const gammel = {
+    '0-12': { kw: 1.2, n: 30, v: 0.04 }, 'hverdag-12': { kw: 1.1, n: 90, v: 0.05 }, 't-12': { kw: 1.0, n: 120, v: 0.06 },
+    _: { rho: 0.62, feil: 0.4, skjev: 0.05, n: 200, ventende: [{ ms: 1, kw: 1, avvik: 0, monster: 1 }] },
+  };
+  const p = new Lastprofil(gammel);
+  naer(p.monster(oslo(2026, 11, 23, 12)).kw, 1.2, 1e-9);
+  assert.equal(p.treffsikkerhet().varighet, 0.62);
+  assert.equal(p.treffsikkerhet().feil_kw, 0.4);
+  assert.equal(p.reserve(0.35), 0.49);                          // 1,1 × 0,4 + 0,05
+  assert.equal(gammel._.ventende, undefined);
+  assert.equal(gammel._.feil, undefined);
+  assert.equal(gammel._.time.length, 24);
+  // Ødelagt tilstand gir standardverdier, ikke en krasj
+  const rar = new Lastprofil({ _: { rho: 'x', feil2: null, time: [1, 2], vent: 'nei' } });
+  assert.equal(rar.reserve(0.35), 0.35);
+  assert.equal(rar.m._.rho, 0.75);
+  rar.observer(oslo(2026, 11, 23, 12), 1.0);
+});
+
+test('motoren mater prognosen hvert minutt og bruker reserven for timen', () => {
+  const m = new Motor({}, { soner: SONER, skygge: false });
+  const start = oslo(2026, 11, 23, 0);
+  const maalt = { stue: maaling(22.1, 0, 22), gang: maaling(20.2, 0, 20), bad: maaling(24.2, 0, 24) };
+  let b;
+  for (let n = 0; n < 3 * 1440; n++) b = tick(m, start + n * 60000, maalt, { totalW: 800, timeKwh: 0.1 });
+  assert.ok(m.t.profil._.n > 100, `etterprøvd: ${m.t.profil._.n}`);
+  naer(b.prognose_uregulert_kw, 0.8, 0.02);
+  assert.ok(b.reserve_kw <= 0.2, `jevnt hus: ${b.reserve_kw}`);
+  assert.equal(b.prognose_treff.feil_kw, 0);
 });
 
 test('fargene følger andelen av tillatt effekt', () => {
@@ -99,21 +192,47 @@ function kalkMedTopper(topper) {
 
 test('grensen forsvarer kapasitetstrinnet, mellom laveste og absolutte grense', () => {
   const m = new Motor({}, { soner: SONER });
-  const naa = oslo(2026, 11, 23, 17);
-  // topper 4,8 / 4,1 / 3,9: snitt 4,27, neste grense 5 → i dag tåler 3·5 − 4,8 − 4,1 = 6,1, minus 0,3 i reserve
-  naer(m.grense(naa, kalkMedTopper([4.8, 4.1, 3.9])).kwh, 5.8, 1e-9);
-  // lave topper: trinnet tåler mer enn den absolutte grensen
-  assert.equal(m.grense(naa, kalkMedTopper([4.0, 3.0, 2.5])).kwh, 6.0);
-  // topper 4,9 / 4,9 / 4,8: tåler 15 − 9,8 = 5,2 → minus 0,3 reserve = 4,9
-  naer(m.grense(naa, kalkMedTopper([4.9, 4.9, 4.8])).kwh, 4.9, 1e-9);
+  const naa = oslo(2026, 11, 23, 17);            // åtte dager igjen av måneden
+  // Trinnet under 5 kW: hver gjenstående dag kan bli blant de tre høyeste, så timen holdes under
+  // 5,0 kWh minus 0,3 i reserve — også når toppene så langt er lave.
+  for (const topper of [[4.8, 4.1, 3.9], [4.0, 3.0, 2.5], [4.9, 4.9, 4.8]]) {
+    const g = m.grense(naa, kalkMedTopper(topper));
+    naer(g.kwh, 4.7, 1e-9, topper.join('/'));
+    assert.equal(g.type, 'trinn');
+    assert.equal(g.terskel_kw, 5);
+  }
+  // Én dag har alt gått over (5,6): de andre må ligge under. Tre høyeste 5,6 + 4,7 + 4,7 = 15.
+  naer(m.grense(naa, kalkMedTopper([5.6, 4.0, 3.0])).kwh, 4.4, 1e-9);
+  // Siste dag i måneden: da gjelder det dagen tåler alene — 3·5 − 4,8 − 4,1 = 6,1, minus reserven
+  const siste = oslo(2026, 11, 30, 17);
+  naer(m.grense(siste, kalkMedTopper([4.8, 4.1, 3.9])).kwh, 5.8, 1e-9);
+  assert.equal(m.grense(siste, kalkMedTopper([4.0, 3.0, 2.5])).kwh, 6.0);        // 8,0 → absolutt grense
+  assert.equal(m.grense(siste, kalkMedTopper([4.0, 3.0, 2.5])).type, 'absolutt');
+  naer(m.grense(siste, kalkMedTopper([4.9, 4.9, 4.8])).kwh, 4.9, 1e-9);
+  // Nest siste dag: to dager igjen kan begge bli blant de tre høyeste — 2·L + 4,0 = 15
+  naer(m.grense(oslo(2026, 11, 29, 17), kalkMedTopper([4.0, 3.0, 2.5])).kwh, 5.2, 1e-9);
   // ingen kalkulator: absolutt grense
   assert.equal(m.grense(naa, null).kwh, 6.0);
-  // ønsket trinn under 5 kW med lave topper: 3·5 − 3 − 3 = 9 → absolutt grense
+  assert.equal(m.grense(naa, null).type, 'absolutt');
+  // ønsket trinn under 5 kW: samme grense, selv om toppene er lave
   const medMaal = new Motor({}, { soner: SONER, maalTrinnKw: 5 });
-  assert.equal(medMaal.grense(naa, kalkMedTopper([3, 3, 3])).kwh, 6.0);
-  // snittet er 1,9 (trinn 0–2): uten mål forsvares 2 kW → 3·2 − 1,9 − 1,9 = 2,2 → laveste grense 3,0
-  assert.equal(m.grense(naa, kalkMedTopper([1.9, 1.9, 1.9])).kwh, 3.0);
-  assert.equal(medMaal.grense(naa, kalkMedTopper([1.9, 1.9, 1.9])).kwh, 6.0);   // med mål 5 kW er det god plass
+  naer(medMaal.grense(naa, kalkMedTopper([3, 3, 3])).kwh, 4.7, 1e-9);
+  // snittet er 1,9 (trinn 0–2): uten mål forsvares 2 kW → 1,7 kWh → laveste grense 3,0
+  const lav = m.grense(naa, kalkMedTopper([1.9, 1.9, 1.9]));
+  assert.equal(lav.kwh, 3.0);
+  assert.equal(lav.type, 'laveste');
+  assert.equal(lav.terskel_kw, 2);
+  naer(medMaal.grense(naa, kalkMedTopper([1.9, 1.9, 1.9])).kwh, 4.7, 1e-9);     // med mål 5 kW forsvares 5
+  // ønsket trinn under 10 kW: 9,7 kWh tåles, så den absolutte grensen gjelder
+  const hoyt = new Motor({}, { soner: SONER, maalTrinnKw: 10 }).grense(naa, kalkMedTopper([3, 3, 3]));
+  assert.deepEqual([hoyt.kwh, hoyt.type, hoyt.terskel_kw], [6.0, 'absolutt', 10]);
+  // «Laveste grense» satt over den absolutte: den absolutte gjelder likevel
+  const omvendt = new Motor({}, { soner: SONER, minTimeKwh: 5, maksTimeKwh: 4 });
+  assert.equal(omvendt.grense(naa, kalkMedTopper([1.9, 1.9, 1.9])).kwh, 4);
+  // Tomme eller ugyldige grenser gir standardene, ikke NaN
+  const tom = new Motor({}, { soner: SONER, minTimeKwh: '', maksTimeKwh: null, reserveToppKwh: 'x' });
+  assert.equal(tom.grense(naa, null).kwh, 6.0);
+  naer(tom.grense(naa, kalkMedTopper([4.0, 3.0, 2.5])).kwh, 5.0, 1e-9);        // uten reserve: selve trinngrensen
 });
 
 test('budsjettet: det som er igjen av timen fordeles på tiden som er igjen', () => {
@@ -122,9 +241,9 @@ test('budsjettet: det som er igjen av timen fordeles på tiden som er igjen', ()
   assert.equal(b.grense, 6);
   assert.equal(b.igjen, 4);
   assert.equal(b.minutter_igjen, 30);
-  assert.equal(b.tillatt_kw, 6);                       // 4 kWh på en halv time = 8 kW, men aldri over grensen
+  assert.equal(b.tillatt_kw, 6);                       // 4 kWh på en halv time = 8 kW, men aldri over den absolutte grensen
   const sent = m.budsjett(oslo(2026, 11, 23, 17, 55), null, 5.5, 4.0);
-  naer(sent.tillatt_kw, 0.5 / 0.25, 1e-9);            // siste kvarter regnes som et kvarter
+  naer(sent.tillatt_kw, 0.5 / 0.125, 1e-9);           // helt på slutten regnes det som om det er 7,5 minutter igjen
   const uten = m.budsjett(oslo(2026, 11, 23, 17, 30), null, null, 4.0);
   assert.equal(uten.usikker, true);
   assert.equal(uten.forbrukt, 2);
@@ -172,12 +291,13 @@ test('gradvis gjenoppvarming: senkede rom slippes ett om gangen', () => {
   const maal = { stue: maaling(20, 0), gang: maaling(18, 0), bad: maaling(24.5, 0) };
   tick(m, oslo(2026, 11, 23, 17, 55), maal, { totalW: 5000, timeKwh: 5.8 });
   assert.deepEqual(Object.keys(m.t.senket).sort(), ['gang', 'stue']);
-  // ny time: 1,4 kW tillatt etter annet forbruk og reserve — rom til begge (1,0 + 0,5), men ikke romslig
-  const foer = tick(m, oslo(2026, 11, 23, 18, 1), maal, { totalW: 1000, timeKwh: 3.25 });
+  // ny time: 3,2 kW tillatt etter annet forbruk og reserve — rom til begge (2,0 + 1,0: rom som
+  // trenger varme, regnes med det ovnen trekker når den står på), men ikke romslig
+  const foer = tick(m, oslo(2026, 11, 23, 18, 1), maal, { totalW: 1000, timeKwh: 1.5 });
   const s1 = Object.fromEntries(foer.soner.map((p) => [p.key, p.handling]));
   assert.equal(s1.stue, 'normal');
   assert.equal(s1.gang, 'senket');
-  const etter = tick(m, oslo(2026, 11, 23, 18, 5), maal, { totalW: 1000, timeKwh: 3.25 });
+  const etter = tick(m, oslo(2026, 11, 23, 18, 5), maal, { totalW: 1000, timeKwh: 1.5 });
   assert.equal(Object.fromEntries(etter.soner.map((p) => [p.key, p.handling])).gang, 'normal');
 });
 
@@ -195,7 +315,7 @@ test('skyggemodus og avslått motor skriver ingenting', () => {
 test('død termostat og manuelt rom røres ikke; settpunkt som alt stemmer skrives ikke', () => {
   const soner = [SONER[0], { ...SONER[1], styrt: false }, SONER[2]];
   const m = new Motor({}, { soner, skygge: false });
-  const b = tick(m, oslo(2026, 11, 23, 12), { stue: maaling(21, 0, 22), gang: maaling(18, 0), bad: { temp: null, settpunkt: null, effektW: null, levende: false } });
+  const b = tick(m, oslo(2026, 11, 23, 12), { stue: maaling(21, 0, 22), gang: maaling(18, 0), bad: { temp: null, settpunkt: null, effektW: null, levende: false } }, { totalW: 1500 });
   const s = Object.fromEntries(b.soner.map((p) => [p.key, p]));
   assert.equal(s.gang.handling, 'manuell');
   assert.equal(s.bad.handling, 'utilgjengelig');
@@ -207,8 +327,8 @@ test('overstyring gjelder til tiden er ute', () => {
   const naa = oslo(2026, 11, 23, 12);
   m.overstyr('stue', 24.5, 60, naa);
   const maal = { stue: maaling(22, 0), gang: maaling(20, 0), bad: maaling(24, 0) };
-  assert.equal(tick(m, naa + 60000, maal).soner.find((p) => p.key === 'stue').settpunkt, 24.5);
-  assert.equal(tick(m, naa + 61 * 60000, maal).soner.find((p) => p.key === 'stue').settpunkt, 22);
+  assert.equal(tick(m, naa + 60000, maal, { totalW: 1500 }).soner.find((p) => p.key === 'stue').settpunkt, 24.5);
+  assert.equal(tick(m, naa + 61 * 60000, maal, { totalW: 1500 }).soner.find((p) => p.key === 'stue').settpunkt, 22);
   assert.deepEqual(m.t.overstyringer, {});
 });
 

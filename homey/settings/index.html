@@ -5,6 +5,9 @@
   <script type="text/javascript" src="/homey.js" data-origin="settings"></script>
   <style>
     .rad { margin-bottom: 14px; }
+    /* En nedtrekksliste med lange valg skal ikke gjøre siden bredere enn skjermen. */
+    select { max-width: 100%; }
+    fieldset { min-width: 0; }
     .hjelp { font-size: 12px; opacity: .7; margin-top: 4px; }
     .skjult { display: none !important; }
     .rom { border: 1px solid rgba(128,128,128,.35); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; }
@@ -26,6 +29,13 @@
     .rutenett label:has(input[type=checkbox]) { font-size: 13px; opacity: 1; display: flex; align-items: center; padding-top: 14px; }
     .avansert { margin: 6px 0 16px; border-top: 1px solid rgba(128,128,128,.25); padding-top: 10px; }
     .avansert > summary { cursor: pointer; font-size: 13px; opacity: .8; margin-bottom: 10px; }
+    .vern { border: 1px solid rgba(128,128,128,.4); border-radius: 10px; padding: 10px 12px; margin: 4px 0 14px; }
+    .vern h3 { margin: 0 0 4px; font-size: 14px; }
+    .statuslinje { font-size: 13px; white-space: pre-line; opacity: .9; margin-bottom: 6px; }
+    .punkter { list-style: none; margin: 8px 0 0; padding: 0; font-size: 13px; }
+    .punkter li { padding: 3px 0 3px 24px; position: relative; }
+    .punkter li::before { position: absolute; left: 2px; content: '✖'; color: #D32F2F; }
+    .punkter li.ok::before { content: '✓'; color: #2E7D32; }
 
     .topp { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
     .topp svg { width: 44px; height: 44px; flex: none; border-radius: 11px; }
@@ -59,7 +69,25 @@
     .sjekk b { display: block; font-size: 14px; }
     .sjekk span.under { font-size: 12px; opacity: .7; }
     .sjekk .pil { margin-left: auto; opacity: .4; }
-    #melding { min-height: 18px; margin: 10px 0; font-size: 13px; text-align: center; }
+    /* Meldingen følger nedre kant av vinduet, så den synes også når knappen som utløste den står langt oppe. */
+    #melding { position: sticky; bottom: 8px; z-index: 5; min-height: 18px; margin: 10px 0; font-size: 13px; text-align: center; pointer-events: none; }
+    #melding:not(:empty) { padding: 8px 12px; border-radius: 10px; background: #323232; color: #fff; box-shadow: 0 2px 10px rgba(0,0,0,.25); }
+    #melding.feil:not(:empty) { background: #B71C1C; }
+    .ugyldig { outline: 2px solid #D32F2F; outline-offset: 1px; }
+    .feltfeil { color: #D32F2F; font-size: 12px; margin: 4px 0 0; }
+    .lagrehjelp:empty { display: none; }
+    .homey-button-primary-full:disabled { opacity: .45; cursor: default; }
+    .npfra { margin-top: 8px; }
+    /* Råd og læringsoversikt */
+    .raad { padding: 8px 0; border-top: 1px solid rgba(128,128,128,.25); }
+    .raad:first-child { border-top: 0; padding-top: 0; }
+    .raad b { display: block; font-size: 13px; }
+    .raad p { margin: 4px 0 0; font-size: 13px; opacity: .85; }
+    .raad button { margin-top: 8px; }
+    .laering h3 { margin: 12px 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; opacity: .7; }
+    .laering h3:first-child { margin-top: 0; }
+    .laering ul { margin: 0; padding-left: 18px; font-size: 13px; opacity: .85; }
+    .laering li { padding: 2px 0; }
 
     /* Hjem: levende kort øverst i oversikten */
     .modus { display: flex; gap: 6px; margin-bottom: 12px; }
@@ -103,7 +131,7 @@
     #veiviser ol { font-size: 14px; padding-left: 22px; margin: 0 0 12px; }
     #veiviser ol li { padding: 5px 0; }
     #veiviser label.felt { display: block; font-size: 12px; font-weight: 600; margin: 10px 0 4px; }
-    #veiviser select, #veiviser input[type=number] { width: 100%; box-sizing: border-box; }
+    #veiviser select, #veiviser input[type=number], #veiviser input[type=date] { width: 100%; box-sizing: border-box; }
     #veiviser .valg { display: block; width: 100%; text-align: left; border: 1px solid rgba(128,128,128,.4); background: transparent; color: inherit; font: inherit; border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; cursor: pointer; }
     #veiviser .valg.valgt { border-color: #1565C0; background: rgba(21,101,192,.12); }
     #veiviser .valg b { display: block; font-size: 14px; }
@@ -135,6 +163,13 @@
     <button data-fane="hjemme">Hjemme og borte</button>
     <button data-fane="enheter">Bereder, bil og lys</button>
   </nav>
+
+  <div class="kort varsel skjult" id="hentefeil">
+    <h2>Noe ble ikke hentet</h2>
+    <div class="tekst" id="hentefeiltekst"></div>
+    <div class="tekst">Det som ikke er hentet, kan ikke lagres. Ingenting er endret.</div>
+    <button class="homey-button-secondary-small" id="hentIgjen" style="margin-top:8px">Prøv igjen</button>
+  </div>
 
   <section class="fane" id="fane-oversikt">
     <div class="kort varsel skjult" id="skyggevarsel">
@@ -171,15 +206,28 @@
       </div>
       <div class="topper" id="h_topper"></div>
     </div>
+    <div class="kort skjult" id="avvikkort">
+      <h2>Avvik</h2>
+      <p class="hjelp">Data som mangler eller ikke kan stemme, og hva appen gjør mens det varer.</p>
+      <div id="avvikliste"></div>
+    </div>
+    <div class="kort skjult" id="raadkort">
+      <h2>Råd</h2>
+      <div id="raadliste"></div>
+    </div>
     <div class="kort">
       <h2>Oppsett</h2>
       <ul class="sjekk" id="sjekkliste"></ul>
       <button class="homey-button-secondary-small" id="aapneVeiviser" style="margin-top:8px">Åpne oppstartsveiviseren</button>
     </div>
     <div class="kort"><h2>Strøm</h2><div class="tekst" id="status">Henter …</div></div>
-    <div class="kort"><h2>Varme</h2><div class="tekst" id="motorstatus">Ingen data ennå. Legg til enheten Energimotor og sett opp rommene.</div></div>
+    <div class="kort"><h2>Varme</h2><div class="tekst" id="motorstatus">Energimotoren har ikke regnet ennå.</div></div>
     <div class="kort"><h2>Spart</h2><div class="tekst" id="spart">Ingen data ennå.</div></div>
     <div class="kort"><h2>Huset</h2><div class="tekst" id="husstatus">Ingen data ennå.</div></div>
+    <div class="kort">
+      <h2>Læringsoversikt</h2>
+      <div class="laering" id="laeringsoversikt"><div class="tekst">Henter …</div></div>
+    </div>
     <div class="kort"><h2>Det appen har lært om rommene</h2><div class="tekst" id="laert">Ingen data ennå.</div></div>
     <div class="kort"><h2>Siste hendelser i læringen</h2><div class="tekst" id="logg">Ingen hendelser ennå.</div></div>
     <div class="kort">
@@ -224,6 +272,18 @@
       <select class="homey-form-select" id="sikringstrinn"></select>
     </div>
     <div class="homey-form-group rad">
+      <label class="homey-form-label" for="prisomraade">Prisområde</label>
+      <select class="homey-form-select" id="prisomraade">
+        <option value="">Automatisk (fra nettselskapet)</option>
+        <option value="NO1">NO1 – Østlandet</option>
+        <option value="NO2">NO2 – Sørlandet</option>
+        <option value="NO3">NO3 – Midt-Norge</option>
+        <option value="NO4">NO4 – Nord-Norge</option>
+        <option value="NO5">NO5 – Vestlandet</option>
+      </select>
+      <p class="hjelp" id="prisomraadeHjelp">Spotprisen hentes for dette området. Velg selv hvis du bruker «Egendefinert», eller hvis nettselskapet dekker flere prisområder.</p>
+    </div>
+    <div class="homey-form-group rad">
       <label class="homey-form-label" for="boligtype">Boligtype</label>
       <select class="homey-form-select" id="boligtype">
         <option value="bolig">Bolig</option>
@@ -235,15 +295,12 @@
       <label class="homey-form-checkbox">
         <input class="homey-form-checkbox-input" type="checkbox" id="harNorgespris" />
         <span class="homey-form-checkbox-checkmark"></span>
-        <span class="homey-form-checkbox-text">Jeg har Norgespris (2026)</span>
+        <span class="homey-form-checkbox-text" id="npForsteTekst">Jeg har Norgespris (2026)</span>
       </label>
-      <p class="hjelp">Gjelder ut 2026. Fra 2027 bestilles Norgespris for ett år om gangen på Elhub Min side.</p>
+      <p class="hjelp" id="npForsteHjelp">Gjelder ut 2026. Fra 2027 bestilles Norgespris for ett år om gangen på Elhub Min side.</p>
     </div>
-    <div class="homey-form-group rad">
-      <label class="homey-form-label" for="norgespris2027">Norgespris 2027 — avtalen gjelder fra</label>
-      <input class="homey-form-input" id="norgespris2027" type="date" min="2027-01-01" max="2027-12-31" />
-      <p class="hjelp">La stå tomt til du har bestilt. Uten avtale regnes det strømstøtte fra 1. januar 2027. Bestiller du 5.–14. januar, gjelder avtalen fra 1. januar. Satsen for 2027 legges inn i appen når den er vedtatt; til da vises beløpene som ukjente.</p>
-    </div>
+    <div id="npAar"></div>
+    <div class="kort varsel skjult" id="npVarsel"><div class="tekst" id="npVarselTekst"></div></div>
     <div class="homey-form-group rad">
       <label class="homey-form-label">Månedens tre høyeste topper før appen begynte å måle (kW)</label>
       <div class="rutenett" style="grid-template-columns: 1fr 1fr 1fr">
@@ -276,7 +333,8 @@
     </div>
   </details>
 
-    <button id="lagre" class="homey-button-primary-full">Lagre strøm</button>
+    <button id="lagre" class="homey-button-primary-full" disabled>Lagre strøm</button>
+    <p class="hjelp lagrehjelp" data-del="strom">Henter …</p>
   </section>
 
   <section class="fane skjult" id="fane-varme">
@@ -320,7 +378,7 @@
         <span class="homey-form-checkbox-checkmark"></span>
         <span class="homey-form-checkbox-text">Lær av mine justeringer på termostaten</span>
       </label>
-      <p class="hjelp">Skrur du på en termostat selv, holdes det i noen timer. Gjør du den samme justeringen tre ganger på to forskjellige dager, blir den fast for dag eller natt i det rommet.</p>
+      <p class="hjelp">Gjør du den samme justeringen tre ganger på to forskjellige dager, blir den fast for dag eller natt i det rommet (høyst 2 °C). Virker bare når «Hold det jeg setter på termostaten selv» er på.</p>
     </div>
     <div class="homey-form-group rad">
       <label class="homey-form-checkbox">
@@ -333,7 +391,7 @@
     <div class="homey-form-group rad">
       <label class="homey-form-label" for="m_ute">Utetemperatur</label>
       <select class="homey-form-select" id="m_ute"></select>
-      <p class="hjelp">Uten sensor brukes værvarselet fra Yr.</p>
+      <p class="hjelp">Uten sensor brukes værvarselet. Værdata: basert på data fra Meteorologisk institutt (MET Norway), lisens CC BY 4.0.</p>
     </div>
     <div class="homey-form-group rad">
       <label class="homey-form-label" for="m_vind">Vindmåler</label>
@@ -361,7 +419,8 @@
     </div>
   </fieldset>
 
-    <button id="lagreMotor" class="homey-button-primary-full">Lagre varme</button>
+    <button id="lagreMotor" class="homey-button-primary-full" disabled>Lagre varme</button>
+    <p class="hjelp lagrehjelp" data-del="varme">Henter …</p>
   </section>
 
   <section class="fane skjult" id="fane-hjemme">
@@ -438,7 +497,8 @@
     </div>
   </fieldset>
 
-    <button id="lagreHus" class="homey-button-primary-full">Lagre</button>
+    <button id="lagreHus" class="homey-button-primary-full" disabled>Lagre</button>
+    <p class="hjelp lagrehjelp" data-del="hus">Henter …</p>
   </section>
 
   <section class="fane skjult" id="fane-enheter">
@@ -448,11 +508,15 @@
     <div class="homey-form-group rad">
       <label class="homey-form-label" for="v_bryter">Relé</label>
       <select class="homey-form-select" id="v_bryter"></select>
-      <p class="hjelp">Har releet effektmåling, oppdager appen når termostaten kobler ut. Det bekrefter også legionellasikringen, forutsatt at termostaten står på 65–70 °C.</p>
+      <p class="hjelp">Velg et relé med effektmåling. Da ser appen når elementet trekker strøm, og når berederens termostat kobler ut. Appen måler ikke vanntemperaturen: det er berederens egen termostat som holder vannet varmt, og den skal ikke stilles ned for å spare strøm.</p>
+    </div>
+    <div class="homey-form-group rad">
+      <label class="homey-form-label">Nå</label>
+      <div class="statuslinje" id="v_status">Velg berederens relé først.</div>
     </div>
     <div class="homey-form-group rad">
       <label class="homey-form-label">Overstyr nå</label>
-      <div class="tekst" id="v_overstyrt">Ikke overstyrt.</div>
+      <div class="statuslinje" id="v_overstyrt">Ikke overstyrt.</div>
       <div class="rutenett">
         <button class="homey-button-secondary-small" data-bereder='{"handling":"paa","timer":2}'>På i 2 timer</button>
         <button class="homey-button-secondary-small" data-bereder='{"handling":"paa","timer":6}'>På i 6 timer</button>
@@ -471,7 +535,36 @@
     </div>
     <div class="homey-form-group rad">
       <label class="homey-form-checkbox"><input class="homey-form-checkbox-input" type="checkbox" id="v_prisstyring" /><span class="homey-form-checkbox-checkmark"></span><span class="homey-form-checkbox-text">Appen styrer berederen</span></label>
+      <p class="hjelp">På: releet står på hele tiden, og berederens egen termostat styrer — til alt i ruta under er bekreftet. Først da flytter appen oppvarmingen til natt og billige timer. Av: appen rører ikke releet. Skal berederen tappes eller repareres, slår du av her først.</p>
     </div>
+
+    <div class="vern">
+      <h3>Før appen får slå berederen av</h3>
+      <p class="hjelp">Å flytte oppvarmingen betyr at berederen står avslått det meste av døgnet. Appen gjør det bare når alt under er på plass. Til da står releet på, og du taper ingenting annet enn selve flyttingen: effektgrensen holdes fortsatt, fordi appen regner med det berederen trekker.</p>
+      <p class="hjelp"><b>Vit dette før du velger.</b> Appen måler ikke vanntemperaturen. Når oppvarmingen flyttes, varmes tanken helt opp én gang i døgnet. Tappes den om morgenen, blir den ikke varmet opp igjen før i neste vindu, med mindre du overstyrer. Det er ikke funnet noe offentlig råd som sier at dette er trygt. Folkehelseinstituttet råder til termostat på minst 70 °C og til å holde varmtvannet varmt (minst 60 °C). En seniorrådgiver der sa til NRK i 2022 at det å slå berederen av «i noen timer» ikke er nok til at legionella vokser, så lenge den holder rundt 70 °C store deler av døgnet og raskt varmes opp igjen. Helsedirektoratets veileder (for virksomheter og eiendommer med interne vannfordelingsnett, ikke private hjem) anbefaler at vannet ut fra berederen ikke er under 55 °C i mer enn 20 minutter per dag. Appen kan ikke vise at noe av dette blir fulgt når den flytter oppvarmingen. Står releet på, varmer berederens egen termostat opp igjen med en gang.</p>
+      <div class="rutenett">
+        <div><label for="v_termostatC">Termostaten på berederen står på (°C)</label><input class="homey-form-input" id="v_termostatC" type="number" min="40" max="95" step="1" placeholder="les av på berederen" /></div>
+        <div><label for="v_nominellKw">Berederens effekt (kW)</label><input class="homey-form-input" id="v_nominellKw" type="number" min="0.5" max="6" step="0.1" /></div>
+      </div>
+      <p class="hjelp">Folkehelseinstituttet anbefaler minst 70 °C på termostaten. Står den lavere, må den stilles opp på berederen før appen får flytte oppvarmingen. Er du usikker på hvordan, spør en rørlegger eller elektriker.</p>
+      <div class="homey-form-group rad">
+        <label class="homey-form-checkbox"><input class="homey-form-checkbox-input" type="checkbox" id="v_fastMontert" /><span class="homey-form-checkbox-checkmark"></span><span class="homey-form-checkbox-text">Releet er fast montert av elektriker og beregnet for berederens effekt</span></label>
+        <p class="hjelp">DSB fraråder smartplugger og andre løse adaptere til varmtvannsbereder. Styringen skal være en del av den faste installasjonen.</p>
+      </div>
+      <div class="homey-form-group rad">
+        <label class="homey-form-label" for="v_utfallSikring">Hvis Homey eller appen stopper mens berederen er av</label>
+        <select class="homey-form-select" id="v_utfallSikring">
+          <option value="">Ikke avklart</option>
+          <option value="auto_paa">Releet slår seg på av seg selv</option>
+          <option value="ingen">Releet har ingen slik sikring</option>
+        </select>
+        <p class="hjelp">Appen slår releet på når den stoppes på vanlig måte. Ved strømbrudd eller feil på Homey rekker den ikke det, og da må releet klare seg selv. Mange releer kan stilles til å slå seg på igjen selv etter en viss tid («auto på» / tidsbryter), og til å stå på etter strømbrudd. Velg bare det første svaret når releet faktisk er stilt slik — appen kan ikke kontrollere det. Har releet ingen slik sikring, flytter ikke appen oppvarmingen: da står berederen på, og dens egen termostat styrer.</p>
+      </div>
+      <ul class="punkter" id="v_punkter"></ul>
+      <p class="hjelp" id="v_byttet"></p>
+    </div>
+
+    <p class="hjelp"><b>Når appen flytter oppvarmingen:</b> berederen varmes helt opp én gang i døgnet, også når huset står tomt og på ferie. En oppvarming som er startet, avbrytes aldri. Har ikke appen sett termostaten koble ut på 36 timer, blir releet stående på til det skjer, uansett pris og effekt. Dette er faste regler som ikke kan stilles.</p>
     <div class="homey-form-group rad">
       <label class="homey-form-checkbox"><input class="homey-form-checkbox-input" type="checkbox" id="v_folgSpotpris" /><span class="homey-form-checkbox-checkmark"></span><span class="homey-form-checkbox-text">Velg de billigste timene (spotpris) i stedet for hele vinduet</span></label>
     </div>
@@ -480,29 +573,17 @@
       <select class="homey-form-select" id="v_borteModus">
         <option value="paa">Stå på hele tiden — termostaten i berederen styrer</option>
         <option value="vindu">Varm som ellers, i vinduet</option>
-        <option value="hvil">Slå av til dere kommer hjem</option>
       </select>
-      <p class="hjelp">«Stå på hele tiden» gir alltid varmt vann når dere kommer, og berederen holder seg varm nok til å være legionellasikker. Den bruker bare strøm til å dekke varmetapet.</p>
-    </div>
-    <div class="homey-form-group rad">
-      <label class="homey-form-checkbox"><input class="homey-form-checkbox-input" type="checkbox" id="v_ferieHvil" /><span class="homey-form-checkbox-checkmark"></span><span class="homey-form-checkbox-text">På ferie: la berederen hvile</span></label>
-      <p class="hjelp">Gjelder når huset regnes som på ferie. Vannet varmes igjen tre timer før dere er ventet hjem, og uansett før legionellafristen.</p>
+      <p class="hjelp">«Stå på hele tiden» gir varmt vann når dere kommer, og bruker bare strøm til å dekke varmetapet. Berederen slås ikke av i dagevis, heller ikke på ferie: Helsedirektoratet nevner varmtvannstanker som holdes under 65–70 °C for å spare energi, som et sted legionella kan trives. Har huset stått tomt i en uke eller mer, bør kranene skylles godt når dere kommer hjem.</p>
     </div>
     <div class="homey-form-group rad">
       <label class="homey-form-checkbox"><input class="homey-form-checkbox-input" type="checkbox" id="v_fristSjekk" /><span class="homey-form-checkbox-checkmark"></span><span class="homey-form-checkbox-text">Sørg for at vannet er varmt til «Ferdig innen»</span></label>
-      <p class="hjelp">Rekker ikke berederen å bli ferdig, varmer den uansett pris og effekt. Hver morgen sjekkes det at vannet ble varmt, og du får et varsel hvis ikke. En oppvarming som er startet, avbrytes aldri: releet slås først av når berederens egen termostat har koblet ut, også om det er etter fristen.</p>
-    </div>
-    <div class="homey-form-group rad">
-      <label class="homey-form-checkbox"><input class="homey-form-checkbox-input" type="checkbox" id="v_legionellaAktiv" /><span class="homey-form-checkbox-checkmark"></span><span class="homey-form-checkbox-text">Legionellasikring</span></label>
-      <p class="hjelp">Vannet varmes til termostaten kobler ut minst så ofte som «Varm minst hver», og tvinges etter «Tving etter». Forutsetter at berederens termostat står på 65–70 °C.</p>
+      <p class="hjelp">Rekker ikke berederen å bli ferdig, varmer den uansett pris og effekt. Hver morgen sjekkes det at termostaten koblet ut i løpet av natta, og du får et varsel hvis ikke.</p>
     </div>
     <div class="rutenett">
       <div><label for="v_vinduStart">Vinduet åpner</label><input class="homey-form-input" id="v_vinduStart" type="time" /></div>
       <div><label for="v_klarInnen">Ferdig innen</label><input class="homey-form-input" id="v_klarInnen" type="time" /></div>
       <div><label for="v_billigsteTimer">Antall billigste timer</label><input class="homey-form-input" id="v_billigsteTimer" type="number" min="1" max="12" step="1" /></div>
-      <div><label for="v_nominellKw">Effekt (kW)</label><input class="homey-form-input" id="v_nominellKw" type="number" min="0.5" max="6" step="0.1" /></div>
-      <div><label for="v_intervallDager">Varm minst hver (dager)</label><input class="homey-form-input" id="v_intervallDager" type="number" min="1" max="7" step="1" /></div>
-      <div><label for="v_maksDager">Tving etter (dager)</label><input class="homey-form-input" id="v_maksDager" type="number" min="2" max="14" step="1" /></div>
     </div>
   </fieldset>
 
@@ -556,6 +637,10 @@
     <div class="homey-form-group rad">
       <label class="homey-form-checkbox"><input class="homey-form-checkbox-input" type="checkbox" id="l_kunNatt" /><span class="homey-form-checkbox-checkmark"></span><span class="homey-form-checkbox-text">Lad bare om natten</span></label>
     </div>
+    <div class="homey-form-group rad">
+      <label class="homey-form-checkbox"><input class="homey-form-checkbox-input" type="checkbox" id="l_delAvTimen" /><span class="homey-form-checkbox-checkmark"></span><span class="homey-form-checkbox-text">Lad en del av timen</span></label>
+      <p class="hjelp">For en lader som ikke får plass som jevn effekt, typisk en som bare kan slås av og på. Har timen energi igjen, lader bilen en økt mot slutten av timen i stedet for å vente på en time med plass til hele ladeeffekten. En økt varer minst 10 minutter (5 når batteriet er under «Lad minst til»), og stopper før timeskiftet når neste time ikke har plass til å lade hele timen. Laderen slås da på og av omtrent én gang i timen, så laderen og bilen må tåle det. Varmen viker ikke for slike økter, og timegrensen holdes som før. Av til du slår det på.</p>
+    </div>
     <details class="avansert">
       <summary>Trinn, faser, batterigrenser og nattvindu</summary>
       <div class="rutenett">
@@ -578,7 +663,8 @@
     <button id="nyLysregel" class="homey-button-secondary-full">Legg til lysregel</button>
   </fieldset>
 
-    <button id="lagreHus2" class="homey-button-primary-full">Lagre</button>
+    <button id="lagreHus2" class="homey-button-primary-full" disabled>Lagre</button>
+    <p class="hjelp lagrehjelp" data-del="hus">Henter …</p>
   </section>
 
   <div id="melding"></div>
@@ -594,7 +680,7 @@
   </div>
 
   <script type="text/javascript">
-    const FELT = ['maalerEnhet', 'effektKapabilitet', 'energiKapabilitet', 'nettselskap', 'sikringstrinn', 'boligtype',
+    const FELT = ['maalerEnhet', 'effektKapabilitet', 'energiKapabilitet', 'nettselskap', 'sikringstrinn', 'prisomraade', 'boligtype',
       'harNorgespris', 'varselTerskelKw', 'energileddDagEksMva', 'energileddNattEksMva', 'egneTrinn'];
     const el = (id) => document.getElementById(id);
 
@@ -602,11 +688,137 @@
     const tilstand = { maaler: false, nett: false, rom: 0, personer: 0, skygge: null };
     let meldingTid = null;
 
-    function meld(t) {
+    function meld(t, feil) {
       el('melding').textContent = t;
+      el('melding').classList.toggle('feil', Boolean(feil));
       clearTimeout(meldingTid);
-      meldingTid = setTimeout(() => { el('melding').textContent = ''; }, 5000);
+      meldingTid = setTimeout(() => { el('melding').textContent = ''; }, feil ? 9000 : 5000);
     }
+
+    // ---------------- Henting ----------------
+    // Hver del av skjemaet (Strøm, Varme, Huset) lagres bare når alt den bygger på, er hentet.
+    // Feiler en henting, står lagreknappen av til «Prøv igjen» har gått gjennom. Ellers ville tomme
+    // lister og standardverdier blitt lagret over det som står i appen.
+    const DELER = { strom: ['lagre'], varme: ['lagreMotor'], hus: ['lagreHus', 'lagreHus2'] };
+    const hentinger = {};       // navn → {deler, hva, status: 'henter' | 'ok' | 'feil', melding, data, start()}
+    // Innstillingene slik de sist ble hentet eller lagret. Et felt som ikke er rørt, lagres herfra.
+    const lastet = { strom: null, varme: null, hus: null };
+    const data = (navn) => (hentinger[navn] ? hentinger[navn].data : null);
+    const klar = (del) => Boolean(lastet[del]) && Object.values(hentinger).filter((h) => h.deler.includes(del)).every((h) => h.status === 'ok');
+
+    function visHenting() {
+      const feilet = Object.values(hentinger).filter((h) => h.status === 'feil');
+      el('hentefeil').classList.toggle('skjult', !feilet.length);
+      el('hentefeiltekst').textContent = feilet.map((h) => `Fikk ikke hentet ${h.hva}: ${h.melding}`).join('\n');
+      for (const [del, knapper] of Object.entries(DELER)) {
+        const ok = klar(del);
+        for (const id of knapper) el(id).disabled = !ok;
+        const tekst = ok ? '' : feilet.some((h) => h.deler.includes(del)) ? 'Kan ikke lagres før alt er hentet. Trykk «Prøv igjen» øverst på siden.' : 'Henter …';
+        document.querySelectorAll(`.lagrehjelp[data-del="${del}"]`).forEach((p) => { p.textContent = tekst; });
+      }
+    }
+
+    /** Svaret må være en liste, eller et objekt. Alt annet regnes som at hentingen mislyktes. */
+    const somListe = (svar) => { if (!Array.isArray(svar)) throw new Error('uventet svar'); return svar; };
+    const somObjekt = (svar) => { if (!svar || typeof svar !== 'object' || Array.isArray(svar)) throw new Error('uventet svar'); return svar; };
+
+    /**
+     * Hent `/navn`. `mottak` fyller skjemaet; kaster den, regnes hentingen som mislykket.
+     * `etter` kalles etter hvert forsøk, enten det gikk eller ikke.
+     */
+    function hent(Homey, navn, deler, hva, mottak, etter) {
+      const h = { deler, hva, status: 'henter', melding: '', data: null };
+      hentinger[navn] = h;
+      h.start = () => {
+        h.status = 'henter'; h.data = null; visHenting();
+        Homey.api('GET', `/${navn}`, null, (feil, svar) => {
+          if (!feil && (svar === null || svar === undefined)) feil = new Error('tomt svar');
+          if (!feil) { h.data = svar; try { mottak(svar); } catch (e) { feil = e; } }
+          if (feil) h.data = null;
+          h.status = feil ? 'feil' : 'ok';
+          h.melding = feil ? (feil.message || String(feil)) : '';
+          visHenting();
+          if (etter) etter();
+        });
+      };
+      h.start();
+    }
+
+    // ---------------- Urørte felt ----------------
+    // Et felt som står slik det ble vist da innstillingene ble hentet, lagres med verdien som ble
+    // hentet. Da endrer ikke en lagring noe brukeren ikke har rørt — heller ikke et lagret valg som
+    // skjemaet ikke kan vise.
+    const vist = new WeakMap();
+    const feltverdi = (e) => (e.type === 'checkbox' ? e.checked : e.value);
+    const merk = (...felt) => { for (const e of felt) vist.set(e, feltverdi(e)); };
+    const merkAlle = (rot) => merk(...rot.querySelectorAll('input, select'));
+    const rort = (e) => !vist.has(e) || vist.get(e) !== feltverdi(e);
+
+    // ---------------- Tallfelt ----------------
+    const medKomma = (v) => String(v).replace('.', ',');
+    /** Det et tallfelt må inneholde, sagt med grensene som står på feltet. */
+    function tallkrav(e) {
+      const min = e.min !== '' ? medKomma(e.min) : null;
+      const max = e.max !== '' ? medKomma(e.max) : null;
+      return min !== null && max !== null ? `Skriv et tall mellom ${min} og ${max}.` : min !== null ? `Skriv et tall som er minst ${min}.` : max !== null ? `Skriv et tall som er høyst ${max}.` : 'Skriv et tall.';
+    }
+    /** Kan innholdet i tallfeltet lagres? Et tomt felt godtas bare der det har en mening (`tomtOk`). */
+    function tallOk(e, tomtOk) {
+      if (e.validity && e.validity.badInput) return false;
+      if (e.value === '') return Boolean(tomtOk);
+      const n = Number(e.value);
+      return Number.isFinite(n) && (e.min === '' || n >= Number(e.min)) && (e.max === '' || n <= Number(e.max));
+    }
+    function fjernFeltfeil(e) {
+      e.classList.remove('ugyldig');
+      const neste = e.nextElementSibling;
+      if (neste && neste.classList.contains('feltfeil')) neste.remove();
+    }
+    function visFeltfeil(e, t) {
+      fjernFeltfeil(e);
+      e.classList.add('ugyldig');
+      const p = document.createElement('p');
+      p.className = 'feltfeil';
+      p.textContent = t;
+      e.insertAdjacentElement('afterend', p);
+    }
+    /** Vis feilen ved feltet, og før brukeren dit: åpne det som er slått sammen, og sett markøren i feltet. */
+    function pekPaa(e, t) {
+      visFeltfeil(e, t);
+      for (let n = e.parentElement; n; n = n.parentElement) if (n.tagName === 'DETAILS') n.open = true;
+      e.focus();
+      if (e.scrollIntoView) e.scrollIntoView({ block: 'center' });
+    }
+    /** Navnet brukeren kjenner feltet på: ledeteksten, med rommet foran når feltet står i et rom. */
+    function feltnavn(e) {
+      const etikett = (e.labels && e.labels[0]) || (e.parentElement && e.parentElement.querySelector('label'));
+      const navn = etikett ? etikett.textContent.trim() : (e.placeholder || 'Feltet');
+      const boks = e.closest('details.rom');
+      return boks ? `${boks.querySelector('summary b').textContent} – ${navn}` : navn;
+    }
+    /**
+     * Sjekk tallfeltene før en lagring. Bare felt som er endret sjekkes, så det som alt er lagret
+     * ikke stopper en lagring av noe annet. `alltid` peker ut feltene som sjekkes uansett, og
+     * `tomtOk` de som kan stå tomme. Feilene vises ved feltene. Returnerer true når alt kan lagres.
+     */
+    function tallfeltOk(felt, { alltid = () => false, tomtOk = () => false } = {}) {
+      const feil = [];
+      for (const e of felt) {
+        fjernFeltfeil(e);
+        if (!alltid(e) && !rort(e)) continue;
+        if (tallOk(e, tomtOk(e))) continue;
+        visFeltfeil(e, tallkrav(e));
+        feil.push(e);
+      }
+      if (!feil.length) return true;
+      const forste = feil[0];
+      pekPaa(forste, tallkrav(forste));
+      const krav = tallkrav(forste);
+      meld(`Ikke lagret. ${feltnavn(forste)}: ${krav[0].toLowerCase()}${krav.slice(1, -1)}${feil.length > 1 ? ` (og ${feil.length - 1} felt til)` : ''}.`, true);
+      return false;
+    }
+    // Feilmerkingen forsvinner når feltet rettes.
+    for (const hendelse of ['input', 'change']) document.addEventListener(hendelse, (h) => { if (h.target.classList && h.target.classList.contains('ugyldig')) fjernFeltfeil(h.target); });
 
     function visFane(navn) {
       if (!el(`fane-${navn}`)) navn = 'oversikt';
@@ -633,10 +845,17 @@
     let enheter = [];
     let selskap = [];
 
-    function fyll(select, valg, valgt, tomt) {
+    const UKJENT_VALG = 'Lagret valg som ikke finnes nå';
+
+    /**
+     * Fyll en nedtrekksliste. Et lagret valg som ikke er i lista (enheten er fjernet, eller svarer
+     * ikke akkurat nå) legges til og vises, så det ikke byttes ut med noe annet når skjemaet lagres.
+     */
+    function fyll(select, valg, valgt, tomt, ukjent = UKJENT_VALG) {
       select.innerHTML = '';
       if (tomt !== undefined) select.add(new Option(tomt, ''));
       for (const v of valg) select.add(new Option(v.navn, v.id));
+      if (valgt && !valg.some((v) => v.id === valgt)) select.add(new Option(ukjent, valgt));
       select.value = valgt || '';
     }
 
@@ -644,10 +863,15 @@
       const enhet = enheter.find((e) => e.id === el('maalerEnhet').value);
       const kap = enhet ? enhet.kapabiliteter : [];
       const med = (prefiks) => kap.filter((k) => k.id.startsWith(prefiks)).map((k) => ({ id: k.id, navn: `${k.id} (${k.verdi === null ? '–' : k.verdi})` }));
-      const effekt = med('measure_power');
-      const energi = med('meter_power');
-      fyll(el('effektKapabilitet'), effekt, innst.effektKapabilitet || (effekt[0] && effekt[0].id), 'Ingen');
-      fyll(el('energiKapabilitet'), energi, innst.energiKapabilitet || (energi[0] && energi[0].id), 'Ingen');
+      // Er ingenting lagret for måleren, foreslås det første registeret. null er «Ingen», valgt med vilje.
+      const sett = (felt, liste) => {
+        const lagret = innst[felt] !== undefined;
+        fyll(el(felt), liste, lagret ? innst[felt] : (liste[0] && liste[0].id), 'Ingen');
+        // Et forslag er ikke lagret: det regnes som endret, så det blir med når skjemaet lagres.
+        if (lagret) merk(el(felt)); else vist.delete(el(felt));
+      };
+      sett('effektKapabilitet', med('measure_power'));
+      sett('energiKapabilitet', med('meter_power'));
     }
 
     function visSikring(valgt) {
@@ -657,14 +881,17 @@
       fyll(el('sikringstrinn'), rader, valgt, 'Velg …');
     }
 
+    /** Status lot seg ikke hente: si det, i stedet for «Henter …» eller tall som ikke lenger stemmer. Oversikten prøver igjen selv. */
+    const ikkeHentet = (e) => { e.textContent = 'Fikk ikke hentet status. Prøver igjen om et halvt minutt.'; };
+
     function visStatus(Homey) {
       Homey.api('GET', '/status', null, (feil, s) => {
-        if (feil || !s) return;
+        if (feil || !s || !s.nettleie) return ikkeHentet(el('status'));
         const linjer = [
           `${s.nettselskap} · ${s.prisomraade} · tariff ${s.nettleie.tariff} (dag er ${s.nettleie.dag_periode})`,
           ...(s.nettleie.neste_tariff ? [`Ny nettleie fra ${s.nettleie.neste_tariff.gyldig_fra.split('-').reverse().join('.')}: dag ${s.nettleie.neste_tariff.dag_periode}`] : []),
           `Kapasitetstrinn: ${s.nettleie.kapasitetstrinn} (${s.nettleie.kapasitetsledd ?? '?'} kr/mnd), snitt ${s.nettleie.snitt_topp_kw} kW`,
-          ...(s.maaler ? [`Måler: ${s.maaler.effekt_w ?? '–'} W nå · register ${s.maaler.register_kwh ?? '–'} kWh${s.maaler.register_endret ? ` (sist endret ${new Date(s.maaler.register_endret).toLocaleTimeString('no', { hour: '2-digit', minute: '2-digit' })})` : ''} · regner fra ${s.maaler.kilde === 'register' ? 'registeret' : s.maaler.kilde === 'effekt' ? 'effekten' : 'ingenting — ingen verdier'}`] : []),
+          ...(s.maaler ? [`Måler: ${s.maaler.effekt_w ?? '–'} W nå · register ${s.maaler.register_kwh ?? '–'} kWh${s.maaler.register_endret ? ` (sist endret ${klokkeslett(s.maaler.register_endret)})` : ''} · regner fra ${s.maaler.kilde === 'register' ? 'registeret' : s.maaler.kilde === 'effekt' ? 'effekten' : 'ingenting — ingen verdier'}`] : []),
           `Topper: ${s.nettleie.topper.length ? s.nettleie.topper.map((x) => `${x.kw} kW${x.start ? ' (lagt inn)' : ''}`).join(' · ') : 'ingen ennå'}`,
           `Total strømpris nå: ${s.pris.total ?? '–'} kr/kWh`,
           `Denne måneden: ${s.maaned.kwh} kWh, ${s.maaned.kostnad_kr} kr`,
@@ -682,48 +909,61 @@
     let effektmaalere = [];
     let tempfolere = [];
     const M_TEKST = ['dagStart', 'nattStart'];
+    // Det en romtermostat kan stå på. Samme grenser som appen selv lagrer etter (kobling/motor.js).
+    const ROMTEMP_MIN = 5;
+    const ROMTEMP_MAKS = 35;
     const TYPER = [['panel', 'Panelovn'], ['gulv', 'Gulvvarme'], ['vannbaaren', 'Vannbåren / oljefyr'], ['varmepumpe', 'Varmepumpe']];
     const PROFILER = [['fellesrom', 'Dag og natt'], ['konstant', 'Samme hele døgnet'], ['sjelden', 'Sjelden brukt']];
     let rom = [];
 
-    const valg = (liste, valgt) => liste.map(([id, navn]) => `<option value="${id}"${id === valgt ? ' selected' : ''}>${navn}</option>`).join('');
-    const tekst = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    // Navn på enheter, soner, brukere og variabler kommer fra Homey og settes aldri rett inn i HTML.
+    const tekst = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const valg = (liste, valgt) => liste.map(([id, navn]) => `<option value="${tekst(id)}"${id === valgt ? ' selected' : ''}>${tekst(navn)}</option>`).join('');
 
     /** Hvor rommets temperatur kan leses fra: termostatene i rommet, snittet av dem, eller en annen føler. */
     function tempvalg(r) {
       const ider = r.termostater || [];
-      const ut = ider.map((id, n) => [id, tekst((r.termostatnavn || [])[n] || `Termostat ${n + 1}`)]);
+      const ut = ider.map((id, n) => [id, (r.termostatnavn || [])[n] || `Termostat ${n + 1}`]);
       if (ider.length > 1) ut.push(['snitt', 'Snittet av termostatene']);
-      for (const f of tempfolere) if (!ider.includes(f.id)) ut.push([f.id, `${tekst(f.navn)}${Number.isFinite(f.verdi) ? ` (${f.verdi} °C)` : ''}`]);
+      for (const f of tempfolere) if (!ider.includes(f.id)) ut.push([f.id, `${f.navn}${Number.isFinite(f.verdi) ? ` (${f.verdi} °C)` : ''}`]);
       if (r.temp && r.temp.enhet && !ut.some(([id]) => id === r.temp.enhet)) ut.push([r.temp.enhet, 'Valgt føler (finnes ikke lenger)']);
       return ut;
     }
 
     /** Avkrysningsliste i en boks som ruller. De valgte står øverst. (Flervalgs-<select> tegnes feil i Homey-appen.) */
     function flervalg(felt, kap, liste, valgte) {
-      const erValgt = (id) => (valgte || []).some((a) => a.enhet === id);
-      if (!liste.length) return '<p class="hjelp">Ingen slike enheter funnet i Homey.</p>';
-      const sortert = liste.slice().sort((a, b) => Number(erValgt(b.id)) - Number(erValgt(a.id)));
-      return `<div class="flervalg" data-flervalg="${felt}" data-kap="${kap}">${sortert.map((k) => `<label><input type="checkbox" value="${k.id}"${erValgt(k.id) ? ' checked' : ''} /> ${tekst(k.navn)}</label>`).join('')}</div>`;
+      const erValgt = (id) => (valgte || []).some((a) => a && a.enhet === id);
+      // Et lagret valg som ikke er i lista (enheten er fjernet eller svarer ikke nå) vises, så det kan ses og fjernes.
+      const alle = liste.concat((valgte || []).filter((a) => a && a.enhet && !liste.some((k) => k.id === a.enhet)).map((a) => ({ id: a.enhet, navn: UKJENT_VALG })));
+      if (!alle.length) return '<p class="hjelp">Ingen slike enheter funnet i Homey.</p>';
+      const sortert = alle.slice().sort((a, b) => Number(erValgt(b.id)) - Number(erValgt(a.id)));
+      return `<div class="flervalg" data-flervalg="${felt}" data-kap="${kap}">${sortert.map((k) => `<label><input type="checkbox" value="${tekst(k.id)}"${erValgt(k.id) ? ' checked' : ''} /> ${tekst(k.navn)}</label>`).join('')}</div>`;
     }
 
     function tegnRom() {
       tilstand.rom = rom.length; visSjekkliste();
+      // Rommene som står åpne, og feltet det skrives i, er de samme etter at lista er tegnet på nytt.
+      const aapne = new Set([...document.querySelectorAll('#rom details[open]')].map((d) => d.dataset.key));
+      const aktivt = document.activeElement && document.activeElement.closest ? document.activeElement : null;
+      const fokus = aktivt && aktivt.closest('#rom details.rom') ? { key: aktivt.closest('details.rom').dataset.key, velger: feltvelger(aktivt) } : null;
+      // Et tall som er halvveis skrevet (og derfor ikke ført inn av lesRom) skal ikke forsvinne.
+      const uferdige = [...document.querySelectorAll('#rom details.rom input[type=number]')].filter(rort)
+        .map((e) => ({ key: e.closest('details.rom').dataset.key, velger: feltvelger(e), verdi: e.value }));
       el('rom').innerHTML = rom.map((r, n) => `
-        <details class="rom" data-n="${n}">
-          <summary><b>${tekst(r.navn)}</b><span>${r.dag ?? 21} / ${r.natt ?? 19} °C · prioritet ${r.prio ?? 3}${r.aktiv === false ? ' · ikke med' : ''}</span></summary>
+        <details class="rom" data-n="${n}" data-key="${tekst(r.key)}"${aapne.has(String(r.key)) ? ' open' : ''}>
+          <summary><b>${tekst(r.navn)}</b><span>${tekst(r.dag ?? 21)} / ${tekst(r.natt ?? 19)} °C · prioritet ${tekst(r.prio ?? 3)}${r.aktiv === false ? ' · ikke med' : ''}</span></summary>
           <p class="hjelp">${tekst((r.termostatnavn || []).join(', ') || `${(r.termostater || []).length} termostat(er)`)}</p>
           <div class="rutenett">
-            <div><label>Dag (°C)</label><input class="homey-form-input" data-f="dag" type="number" step="0.5" value="${r.dag ?? 21}" /></div>
-            <div><label>Natt (°C)</label><input class="homey-form-input" data-f="natt" type="number" step="0.5" value="${r.natt ?? 19}" /></div>
-            <div><label>Program</label><select class="homey-form-select" data-f="profil">${valg(profilvalg(), r.profil)}</select></div>
+            <div><label>Dag (°C)</label><input class="homey-form-input" data-f="dag" type="number" min="${ROMTEMP_MIN}" max="${ROMTEMP_MAKS}" step="0.5" value="${tekst(r.dag ?? 21)}" /></div>
+            <div><label>Natt (°C)</label><input class="homey-form-input" data-f="natt" type="number" min="${ROMTEMP_MIN}" max="${ROMTEMP_MAKS}" step="0.5" value="${tekst(r.natt ?? 19)}" /></div>
+            <div><label>Program</label><select class="homey-form-select" data-f="profil">${valg(medLagret(profilvalg(), r.profil), r.profil)}</select></div>
             <div><label>Varmekilde</label><select class="homey-form-select" data-f="type">${valg(TYPER, r.type)}</select></div>
-            <div><label>Prioritet (1–5)</label><input class="homey-form-input" data-f="prio" type="number" min="1" max="5" step="1" value="${r.prio ?? 3}" /></div>
-            <div><label>Effekt (kW)</label><input class="homey-form-input" data-f="nominell" type="number" min="0.1" step="0.1" value="${r.nominell ?? 1}" /></div>
+            <div><label>Prioritet (1–5)</label><input class="homey-form-input" data-f="prio" type="number" min="1" max="5" step="1" value="${tekst(r.prio ?? 3)}" /></div>
+            <div><label>Effekt (kW)</label><input class="homey-form-input" data-f="nominell" type="number" min="0.1" step="0.1" value="${tekst(r.nominell ?? 1)}" /></div>
             <div><label><input type="checkbox" data-f="aktiv"${r.aktiv !== false ? ' checked' : ''} /> Med i motoren</label></div>
             <div><label><input type="checkbox" data-f="styrt"${r.styrt !== false ? ' checked' : ''} /> Appen styrer termostaten</label></div>
             <div style="grid-column: 1 / 3"><label><input type="checkbox" data-f="kjoligNatt"${(r.kjoligNatt ?? /sov|bedroom/i.test(`${r.key} ${r.navn || ''}`)) ? ' checked' : ''} /> Kjølig hele natten — varm opp først en time før dagen begynner</label></div>
-            ${(r.termostater || []).length > 1 ? `<div style="grid-column: 1 / 3"><label>Juster hver termostat mot rommets temperatur (°C) — f.eks. gulvvarmen litt høyere</label></div>` + (r.termostater || []).map((id, t) => `<div><label>${tekst((r.termostatnavn || [])[t] || `Termostat ${t + 1}`)}</label><input class="homey-form-input" data-forskyv="${id}" type="number" step="0.5" min="-5" max="5" value="${Number((r.forskyvning || {})[id]) || 0}" /></div>`).join('') : ''}
+            ${(r.termostater || []).length > 1 ? `<div style="grid-column: 1 / 3"><label>Juster hver termostat mot rommets temperatur (°C) — f.eks. gulvvarmen litt høyere</label></div>` + (r.termostater || []).map((id, t) => `<div><label>${tekst((r.termostatnavn || [])[t] || `Termostat ${t + 1}`)}</label><input class="homey-form-input" data-forskyv="${tekst(id)}" type="number" step="0.5" min="-5" max="5" value="${Number((r.forskyvning || {})[id]) || 0}" /></div>`).join('') : ''}
             <div style="grid-column: 1 / 3"><label>Temperaturen leses fra</label>
               <select class="homey-form-select" data-temp>${valg(tempvalg(r), (r.temp && r.temp.enhet) || (r.termostater || [])[0] || '')}</select>
               ${(r.termostater || []).length > 1 ? '<p class="hjelp">Måler termostatene forskjellig, avgjør dette valget hva appen tror om rommet. Velg den som best viser hvordan rommet kjennes, eller snittet.</p>' : ''}</div>
@@ -733,8 +973,24 @@
               ${flervalg('effektmaalere', 'measure_power', effektmaalere.map((k) => ({ id: k.id, navn: `${k.navn}${Number.isFinite(k.verdi) ? ` (${Math.round(k.verdi)} W)` : ''}` })), r.effektmaalere)}
               <p class="hjelp">${(r.effekt || []).length ? 'Termostaten måler effekt selv. Velg bare en måler i tillegg hvis rommet har en ovn til som står i en stikkontakt med måling.' : 'Termostaten måler ikke effekt. Står ovnen i en stikkontakt med effektmåling, velg den her — da lærer appen rommet mye raskere.'} Måleren bør bare måle ovnen, ikke andre ting.</p></div>
           </div>
-          ${laertHtml(r.key)}
+          <div data-laert="${tekst(r.key)}"></div>
         </details>`).join('') || '<p class="hjelp">Ingen rom ennå. Trykk «Hent rom fra Homey-sonene».</p>';
+      merkAlle(el('rom'));
+      const finn = (key, velger) => {
+        const boks = [...document.querySelectorAll('#rom details.rom')].find((d) => d.dataset.key === key);
+        return boks && velger ? boks.querySelector(velger) : null;
+      };
+      for (const u of uferdige) { const felt = finn(u.key, u.velger); if (felt) felt.value = u.verdi; }
+      const felt = fokus && finn(fokus.key, fokus.velger);
+      if (felt) felt.focus();
+      visLaert();
+    }
+
+    /** Velgeren som finner igjen et felt i et rom etter at romlista er tegnet på nytt. */
+    function feltvelger(e) {
+      if (e.dataset.f) return `[data-f="${e.dataset.f}"]`;
+      if (e.dataset.forskyv) return `[data-forskyv="${CSS.escape(e.dataset.forskyv)}"]`;
+      return e.hasAttribute('data-temp') ? '[data-temp]' : null;
     }
 
     /** Det motoren har lært om rommet, med knapper for å glemme det. */
@@ -746,36 +1002,70 @@
       if (p.modell.treff_faktor < 0.98) j.push('Har kommet for sent til et kjent tidspunkt og starter derfor tidligere.');
       return `<p class="hjelp" style="margin-top:10px">${tekst(p.modell.tekst)} ${tekst(j.join(' '))}</p>
         <div class="rutenett" style="margin-top:6px">
-          <button class="homey-button-secondary-small" data-glem="laering" data-rom="${key}">Lær rommet på nytt</button>
-          <button class="homey-button-secondary-small" data-glem="justering" data-rom="${key}">Glem mine justeringer</button>
+          <button class="homey-button-secondary-small" data-glem="laering" data-rom="${tekst(key)}">Lær rommet på nytt</button>
+          <button class="homey-button-secondary-small" data-glem="justering" data-rom="${tekst(key)}">Glem mine justeringer</button>
         </div>`;
     }
 
+    /**
+     * Før det som er endret i romlista inn i `rom`. Et felt som står slik det ble tegnet, røres ikke:
+     * da lagres rommet nøyaktig slik det ble hentet. Et tall som ikke kan lagres (tomt, eller utenfor
+     * grensene på feltet) tas ikke med; det stoppes av varmefeltOk() når det lagres.
+     */
     function lesRom() {
-      document.querySelectorAll('#rom .rom').forEach((boks) => {
+      document.querySelectorAll('#rom details.rom').forEach((boks) => {
         const r = rom[Number(boks.dataset.n)];
+        if (!r) return;
         boks.querySelectorAll('[data-f]').forEach((e) => {
+          if (!rort(e)) return;
           if (e.type === 'checkbox') r[e.dataset.f] = e.checked;
-          else if (e.type === 'number') r[e.dataset.f] = Number(e.value);
-          else r[e.dataset.f] = e.value;
+          else if (e.type !== 'number') r[e.dataset.f] = e.value;
+          else if (tallOk(e, false)) r[e.dataset.f] = Number(e.value);
+          else return;
+          merk(e);
         });
         boks.querySelectorAll('[data-flervalg]').forEach((liste) => {
-          r[liste.dataset.flervalg] = Array.from(liste.querySelectorAll('input:checked')).map((o) => ({ enhet: o.value, kap: liste.dataset.kap }));
+          const kryss = [...liste.querySelectorAll('input')];
+          if (!kryss.some(rort)) return;
+          const foer = r[liste.dataset.flervalg] || [];
+          r[liste.dataset.flervalg] = kryss.filter((o) => o.checked).map((o) => foer.find((a) => a && a.enhet === o.value) || { enhet: o.value, kap: liste.dataset.kap });
+          merk(...kryss);
         });
         const tempkilde = boks.querySelector('[data-temp]');
-        if (tempkilde && tempkilde.value) r.temp = { enhet: tempkilde.value, kap: 'measure_temperature' };
-        const forskyv = boks.querySelectorAll('[data-forskyv]');
-        if (forskyv.length) {
-          r.forskyvning = {};
-          forskyv.forEach((e) => { if (Number(e.value)) r.forskyvning[e.dataset.forskyv] = Number(e.value); });
-        }
+        if (tempkilde && rort(tempkilde) && tempkilde.value) { r.temp = { enhet: tempkilde.value, kap: 'measure_temperature' }; merk(tempkilde); }
+        boks.querySelectorAll('[data-forskyv]').forEach((e) => {
+          if (!rort(e) || !tallOk(e, true)) return;
+          const forskyvning = { ...(r.forskyvning || {}) };
+          if (Number(e.value)) forskyvning[e.dataset.forskyv] = Number(e.value); else delete forskyvning[e.dataset.forskyv];
+          r.forskyvning = forskyvning;
+          merk(e);
+        });
+      });
+    }
+
+    /**
+     * Kan Varme-fanen lagres? Dag og natt sjekkes i alle rom, også de som ikke er rørt: de går rett
+     * til termostatene, og et tomt felt ville blitt 0 °C. Ellers sjekkes bare tallfelt som er endret.
+     */
+    function varmefeltOk() {
+      const felt = [...el('rom').querySelectorAll('input[type=number]')].concat(M_TALL.map((k) => el(`m_${k}`)));
+      return tallfeltOk(felt, {
+        alltid: (e) => e.dataset.f === 'dag' || e.dataset.f === 'natt',
+        tomtOk: (e) => Boolean(e.dataset.forskyv) || e.id === 'm_maalTrinnKw',      // tomt = ingen justering / dagens trinn
+      });
+    }
+
+    /** Det motoren har lært om hvert rom. Bare teksten byttes; skjemaet tegnes ikke på nytt for det. */
+    function visLaert() {
+      document.querySelectorAll('#rom [data-laert]').forEach((d) => {
+        const html = laertHtml(d.dataset.laert);
+        if (d.sistHtml !== html) { d.innerHTML = html; d.sistHtml = html; }
       });
     }
 
     function visMotor(Homey) {
       Homey.api('GET', '/motor', null, (feil, m) => {
         if (feil || !m || !m.budsjett) return;
-        const forste = motorbilde === null;
         motorbilde = m;
         const linjer = [m.forklaring, `Timens grense ${m.budsjett.grense} kWh (${m.budsjett.grense_grunn}). Ute ${m.ute ?? '–'} °C, vind ${m.vind ?? '–'} m/s.`];
         for (const p of m.soner) linjer.push(`${p.navn}: ${p.temp ?? '–'} °C → ${p.settpunkt ?? '–'} °C. ${p.forklaring}${p.laert ? '' : ' (lærer rommet)'}`);
@@ -796,34 +1086,60 @@
           el('spart').textContent = linjerSpart.join('\n');
         }
         el('laert').textContent = m.soner.map((p) => `${p.navn}: ${p.modell ? p.modell.tekst : ''}`).join('\n\n') || 'Ingen rom ennå.';
-        el('logg').textContent = (m.logg || []).map((h) => `${new Date(h.tid).toLocaleString('no', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}  ${h.tekst}`).join('\n') || 'Ingen hendelser ennå.';
-        if (forste && !document.querySelector('#rom details[open]')) tegnRom();
+        el('logg').textContent = (m.logg || []).map((h) => `${datoOgKlokke(h.tid)}  ${h.tekst}`).join('\n') || 'Ingen hendelser ennå.';
+        visLaert();
+      });
+    }
+
+    /** Motorens innstillinger inn i skjemaet: etter henting, og etter lagring. */
+    function visMotorinnstillinger(m) {
+      lastet.varme = m;
+      for (const k of M_KRYSS) el(`m_${k}`).checked = Boolean(m[k]);
+      for (const k of M_TALL.concat(M_TEKST)) el(`m_${k}`).value = m[k] ?? '';
+      merk(...M_KRYSS.concat(M_TALL, M_TEKST).map((k) => el(`m_${k}`)));
+      rom = (m.soner || []).map((r) => ({ ...r }));
+      tilstand.skygge = Boolean(m.skygge);
+      tegnRom();
+      visUte();
+      visVind();
+    }
+
+    function visUte() {
+      const m = lastet.varme;
+      const liste = data('temperatursensorer');
+      if (!m || !liste) return;
+      fyll(el('m_ute'), liste.map((x) => ({ id: x.id, navn: `${x.navn} (${x.verdi ?? '–'} °C)` })), m.ute && m.ute.enhet, 'Værvarsel fra Meteorologisk institutt');
+      merk(el('m_ute'));
+    }
+
+    function visVind() {
+      const m = lastet.varme;
+      if (!m || !data('alleenheter')) return;
+      fyll(el('m_vind'), alle.filter((e) => e.kap.some((k) => k.id === 'measure_wind_strength')).map((e) => ({ id: e.id, navn: e.navn })), m.vind && m.vind.enhet, 'Værvarsel fra Meteorologisk institutt');
+      merk(el('m_vind'));
+    }
+
+    /** Alle enhetene i Homey. Brukes av rommene (følere, målere, sensorer) og av bereder, bil og lys. */
+    function startEnheter(Homey) {
+      hent(Homey, 'alleenheter', ['varme', 'hus'], 'enhetene i Homey', (liste) => {
+        alle = somListe(liste);
+        const har = (id) => (e) => e.kap.some((k) => k.id === id);
+        const verdi = (e, id) => (e.kap.find((k) => k.id === id) || {}).verdi;
+        const termostat = har('target_temperature');
+        effektmaalere = alle.filter((e) => har('measure_power')(e) && !termostat(e)).map((e) => ({ id: e.id, navn: e.navn, verdi: verdi(e, 'measure_power') }));
+        tempfolere = alle.filter((e) => har('measure_temperature')(e) && !termostat(e)).map((e) => ({ id: e.id, navn: e.navn, verdi: verdi(e, 'measure_temperature') }));
+        kontaktsensorer = alle.filter(har('alarm_contact')).map((e) => ({ id: e.id, navn: e.navn }));
+        visVind();
+        if (lastet.varme) { lesRom(); tegnRom(); }
+        visBadsensorer();
+        visLader();
+        if (lastet.hus) { lesLys(); tegnLys(); }
       });
     }
 
     function startMotor(Homey) {
-      Homey.api('GET', '/motorinnstillinger', null, (feil, m) => {
-        m = m || {};
-        for (const k of M_KRYSS) el(`m_${k}`).checked = Boolean(m[k]);
-        for (const k of M_TALL.concat(M_TEKST)) el(`m_${k}`).value = m[k] ?? '';
-        rom = m.soner || [];
-        tilstand.skygge = Boolean(m.skygge);
-        tegnRom();
-        Homey.api('GET', '/alleenheter', null, (f3, liste) => {
-          const enheter3 = liste || [];
-          fyll(el('m_vind'), enheter3.filter((e) => e.kap.some((k) => k.id === 'measure_wind_strength')).map((e) => ({ id: e.id, navn: e.navn })), m.vind && m.vind.enhet, 'Værvarsel fra Yr');
-          effektmaalere = enheter3.filter((e) => e.kap.some((k) => k.id === 'measure_power') && !e.kap.some((k) => k.id === 'target_temperature'))
-            .map((e) => ({ id: e.id, navn: e.navn, verdi: (e.kap.find((k) => k.id === 'measure_power') || {}).verdi }));
-          tempfolere = enheter3.filter((e) => e.kap.some((k) => k.id === 'measure_temperature') && !e.kap.some((k) => k.id === 'target_temperature'))
-            .map((e) => ({ id: e.id, navn: e.navn, verdi: (e.kap.find((k) => k.id === 'measure_temperature') || {}).verdi }));
-          kontaktsensorer = enheter3.filter((e) => e.kap.some((k) => k.id === 'alarm_contact')).map((e) => ({ id: e.id, navn: e.navn }));
-          if (!document.querySelector('#rom details[open]')) tegnRom();
-        });
-        Homey.api('GET', '/temperatursensorer', null, (f2, liste) => {
-          fyll(el('m_ute'), (liste || []).map((x) => ({ id: x.id, navn: `${x.navn} (${x.verdi ?? '–'} °C)` })), m.ute && m.ute.enhet, 'Værvarsel fra Yr');
-        });
-        visMotor(Homey);
-      });
+      hent(Homey, 'motorinnstillinger', ['varme'], 'innstillingene for varmen', (m) => { visMotorinnstillinger(somObjekt(m)); visMotor(Homey); });
+      hent(Homey, 'temperatursensorer', ['varme'], 'temperaturfølerne i Homey', (liste) => { somListe(liste); visUte(); });
       el('rom').addEventListener('click', (h) => {
         const knapp = h.target.closest('[data-glem]');
         if (!knapp) return;
@@ -839,28 +1155,38 @@
         });
       });
       el('foresla').addEventListener('click', () => {
-        lesRom();
         Homey.api('GET', '/romforslag', null, (feil, forslag) => {
           if (feil) return Homey.alert(feil.message || String(feil));
-          rom = forslag || [];
+          if (!Array.isArray(forslag)) return Homey.alert('Fikk ikke hentet rommene fra Homey.');
+          // Det som står i skjemaet for et rom, står. Fra Homey kommer nye rom, og hvilke termostater rommene har nå.
+          lesRom();
+          const iSkjema = new Map(rom.map((r) => [r.key, r]));
+          rom = forslag.map((f) => (iSkjema.has(f.key) ? { ...f, ...iSkjema.get(f.key), termostater: f.termostater, termostatnavn: f.termostatnavn, effekt: f.effekt } : f));
           tegnRom();
         });
       });
       el('lagreMotor').addEventListener('click', () => {
+        if (!klar('varme') || !varmefeltOk()) return;
         lesRom();
-        const ny = {
-          soner: rom,
-          ute: el('m_ute').value ? { enhet: el('m_ute').value, kap: 'measure_temperature' } : null,
-          vind: el('m_vind').value ? { enhet: el('m_vind').value, kap: 'measure_wind_strength' } : null,
-        };
-        for (const k of M_KRYSS) ny[k] = el(`m_${k}`).checked;
-        for (const k of M_TALL) ny[k] = el(`m_${k}`).value === '' ? null : Number(el(`m_${k}`).value);
-        for (const k of M_TEKST) ny[k] = el(`m_${k}`).value || undefined;
-        for (const k of ['maksTimeKwh', 'minTimeKwh', 'planOppGrader', 'dagStart', 'nattStart']) if (ny[k] === null || ny[k] === undefined) delete ny[k];
-        Homey.api('PUT', '/motorinnstillinger', ny, (feil) => {
+        const foer = lastet.varme;
+        // Et felt som ikke er rørt, lagres slik det ble hentet.
+        const kilde = (e, kap, lagret) => (rort(e) ? (e.value ? { enhet: e.value, kap } : null) : lagret);
+        const ny = { soner: rom, ute: kilde(el('m_ute'), 'measure_temperature', foer.ute), vind: kilde(el('m_vind'), 'measure_wind_strength', foer.vind) };
+        for (const k of M_KRYSS) ny[k] = rort(el(`m_${k}`)) ? el(`m_${k}`).checked : foer[k];
+        for (const k of M_TALL) ny[k] = !rort(el(`m_${k}`)) ? foer[k] : el(`m_${k}`).value === '' ? null : Number(el(`m_${k}`).value);
+        for (const k of M_TEKST) ny[k] = rort(el(`m_${k}`)) && el(`m_${k}`).value ? el(`m_${k}`).value : foer[k];
+        Homey.api('PUT', '/motorinnstillinger', ny, (feil, lagret) => {
           if (feil) return Homey.alert(feil.message || String(feil));
-          meld('Lagret ✓');
-          tilstand.skygge = ny.skygge; tegnRom();
+          // Appen lagrer aldri en romtemperatur som ikke kan stemme. Skulle den ha rettet noe, sies det her.
+          const rettet = (lagret && Array.isArray(lagret.rettet) && lagret.rettet) || [];
+          if (lagret && Array.isArray(lagret.soner)) {
+            const rent = { ...lagret };
+            delete rent.rettet;
+            visMotorinnstillinger(rent);
+          } else { tilstand.skygge = Boolean(ny.skygge); tegnRom(); }
+          const forste = rettet[0];
+          const hva = forste && ({ dag: 'dagtemperaturen', natt: 'nattemperaturen', forskyvning: 'termostatjusteringen' })[forste.felt];
+          meld(!forste ? 'Lagret ✓' : `Lagret, men ${hva ? `${hva} i ${forste.navn} ble stående på ${medKomma(forste.lagret)} °C` : 'rommene ble stående som før'}${rettet.length > 1 ? ` (og ${rettet.length - 1} til)` : ''}.`, Boolean(forste));
           setTimeout(() => visMotor(Homey), 2000);
         });
       });
@@ -869,9 +1195,17 @@
     // ---------------- Huset ----------------
     const H_KRYSS = ['borteAuto', 'borteAutoTemp', 'forvarmHjemkomst', 'vanerStyrer'];
     const H_TALL = ['borteAutoTimer', 'borteMinTemp', 'borteTempPanel', 'borteTempGulv', 'borteTempBad'];
-    const V_KRYSS = ['prisstyring', 'folgSpotpris', 'ferieHvil', 'fristSjekk', 'legionellaAktiv'];
-    const V_TALL = ['billigsteTimer', 'nominellKw', 'intervallDager', 'maksDager'];
+    const V_KRYSS = ['prisstyring', 'folgSpotpris', 'fristSjekk', 'fastMontert'];
+    const V_TALL = ['billigsteTimer', 'nominellKw'];
     const V_TEKST = ['vinduStart', 'klarInnen', 'borteModus'];
+    // Hva appen vet om berederens oppvarming. Den måler ikke temperatur, og lover ikke mer enn den har sett.
+    const TILLIT = { bekreftet: ['✓', 'Bekreftet oppvarmet'], anslatt: ['·', 'Anslått'], ukjent: ['?', 'Ukjent'], feil: ['⚠', 'Feil'] };
+    /** Forutsetningene for lastflytting inn i skjemaet — også etter lagring, når appen kan ha nullstilt dem. */
+    function visForutsetninger(v) {
+      el('v_termostatC').value = v.termostatC ?? '';
+      el('v_fastMontert').checked = v.fastMontert === true;
+      el('v_utfallSikring').value = v.utfallSikring || '';
+    }
     const K_TEKST = ['morgenStart', 'morgenSlutt', 'kveldStart', 'kveldSlutt'];
     const N_KRYSS = ['helg', 'hjemkomst', 'ferie'];
     const N_STANDARD = { helg: true, hjemkomst: true, ferie: true, helgDag: 3, helgTid: '17:00' };
@@ -889,31 +1223,43 @@
       return PROFILER.concat(personer.filter((p) => p.key).map((p) => [`person:${p.key}`, `Følger ${p.navn || p.key}`]));
     }
 
+    /** Lista, med det lagrede valget lagt til når det ikke finnes i den. */
+    const medLagret = (liste, id) => (!id || liste.some(([x]) => x === id) ? liste : liste.concat([[id, UKJENT_VALG]]));
+
     function tegnPersoner() {
       const kildevalg = [['', 'Ingen (bare klokka)']].concat(kilder.map((k) => [`${k.type}:${k.id}`, `${k.navn} — ${k.verdi ? 'hjemme' : 'borte'}`]));
-      el('personer').innerHTML = personer.map((p, n) => `
+      el('personer').innerHTML = personer.map((p, n) => {
+        const kilde = p.kilde ? `${p.kilde.type}:${p.kilde.id}` : '';
+        return `
         <div class="rom" data-n="${n}">
           <div class="rutenett">
             <div><label>Navn</label><input class="homey-form-input" data-f="navn" type="text" value="${tekst(p.navn)}" /></div>
             <div><label>Type</label><select class="homey-form-select" data-f="type">${valg(PERSONTYPER, p.type || 'voksen')}</select></div>
-            <div style="grid-column: 1 / 3"><label>Hjemme når</label><select class="homey-form-select" data-f="kilde">${valg(kildevalg, p.kilde ? `${p.kilde.type}:${p.kilde.id}` : '')}</select></div>
-            ${(PERSONTIDER[p.type || 'voksen'] || []).map(([f, navn, std]) => `<div><label>${navn}</label><input class="homey-form-input" data-f="${f}" type="time" value="${p[f] || std}" /></div>`).join('')}
+            <div style="grid-column: 1 / 3"><label>Hjemme når</label><select class="homey-form-select" data-f="kilde">${valg(medLagret(kildevalg, kilde), kilde)}</select></div>
+            ${(PERSONTIDER[p.type || 'voksen'] || []).map(([f, navn, std]) => `<div><label>${navn}</label><input class="homey-form-input" data-f="${f}" type="time" value="${tekst(p[f] || std)}" /></div>`).join('')}
             <div><label><input type="checkbox" data-f="slett" /> Fjern</label></div>
           </div>
-        </div>`).join('') || '<p class="hjelp">Ingen personer ennå.</p>';
+        </div>`;
+      }).join('') || '<p class="hjelp">Ingen personer ennå.</p>';
+      merkAlle(el('personer'));
       el('personer').querySelectorAll('[data-f="type"]').forEach((e) => e.addEventListener('change', () => { lesPersoner(); tegnPersoner(); }));
     }
 
+    /** Før det som er endret om personene inn i `personer`. Det som ikke er rørt, står som det ble hentet. */
     function lesPersoner() {
       const nokkel = (navn) => String(navn).toLowerCase().replace(/æ/g, 'ae').replace(/ø/g, 'o').replace(/å/g, 'a').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
       document.querySelectorAll('#personer .rom').forEach((boks) => {
         const p = personer[Number(boks.dataset.n)];
+        if (!p) return;
         boks.querySelectorAll('[data-f]').forEach((e) => {
-          if (e.dataset.f === 'slett') p.slett = e.checked;
-          else if (e.dataset.f === 'kilde') { const [type, ...id] = e.value.split(':'); p.kilde = e.value ? { type, id: id.join(':') } : null; }
-          else p[e.dataset.f] = e.value;
+          const f = e.dataset.f;
+          if (f === 'slett') { if (e.checked) p.slett = true; return; }
+          if (!rort(e)) return;
+          if (f === 'kilde') { const [type, ...id] = e.value.split(':'); p.kilde = e.value ? { type, id: id.join(':') } : null; }
+          else p[f] = e.value;
+          merk(e);
         });
-        if (!p.key) p.key = nokkel(p.navn);      // nøkkelen settes én gang; rom som følger personen peker på den
+        if (!p.key) p.key = nokkel(p.navn || '');      // nøkkelen settes én gang; rom som følger personen peker på den
       });
       personer = personer.filter((p) => !p.slett && p.key);
     }
@@ -921,90 +1267,104 @@
     // ---------------- Lading og lys ----------------
     const L_TALL = ['volt', 'stoppVed', 'startUnder', 'minSoc', 'fastKw'];
     const L_TEKST = ['nattFra', 'nattTil'];
-    const L_KRYSS = ['automatikk', 'kunNatt'];
+    const L_KRYSS = ['automatikk', 'kunNatt', 'delAvTimen'];
     const L_KAP = ['bryter', 'strom', 'effekt', 'soc', 'tilkoblet'];
     const LYSTYPER = [['glemt', 'Glemt lys'], ['demp', 'Nattdemping']];
+    const ANNEN_ENHET = 'annen-enhet:';       // et lagret register som ligger på en annen enhet enn laderen
     let alle = [];
     let lysregler = [];
 
-    function visLaderkap(lading) {
-      const e = alle.find((x) => x.id === el('l_enhet').value);
+    /**
+     * Laderens registre. `lading` er det som er lagret. Et lagret «Ingen» står som «Ingen».
+     * Registre foreslås bare når brukeren nettopp har valgt en annen lader (`gjett`).
+     */
+    function visLaderkap(lading, gjett) {
+      const enhet = el('l_enhet').value;
+      const e = alle.find((x) => x.id === enhet);
       const kap = e ? e.kap : [];
-      const som = (filter) => kap.filter(filter).map((k) => ({ id: k.id, navn: `${k.id} (${k.verdi ?? '–'})` }));
-      const valgt = (felt, gjett) => (lading[felt] && lading[felt].enhet === (e && e.id) ? lading[felt].kap : (kap.find(gjett) || {}).id);
-      fyll(el('l_bryter'), som((k) => k.type === 'boolean' && k.kanSettes), valgt('bryter', (k) => k.id === 'onoff' || /charg/i.test(k.id) && k.type === 'boolean' && k.kanSettes), 'Velg …');
-      fyll(el('l_strom'), som((k) => k.type === 'number' && k.kanSettes), valgt('strom', (k) => /current|amp|strom/i.test(k.id) && k.kanSettes), 'Ingen (bare av/på)');
-      fyll(el('l_tilkoblet'), som((k) => k.type === 'boolean' && !k.kanSettes), valgt('tilkoblet', (k) => /plug|connect|tilkobl|cable/i.test(k.id) && k.type === 'boolean' && !k.kanSettes), 'Ingen');
-      fyll(el('l_effekt'), som((k) => k.type === 'number' && !k.kanSettes), valgt('effekt', (k) => k.id.startsWith('measure_power')), 'Ingen');
-      fyll(el('l_soc'), som((k) => k.type === 'number' && !k.kanSettes), valgt('soc', (k) => k.id.startsWith('measure_battery')), 'Ingen');
+      const sett = (felt, filter, forslag, tomt) => {
+        const liste = kap.filter(filter).map((k) => ({ id: k.id, navn: `${k.id} (${k.verdi ?? '–'})` }));
+        const lagret = lading[felt];
+        const foreslaatt = (kap.find(forslag) || {}).id;
+        const valgt = gjett ? (liste.some((x) => x.id === foreslaatt) ? foreslaatt : '')
+          : !lagret || !lagret.kap ? ''
+            : lagret.enhet === enhet ? lagret.kap : `${ANNEN_ENHET}${felt}`;
+        fyll(el(`l_${felt}`), liste, valgt, tomt, String(valgt).startsWith(ANNEN_ENHET) ? 'Lagret valg på en annen enhet' : UKJENT_VALG);
+        // Et forslag er ikke lagret: det regnes som endret, så det blir med når skjemaet lagres.
+        if (gjett) vist.delete(el(`l_${felt}`)); else merk(el(`l_${felt}`));
+      };
+      sett('bryter', (k) => k.type === 'boolean' && k.kanSettes, (k) => k.id === 'onoff' || /charg/i.test(k.id) && k.type === 'boolean' && k.kanSettes, 'Velg …');
+      sett('strom', (k) => k.type === 'number' && k.kanSettes, (k) => /current|amp|strom/i.test(k.id) && k.kanSettes, 'Ingen (bare av/på)');
+      sett('tilkoblet', (k) => k.type === 'boolean' && !k.kanSettes, (k) => /plug|connect|tilkobl|cable/i.test(k.id) && k.type === 'boolean' && !k.kanSettes, 'Ingen');
+      sett('effekt', (k) => k.type === 'number' && !k.kanSettes, (k) => k.id.startsWith('measure_power'), 'Ingen');
+      sett('soc', (k) => k.type === 'number' && !k.kanSettes, (k) => k.id.startsWith('measure_battery'), 'Ingen');
     }
 
     function tegnLys() {
       const lamper = [['', 'Velg lys …']].concat(alle.filter((e) => e.kap.some((k) => k.id === 'onoff')).map((e) => [e.id, e.navn]));
       const sensorer = [['', 'Ingen sensor (bruk maks på-tid)']];
       for (const e of alle) for (const k of e.kap) if (k.id.startsWith('alarm_') && k.type === 'boolean') sensorer.push([`${e.id}|${k.id}`, `${e.navn} — ${k.id}`]);
-      el('lysregler').innerHTML = lysregler.map((r, n) => `
+      el('lysregler').innerHTML = lysregler.map((r, n) => {
+        const sensor = r.naervaer ? `${r.naervaer.enhet}|${r.naervaer.kap}` : '';
+        return `
         <div class="rom" data-n="${n}">
           <div class="rutenett">
             <div><label>Navn</label><input class="homey-form-input" data-f="navn" type="text" value="${tekst(r.navn)}" /></div>
             <div><label>Regel</label><select class="homey-form-select" data-f="type">${valg(LYSTYPER, r.type || 'glemt')}</select></div>
-            <div style="grid-column: 1 / 3"><label>Lys</label><select class="homey-form-select" data-f="lys">${valg(lamper, r.lys || '')}</select></div>
+            <div style="grid-column: 1 / 3"><label>Lys</label><select class="homey-form-select" data-f="lys">${valg(medLagret(lamper, r.lys), r.lys || '')}</select></div>
             ${(r.type || 'glemt') === 'glemt' ? `
-            <div style="grid-column: 1 / 3"><label>Nærværssensor</label><select class="homey-form-select" data-f="naervaer">${valg(sensorer, r.naervaer ? `${r.naervaer.enhet}|${r.naervaer.kap}` : '')}</select></div>
-            <div><label>Av etter minutter uten bevegelse</label><input class="homey-form-input" data-f="fravaerMin" type="number" min="1" max="120" value="${r.fravaerMin ?? 5}" /></div>
-            <div><label>Uten sensor: av etter minutter</label><input class="homey-form-input" data-f="maksPaMin" type="number" min="1" max="600" value="${r.maksPaMin ?? 30}" /></div>` : `
-            <div><label>Nattnivå (%)</label><input class="homey-form-input" data-f="nattProsent" type="number" min="1" max="100" value="${r.nattProsent ?? 25}" /></div>
-            <div><label>Dagnivå (%)</label><input class="homey-form-input" data-f="dagProsent" type="number" min="1" max="100" value="${r.dagProsent ?? 80}" /></div>`}
-            <div><label>Fra (tomt = standard)</label><input class="homey-form-input" data-f="fra" type="time" value="${r.fra || ''}" /></div>
-            <div><label>Til</label><input class="homey-form-input" data-f="til" type="time" value="${r.til || ''}" /></div>
+            <div style="grid-column: 1 / 3"><label>Nærværssensor</label><select class="homey-form-select" data-f="naervaer">${valg(medLagret(sensorer, sensor), sensor)}</select></div>
+            <div><label>Av etter minutter uten bevegelse</label><input class="homey-form-input" data-f="fravaerMin" type="number" min="1" max="120" value="${tekst(r.fravaerMin ?? 5)}" /></div>
+            <div><label>Uten sensor: av etter minutter</label><input class="homey-form-input" data-f="maksPaMin" type="number" min="1" max="600" value="${tekst(r.maksPaMin ?? 30)}" /></div>` : `
+            <div><label>Nattnivå (%)</label><input class="homey-form-input" data-f="nattProsent" type="number" min="1" max="100" value="${tekst(r.nattProsent ?? 25)}" /></div>
+            <div><label>Dagnivå (%)</label><input class="homey-form-input" data-f="dagProsent" type="number" min="1" max="100" value="${tekst(r.dagProsent ?? 80)}" /></div>`}
+            <div><label>Fra (tomt = standard)</label><input class="homey-form-input" data-f="fra" type="time" value="${tekst(r.fra || '')}" /></div>
+            <div><label>Til</label><input class="homey-form-input" data-f="til" type="time" value="${tekst(r.til || '')}" /></div>
             <div><label><input type="checkbox" data-f="aktiv"${r.aktiv !== false ? ' checked' : ''} /> Regelen er på</label></div>
             <div><label><input type="checkbox" data-f="slett" /> Fjern</label></div>
           </div>
-        </div>`).join('') || '<p class="hjelp">Ingen lysregler ennå.</p>';
+        </div>`;
+      }).join('') || '<p class="hjelp">Ingen lysregler ennå.</p>';
+      merkAlle(el('lysregler'));
       el('lysregler').querySelectorAll('[data-f="type"]').forEach((e) => e.addEventListener('change', () => { lesLys(); tegnLys(); }));
     }
 
+    /** Før det som er endret i lysreglene inn i `lysregler`. Det som ikke er rørt, står som det ble hentet. */
     function lesLys() {
       document.querySelectorAll('#lysregler .rom').forEach((boks) => {
         const r = lysregler[Number(boks.dataset.n)];
+        if (!r) return;
         boks.querySelectorAll('[data-f]').forEach((e) => {
           const f = e.dataset.f;
+          if (f === 'slett') { if (e.checked) r.slett = true; return; }
+          if (!rort(e)) return;
           if (e.type === 'checkbox') r[f] = e.checked;
           else if (f === 'naervaer') { const [enhet, kap] = e.value.split('|'); r.naervaer = e.value ? { enhet, kap } : null; }
-          else if (e.type === 'number') r[f] = Number(e.value);
-          else r[f] = e.value || null;
+          else if (e.type !== 'number') r[f] = e.value || null;
+          else if (tallOk(e, false)) r[f] = Number(e.value);
+          else return;
+          merk(e);
         });
         if (!r.key) r.key = `regel_${Date.now().toString(36)}_${boks.dataset.n}`;
       });
       lysregler = lysregler.filter((r) => !r.slett);
     }
 
-    function startLadingOgLys(Homey, h) {
-      const l = h.lading || {};
-      lysregler = h.lys || [];
-      for (const k of L_KRYSS) el(`l_${k}`).checked = Boolean(l[k]);
-      for (const k of L_TALL.concat(L_TEKST)) el(`l_${k}`).value = l[k] ?? '';
-      el('l_trinn').value = (l.trinn || []).join(',');
-      el('l_faser').value = String(l.faser || 1);
-      Homey.api('GET', '/alleenheter', null, (feil, liste) => {
-        alle = liste || [];
-        fyll(el('l_enhet'), alle.filter((e) => e.kap.some((k) => (k.type === 'number' || k.type === 'boolean') && k.kanSettes)).map((e) => ({ id: e.id, navn: e.navn })), l.bryter && l.bryter.enhet, 'Ingen lader');
-        visLaderkap(l);
-        el('l_enhet').addEventListener('change', () => visLaderkap({}));
-        tegnLys();
-      });
-      el('nyLysregel').addEventListener('click', () => { lesLys(); lysregler.push({ navn: '', type: 'glemt', lys: '', aktiv: true, slett: false, key: `regel_${Date.now().toString(36)}` }); tegnLys(); });
-    }
-
-    function ladingFraSkjema() {
+    /** Ladingen slik den skal lagres: det som er lagret (`foer`), med det som er endret i skjemaet. */
+    function ladingFraSkjema(foer) {
       const enhet = el('l_enhet').value;
-      const kilde = (felt) => (enhet && el(`l_${felt}`).value ? { enhet, kap: el(`l_${felt}`).value } : null);
-      const ut = { trinn: el('l_trinn').value.split(',').map((x) => Number(x.trim())).filter((x) => x > 0), faser: Number(el('l_faser').value) };
-      for (const k of L_KAP) ut[k] = kilde(k);
-      for (const k of L_KRYSS) ut[k] = el(`l_${k}`).checked;
-      for (const k of L_TALL) if (el(`l_${k}`).value !== '') ut[k] = Number(el(`l_${k}`).value);
-      for (const k of L_TEKST) if (el(`l_${k}`).value) ut[k] = el(`l_${k}`).value;
-      if (!ut.trinn.length) delete ut.trinn;
+      const ut = {};
+      for (const k of L_KAP) {
+        const e = el(`l_${k}`);
+        const urort = !rort(e) && !rort(el('l_enhet'));
+        ut[k] = urort || e.value.startsWith(ANNEN_ENHET) ? foer[k] : enhet && e.value ? { enhet, kap: e.value } : null;
+      }
+      ut.trinn = rort(el('l_trinn')) ? el('l_trinn').value.split(',').map((x) => Number(x.trim())).filter((x) => x > 0) : foer.trinn;
+      ut.faser = rort(el('l_faser')) ? Number(el('l_faser').value) : foer.faser;
+      for (const k of L_KRYSS) ut[k] = rort(el(`l_${k}`)) ? el(`l_${k}`).checked : foer[k];
+      // Bare «Lad minst til» kan stå tomt: det betyr 0, altså av. De andre er stoppet av husfeltOk().
+      for (const k of L_TALL) ut[k] = !rort(el(`l_${k}`)) ? foer[k] : el(`l_${k}`).value === '' ? 0 : Number(el(`l_${k}`).value);
+      for (const k of L_TEKST) ut[k] = rort(el(`l_${k}`)) && el(`l_${k}`).value ? el(`l_${k}`).value : foer[k];
       return ut;
     }
 
@@ -1016,14 +1376,20 @@
         if (el('v_overstyrt')) {
           const til = h.bereder && h.bereder.overstyrt_til;
           el('v_overstyrt').textContent = til
-            ? `Overstyrt: står på til ${new Date(til).toLocaleString('no', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}.`
-            : h.bereder ? `Ikke overstyrt. ${h.bereder.status}.` : 'Velg berederens relé først.';
+            ? `Overstyrt: står på til ${new Date(til).toLocaleString('nb-NO', { weekday: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Oslo' })}.`
+            : h.bereder ? 'Ikke overstyrt.' : 'Velg berederens relé først.';
         }
         if (h.bereder) {
-          linjer.push(`Bereder: ${h.bereder.status}. ${h.bereder.forklaring}`);
-          linjer.push(`${h.bereder.klar_til_frist === false ? '⚠' : h.bereder.klar_til_frist ? '✓' : '·'} Varmt til kl. ${h.bereder.frist}: ${h.bereder.frist_tekst}`);
-          linjer.push(`${h.bereder.legionella === 'sikret' ? '✓' : '⚠'} Legionella: ${h.bereder.legionella_tekst}`);
-          for (const x of (h.bereder.logg || []).slice(-6)) linjer.push(`   ${new Date(x.tid).toLocaleString('no', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}: slått ${x.paa ? 'på' : 'av'} — ${x.grunn}`);
+          const b = h.bereder;
+          // Forklaringen begynner ofte med statusen («Varmer. …»): da skrives den ikke to ganger
+          const status = b.forklaring.startsWith(`${b.status}.`) ? b.forklaring : `${b.status}. ${b.forklaring}`;
+          const [merke, navn] = TILLIT[b.tillit] || TILLIT.ukjent;
+          linjer.push(`Bereder: ${status}`);
+          linjer.push(`${b.klar_til_frist === false ? '⚠' : b.klar_til_frist ? '✓' : '·'} Varmt til kl. ${b.frist}: ${b.frist_tekst}`);
+          linjer.push(`${merke} Oppvarming — ${navn.toLowerCase()}: ${b.tillit_tekst}`);
+          if (el('v_status')) el('v_status').textContent = `${status}\n${merke} ${navn}: ${b.tillit_tekst}`;
+          if (el('v_punkter')) el('v_punkter').innerHTML = b.lastflytting.punkter.map((p) => `<li class="${p.ok ? 'ok' : ''}">${tekst(p.tekst)}</li>`).join('');
+          for (const x of (h.bereder.logg || []).slice(-6)) linjer.push(`   ${datoOgKlokke(x.tid)}: slått ${x.paa ? 'på' : 'av'} — ${x.grunn}`);
         }
         if (h.hanklevarmer) linjer.push(`Håndklevarmer: ${h.hanklevarmer.paa ? 'på' : 'av'} (${h.hanklevarmer.grunn})`);
         if (h.lading) linjer.push(`Elbil: ${h.lading.forklaring}`);
@@ -1034,42 +1400,99 @@
       });
     }
 
+    /** Husets innstillinger inn i skjemaet: etter henting, og etter lagring. */
+    function visHusinnstillinger(h) {
+      lastet.hus = h;
+      for (const k of H_KRYSS) el(`h_${k}`).checked = Boolean(h[k]);
+      for (const k of H_TALL) el(`h_${k}`).value = h[k] ?? '';
+      el('h_hjemkomstUkedag').value = h.hjemkomstUkedag ?? '';
+      el('h_hjemkomstTid').value = h.hjemkomstTid || '13:00';
+      const v = h.vvb || {};
+      for (const k of V_KRYSS) el(`v_${k}`).checked = Boolean(v[k]);
+      for (const k of V_TALL.concat(V_TEKST)) el(`v_${k}`).value = v[k] ?? '';
+      // «Slå av til dere kommer hjem» finnes ikke lenger: berederen varmes daglig også i tomt hus
+      if (v.borteModus === 'hvil') el('v_borteModus').value = 'vindu';
+      visForutsetninger(v);
+      const k2 = h.hanklevarmer || {};
+      for (const k of K_TEKST) el(`k_${k}`).value = k2[k] ?? '';
+      el('k_etterMin').value = k2.etterMin ?? 90;
+      el('k_laerVaner').checked = k2.laerVaner !== false;
+      const n = { ...N_STANDARD, ...(h.varsler || {}) };
+      for (const k of N_KRYSS) el(`n_${k}`).checked = Boolean(n[k]);
+      el('n_helgDag').value = String(n.helgDag);
+      el('n_helgTid').value = n.helgTid;
+      const l = h.lading || {};
+      for (const k of L_KRYSS) el(`l_${k}`).checked = Boolean(l[k]);
+      for (const k of L_TALL.concat(L_TEKST)) el(`l_${k}`).value = l[k] ?? '';
+      el('l_trinn').value = (l.trinn || []).join(',');
+      el('l_faser').value = String(l.faser || 1);
+      personer = (h.personer || []).map((p) => ({ ...p }));
+      lysregler = (h.lys || []).map((r) => ({ ...r }));
+      tilstand.personer = personer.length; visSjekkliste();
+      merkAlle(el('fane-hjemme'));
+      merkAlle(el('fane-enheter'));
+      visReleer();
+      visBadsensorer();
+      visLader();
+      tegnPersoner();
+      tegnLys();
+      if (lastet.varme) { lesRom(); tegnRom(); }      // rommenes program kan følge en person
+    }
+
+    function visReleer() {
+      const h = lastet.hus;
+      if (!h || !data('brytere')) return;
+      const somValg = brytere.map((b) => ({ id: b.id, navn: b.harEffekt ? `${b.navn} (måler effekt)` : b.navn }));
+      fyll(el('v_bryter'), somValg, h.vvb && h.vvb.bryter && h.vvb.bryter.enhet, 'Ingen bereder');
+      fyll(el('k_bryter'), somValg, h.hanklevarmer && h.hanklevarmer.bryter && h.hanklevarmer.bryter.enhet, 'Ingen håndklevarmer');
+      merk(el('v_bryter'), el('k_bryter'));
+    }
+
+    function visBadsensorer() {
+      const h = lastet.hus;
+      if (!h || !data('alleenheter')) return;
+      const k2 = h.hanklevarmer || {};
+      const med = (test) => alle.flatMap((e) => e.kap.filter(test).map((kap) => ({ id: `${e.id}|${kap.id}`, navn: `${e.navn} — ${kap.id}` })));
+      const valgt = (kilde) => (kilde && kilde.enhet ? `${kilde.enhet}|${kilde.kap}` : '');
+      fyll(el('k_naervaer'), med((kap) => kap.id.startsWith('alarm_motion') || kap.id.startsWith('alarm_presence') || kap.id.startsWith('alarm_occupancy')), valgt(k2.naervaer), 'Ingen');
+      fyll(el('k_fukt'), med((kap) => kap.id.startsWith('measure_humidity')), valgt(k2.fukt), 'Ingen');
+      merk(el('k_naervaer'), el('k_fukt'));
+    }
+
+    function visLader() {
+      const h = lastet.hus;
+      if (!h || !data('alleenheter')) return;
+      const l = h.lading || {};
+      const lader = L_KAP.map((k) => l[k] && l[k].enhet).find(Boolean);
+      fyll(el('l_enhet'), alle.filter((e) => e.kap.some((k) => (k.type === 'number' || k.type === 'boolean') && k.kanSettes)).map((e) => ({ id: e.id, navn: e.navn })), lader, 'Ingen lader');
+      merk(el('l_enhet'));
+      visLaderkap(l, false);
+    }
+
+    /**
+     * Kan Hjemme og borte og Bereder, bil og lys lagres? Tallfelt som er endret, må inneholde et
+     * tall innenfor grensene på feltet. Tomt godtas bare der det betyr noe: «Lad minst til» (0 = av)
+     * og termostaten på berederen (ikke lest av ennå).
+     */
+    function husfeltOk() {
+      const tall = [...document.querySelectorAll('#fane-hjemme input[type=number], #fane-enheter input[type=number]')].filter((e) => e.id !== 'v_paaTimer');
+      if (!tallfeltOk(tall, { tomtOk: (e) => e.id === 'l_minSoc' || e.id === 'v_termostatC' })) return false;
+      const trinn = el('l_trinn');
+      fjernFeltfeil(trinn);
+      if (rort(trinn) && !trinn.value.split(',').some((x) => Number(x.trim()) > 0)) {
+        pekPaa(trinn, 'Skriv trinnene i ampere med komma mellom, for eksempel 6,8,10,13,16.');
+        meld('Ikke lagret. Trinn: skriv ampere med komma mellom.', true);
+        return false;
+      }
+      return true;
+    }
+
     function startHus(Homey) {
-      Homey.api('GET', '/husinnstillinger', null, (feil, h) => {
-        h = h || {};
-        for (const k of H_KRYSS) el(`h_${k}`).checked = Boolean(h[k]);
-        for (const k of H_TALL) el(`h_${k}`).value = h[k] ?? '';
-        el('h_hjemkomstUkedag').value = h.hjemkomstUkedag ?? '';
-        el('h_hjemkomstTid').value = h.hjemkomstTid || '13:00';
-        const v = h.vvb || {};
-        for (const k of V_KRYSS) el(`v_${k}`).checked = Boolean(v[k]);
-        for (const k of V_TALL.concat(V_TEKST)) el(`v_${k}`).value = v[k] ?? '';
-        const k2 = h.hanklevarmer || {};
-        for (const k of K_TEKST) el(`k_${k}`).value = k2[k] ?? '';
-        el('k_etterMin').value = k2.etterMin ?? 90;
-        el('k_laerVaner').checked = k2.laerVaner !== false;
-        Homey.api('GET', '/alleenheter', null, (f5, liste) => {
-          const med = (test) => (liste || []).flatMap((e) => e.kap.filter(test).map((kap) => ({ id: `${e.id}|${kap.id}`, navn: `${e.navn} — ${kap.id}` })));
-          const valgt = (kilde) => (kilde && kilde.enhet ? `${kilde.enhet}|${kilde.kap}` : '');
-          fyll(el('k_naervaer'), med((kap) => kap.id.startsWith('alarm_motion') || kap.id.startsWith('alarm_presence') || kap.id.startsWith('alarm_occupancy')), valgt(k2.naervaer), 'Ingen');
-          fyll(el('k_fukt'), med((kap) => kap.id.startsWith('measure_humidity')), valgt(k2.fukt), 'Ingen');
-        });
-        const n = { ...N_STANDARD, ...(h.varsler || {}) };
-        for (const k of N_KRYSS) el(`n_${k}`).checked = Boolean(n[k]);
-        el('n_helgDag').value = String(n.helgDag);
-        el('n_helgTid').value = n.helgTid;
-        personer = h.personer || [];
-        tilstand.personer = personer.length; visSjekkliste();
-        startLadingOgLys(Homey, h);
-        Homey.api('GET', '/personkilder', null, (f2, liste) => { kilder = liste || []; tegnPersoner(); tegnRom(); });
-        Homey.api('GET', '/brytere', null, (f3, liste) => {
-          brytere = liste || [];
-          const somValg = brytere.map((b) => ({ id: b.id, navn: b.harEffekt ? `${b.navn} (måler effekt)` : b.navn }));
-          fyll(el('v_bryter'), somValg, v.bryter && v.bryter.enhet, 'Ingen bereder');
-          fyll(el('k_bryter'), somValg, k2.bryter && k2.bryter.enhet, 'Ingen håndklevarmer');
-        });
-        visHus(Homey);
-      });
+      hent(Homey, 'husinnstillinger', ['hus'], 'innstillingene for huset', (h) => { visHusinnstillinger(somObjekt(h)); visHus(Homey); });
+      hent(Homey, 'personkilder', ['hus'], 'brukerne og variablene i Homey', (liste) => { kilder = somListe(liste); if (lastet.hus) { lesPersoner(); tegnPersoner(); } });
+      hent(Homey, 'brytere', ['hus'], 'bryterne i Homey', (liste) => { brytere = somListe(liste); visReleer(); });
+      el('l_enhet').addEventListener('change', () => visLaderkap({}, true));
+      el('nyLysregel').addEventListener('click', () => { lesLys(); lysregler.push({ navn: '', type: 'glemt', lys: '', aktiv: true, slett: false, key: `regel_${Date.now().toString(36)}` }); tegnLys(); });
       const bereder = (valg) => Homey.api('POST', '/bereder', valg, (feil) => {
         if (feil) return Homey.alert(feil.message || String(feil));
         meld(valg.handling === 'avbryt' ? 'Overstyringen er avbrutt ✓' : 'Berederen er overstyrt ✓');
@@ -1079,6 +1502,12 @@
         hend.preventDefault();
         bereder(JSON.parse(knapp.dataset.bereder));
       }));
+      // Et annet relé er et annet anlegg: bekreftelsene som gjelder releet, må gis på nytt
+      el('v_bryter').addEventListener('change', () => {
+        el('v_fastMontert').checked = false;
+        el('v_utfallSikring').value = '';
+        el('v_byttet').textContent = 'Nytt relé valgt. Bekreft at det er fast montert, og hva som skjer om Homey stopper, før appen får slå det av.';
+      });
       el('v_paaStart').addEventListener('click', (hend) => {
         hend.preventDefault();
         const timer = Number(el('v_paaTimer').value);
@@ -1094,7 +1523,9 @@
       }));
       el('f_start').addEventListener('click', (hend) => {
         hend.preventDefault();
-        const til = el('f_til').value ? new Date(el('f_til').value).toISOString() : null;
+        // Tidspunktet er norsk tid, også når telefonen er med på ferie i en annen tidssone.
+        const tilMs = fraNorskTid(el('f_til').value);
+        const til = tilMs === null ? null : new Date(tilMs).toISOString();
         Homey.confirm(til ? 'Starte ferie nå? Huset settes i bortemodus og er varmt igjen til tidspunktet du valgte.' : 'Starte ferie uten hjemkomstdato? Huset settes i bortemodus til noen kommer hjem.', 'warning', (feil, ja) => {
           if (!ja) return;
           Homey.api('POST', '/ferie', { til }, (f2) => {
@@ -1107,35 +1538,52 @@
       el('nyPerson').addEventListener('click', () => { lesPersoner(); personer.push({ navn: '', type: 'voksen', kilde: null }); tegnPersoner(); });
       el('lagreHus2').addEventListener('click', () => el('lagreHus').click());
       el('lagreHus').addEventListener('click', () => {
-        document.querySelectorAll('#personer .rom').forEach((boks) => { const p = personer[Number(boks.dataset.n)]; if (!p.key) p.navn = boks.querySelector('[data-f="navn"]').value; });
+        if (!klar('hus') || !husfeltOk()) return;
+        const foer = lastet.hus;
+        const fv = foer.vvb || {};
+        const fk = foer.hanklevarmer || {};
+        // Personer og lysregler: det som er endret føres inn, og listene tegnes på nytt så de stemmer om lagringen feiler.
         lesPersoner();
+        tegnPersoner();
+        lesLys();
+        lysregler = lysregler.filter((r) => r.lys);      // regler uten valgt lys lagres ikke
+        tegnLys();
+        // Alt annet: et felt som ikke er rørt, lagres slik det ble hentet.
         const releet = (id) => {
           const b = brytere.find((x) => x.id === id);
           return b ? { bryter: { enhet: b.id, kap: 'onoff' }, effekt: b.harEffekt ? { enhet: b.id, kap: 'measure_power' } : null } : { bryter: null, effekt: null };
         };
-        lesLys();
-        lysregler = lysregler.filter((r) => r.lys);      // regler uten valgt lys lagres ikke
-        const ny = { personer, vvb: releet(el('v_bryter').value), hanklevarmer: { bryter: releet(el('k_bryter').value).bryter }, lading: ladingFraSkjema(), lys: lysregler };
-        ny.varsler = { helgDag: Number(el('n_helgDag').value), helgTid: el('n_helgTid').value || '17:00' };
-        for (const k of N_KRYSS) ny.varsler[k] = el(`n_${k}`).checked;
-        for (const k of H_KRYSS) ny[k] = el(`h_${k}`).checked;
-        for (const k of H_TALL) if (el(`h_${k}`).value !== '') ny[k] = Number(el(`h_${k}`).value);
-        ny.hjemkomstUkedag = el('h_hjemkomstUkedag').value === '' ? null : Number(el('h_hjemkomstUkedag').value);
-        if (el('h_hjemkomstTid').value) ny.hjemkomstTid = el('h_hjemkomstTid').value;
-        for (const k of V_KRYSS) ny.vvb[k] = el(`v_${k}`).checked;
-        for (const k of V_TALL) if (el(`v_${k}`).value !== '') ny.vvb[k] = Number(el(`v_${k}`).value);
-        for (const k of V_TEKST) if (el(`v_${k}`).value) ny.vvb[k] = el(`v_${k}`).value;
-        for (const k of K_TEKST) if (el(`k_${k}`).value) ny.hanklevarmer[k] = el(`k_${k}`).value;
-        const kilde = (id) => { const [enhet, kap] = el(id).value.split('|'); return el(id).value ? { enhet, kap } : null; };
-        ny.hanklevarmer.naervaer = kilde('k_naervaer');
-        ny.hanklevarmer.fukt = kilde('k_fukt');
-        ny.hanklevarmer.etterMin = Number(el('k_etterMin').value) || 90;
-        ny.hanklevarmer.laerVaner = el('k_laerVaner').checked;
-        Homey.api('PUT', '/husinnstillinger', ny, (feil) => {
+        const vvb = rort(el('v_bryter')) ? releet(el('v_bryter').value) : { bryter: fv.bryter, effekt: fv.effekt };
+        for (const k of V_KRYSS) vvb[k] = rort(el(`v_${k}`)) ? el(`v_${k}`).checked : fv[k];
+        for (const k of V_TALL) vvb[k] = rort(el(`v_${k}`)) ? Number(el(`v_${k}`).value) : fv[k];
+        for (const k of V_TEKST) vvb[k] = rort(el(`v_${k}`)) && el(`v_${k}`).value ? el(`v_${k}`).value : fv[k];
+        vvb.termostatC = !rort(el('v_termostatC')) ? fv.termostatC : el('v_termostatC').value === '' ? null : Number(el('v_termostatC').value);
+        vvb.utfallSikring = rort(el('v_utfallSikring')) ? (el('v_utfallSikring').value || null) : fv.utfallSikring;
+        const hanklevarmer = { bryter: rort(el('k_bryter')) ? releet(el('k_bryter').value).bryter : fk.bryter };
+        for (const k of K_TEKST) hanklevarmer[k] = rort(el(`k_${k}`)) && el(`k_${k}`).value ? el(`k_${k}`).value : fk[k];
+        const kilde = (id, lagret) => { const e = el(id); if (!rort(e)) return lagret; const [enhet, kap] = e.value.split('|'); return e.value ? { enhet, kap } : null; };
+        hanklevarmer.naervaer = kilde('k_naervaer', fk.naervaer);
+        hanklevarmer.fukt = kilde('k_fukt', fk.fukt);
+        hanklevarmer.etterMin = rort(el('k_etterMin')) ? Number(el('k_etterMin').value) : fk.etterMin;
+        hanklevarmer.laerVaner = rort(el('k_laerVaner')) ? el('k_laerVaner').checked : fk.laerVaner;
+        const varsler = { ...(foer.varsler || {}) };
+        if (rort(el('n_helgDag'))) varsler.helgDag = Number(el('n_helgDag').value);
+        if (rort(el('n_helgTid'))) varsler.helgTid = el('n_helgTid').value || '17:00';
+        for (const k of N_KRYSS) if (rort(el(`n_${k}`))) varsler[k] = el(`n_${k}`).checked;
+        const ny = { personer, vvb, hanklevarmer, lading: ladingFraSkjema(foer.lading || {}), lys: lysregler, varsler };
+        for (const k of H_KRYSS) ny[k] = rort(el(`h_${k}`)) ? el(`h_${k}`).checked : foer[k];
+        for (const k of H_TALL) ny[k] = rort(el(`h_${k}`)) ? Number(el(`h_${k}`).value) : foer[k];
+        ny.hjemkomstUkedag = !rort(el('h_hjemkomstUkedag')) ? foer.hjemkomstUkedag : el('h_hjemkomstUkedag').value === '' ? null : Number(el('h_hjemkomstUkedag').value);
+        ny.hjemkomstTid = rort(el('h_hjemkomstTid')) && el('h_hjemkomstTid').value ? el('h_hjemkomstTid').value : foer.hjemkomstTid;
+        Homey.api('PUT', '/husinnstillinger', ny, (feil, lagret) => {
           if (feil) return Homey.alert(feil.message || String(feil));
           meld('Lagret ✓');
-          tilstand.personer = personer.length;
-          tegnPersoner(); tegnRom(); tegnLys();
+          if (lagret && lagret.vvb) {
+            // Byttes releet, nullstiller appen de to bekreftelsene som gjelder releet selv
+            const nullstilt = (vvb.fastMontert && !lagret.vvb.fastMontert) || (vvb.utfallSikring && !lagret.vvb.utfallSikring);
+            visHusinnstillinger(lagret);
+            el('v_byttet').textContent = nullstilt ? 'Releet er byttet. Bekreft punktene over på nytt for det nye releet, og lagre. Til da står det på.' : '';
+          } else { tilstand.personer = personer.length; visSjekkliste(); }
           setTimeout(() => visHus(Homey), 2000);
         });
       });
@@ -1143,15 +1591,49 @@
 
     // ---------------- Hjem: levende kort ----------------
     const komma = (v, n = 2) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? '–' : Number(v).toFixed(n).replace('.', ','));
+    // Tidspunkt vises i norsk tid, også når telefonen står i en annen tidssone.
     const klokkeslett = (ms) => new Date(ms).toLocaleTimeString('nb-NO', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Oslo' });
+    const datoOgKlokke = (ms) => new Date(ms).toLocaleString('nb-NO', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Oslo' });
+    /** Deler av et tidspunkt i norsk tid: {year, month, day, hour, minute} som tekst. */
+    function norskeDeler(ms) {
+      const d = {};
+      for (const p of new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Oslo', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(new Date(ms))) d[p.type] = p.value;
+      return d;
+    }
+    /** Dagens dato i Norge: «ÅÅÅÅ-MM-DD». */
+    const norskDato = (ms) => { const d = norskeDeler(ms); return `${d.year}-${d.month}-${d.day}`; };
+    /** «ÅÅÅÅ-MM-DDTtt:mm» lest som norsk tid → tidspunkt i ms, eller null. */
+    function fraNorskTid(lokal) {
+      const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(String(lokal || ''));
+      if (!m) return null;
+      const somUtc = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]));
+      const foran = (ms) => { const d = norskeDeler(ms); return Date.UTC(Number(d.year), Number(d.month) - 1, Number(d.day), Number(d.hour), Number(d.minute)) - ms; };
+      // To runder: den første gjetter forskyvningen, den andre retter den om gjetningen krysset et sommertidsskifte.
+      return somUtc - foran(somUtc - foran(somUtc));
+    }
     const NIVAANAVN = { billig: 'Billig', normal: 'Normal', dyr: 'Dyr' };
+    let prisdagVist = null;       // {kjente, imorgen} fra /prisdag
+    let prisordning = null;       // pris-delen av /status: sier om prisen er Norgespris eller spot med strømstøtte
+
+    /** Hva prisen i prisoversikten består av. Med Norgespris er det ikke strømstøtte i den. */
+    function prisnote(pris, kjente, imorgen) {
+      if (!kjente) return 'Ingen priser ennå.';
+      const p = pris || {};
+      const ordning = p.norgespris_aktiv ? 'med nettleie og Norgespris' : p.har_norgespris ? 'med nettleie (Norgespris-taket for måneden er nådd)' : 'med nettleie og strømstøtte';
+      return `Det én kWh til koster, ${ordning}${imorgen ? ' · i dag og i morgen' : ' · i dag'}`;
+    }
+    const visPrisnote = () => { if (prisdagVist) el('h_prisnote').textContent = prisnote(prisordning, prisdagVist.kjente, prisdagVist.imorgen); };
 
     function visHjem(Homey) {
       Homey.api('GET', '/status', null, (f1, s) => {
-        if (f1 || !s || !s.nettleie) return;
+        if (f1 || !s || !s.nettleie) return ikkeHentet(el('h_tillatt'));
+        prisordning = s.pris || null;
+        visPrisnote();
         Homey.api('GET', '/motor', null, (f2, m) => {
           m = m || {};
           const b = m.budsjett || null;
+          // Svikter hentingen, står avvikene som sist vist: et utfall i ett sekund skal ikke skjule dem.
+          if (!f2) tegnAvvik(m.avvik);
           el('h_prikk').className = `prikk ${m.status || ''}`;
           el('h_kw').textContent = komma(Number.isFinite(s.effekt_w) ? s.effekt_w / 1000 : null);
           const senket = (m.soner || []).filter((p) => p.handling === 'senket').length;
@@ -1176,7 +1658,7 @@
         });
       });
       Homey.api('GET', '/prisdag', null, (feil, p) => {
-        if (feil || !p) return;
+        if (feil || !p || !Array.isArray(p.idag) || !Array.isArray(p.imorgen)) return;
         const naa = Date.now();
         const alle = p.idag.concat(p.imorgen).map((x) => ({ ...x, start: Date.parse(x.start) }));
         const denne = alle.find((x) => x.start <= naa && naa < x.start + 3600000);
@@ -1190,7 +1672,8 @@
         el('h_billigst').textContent = !framover.length ? '–' : flatt ? 'Alle like' : `kl. ${klokkeslett(framover[0].start)} · ${komma(framover[0].pris * 100, 0)} øre`;
         const maks = Math.max(...kjente.map((x) => x.pris), 0.01);
         el('h_stolper').innerHTML = alle.map((x, i) => `<div class="${x.pris === null ? 'ukjent' : x.nivaa || 'normal'}${x === denne ? ' naa' : ''}${i === p.idag.length ? ' skille' : ''}" style="height:${x.pris === null ? 4 : Math.max(3, (100 * Math.max(x.pris, 0)) / maks)}%" title="kl. ${klokkeslett(x.start)}: ${komma(x.pris)} kr/kWh"></div>`).join('');
-        el('h_prisnote').textContent = kjente.length ? `Det én kWh til koster, med nettleie og strømstøtte${p.imorgen.length ? ' · i dag og i morgen' : ' · i dag'}` : 'Ingen priser ennå.';
+        prisdagVist = { kjente: kjente.length > 0, imorgen: p.imorgen.length > 0 };
+        visPrisnote();
       });
       Homey.api('GET', '/hus', null, (feil, h) => {
         if (feil || !h) return;
@@ -1209,70 +1692,462 @@
         });
       });
       visHjem(Homey);
-      setInterval(() => visHjem(Homey), 30000);
+      // Hele oversikten holdes fersk, ikke bare kortene øverst.
+      setInterval(() => { visHjem(Homey); visStatus(Homey); visMotor(Homey); visHus(Homey); }, 30000);
+      startLaering(Homey);
+    }
+
+    // ---------------- Råd og læringsoversikt ----------------
+    // Alt kommer fra /laering, som bare leser. Tekstene er skrevet av appen og bygger på tall i
+    // samme svar; her settes de bare inn. Det som er lært endrer seg sakte, så det hentes sjeldnere.
+    const linjer = (liste, felt) => (Array.isArray(liste) ? liste : []).map((x) => (felt ? x && x[felt] : x)).filter((t) => typeof t === 'string' && t);
+
+    /** Avsnittene i læringsoversikten: [overskrift, linjer]. Tomme avsnitt tegnes ikke. */
+    function laeringsavsnitt(o) {
+      const rom = o.rom || {};
+      return [
+        ['Datagrunnlag', linjer(o.datagrunnlag && o.datagrunnlag.tekst)],
+        ['Forbruksprognosen', linjer(o.prognose && o.prognose.tekst)],
+        ['Rom med gode modeller', linjer(rom.gode, 'kort')],
+        ['Rom som trenger mer data', linjer(rom.trenger_data, 'kort')],
+        ['Bruksmønstre', linjer(o.bruksmonstre, 'tekst')],
+        ['Værmønstre', linjer(o.vaermonstre, 'tekst')],
+        ['Komfort og drift', linjer(o.drift && o.drift.tekst)],
+        ['På vent', linjer(o.paa_vent, 'tekst')],
+      ].filter(([, l]) => l.length);
+    }
+
+    const AVVIKSGRAD = { info: 'Til opplysning', mulig_avvik: 'Mulig avvik', varsel: 'Varsel', kritisk: 'Kritisk' };
+
+    /** Avvik appen ser nå: data som mangler eller ikke kan stemme. Setningene er appens egne og settes inn som tekst. */
+    function tegnAvvik(avvik) {
+      const liste = (Array.isArray(avvik) ? avvik : []).filter((a) => a && a.tittel && a.tekst);
+      el('avvikkort').classList.toggle('skjult', !liste.length);
+      const rot = el('avvikliste');
+      rot.textContent = '';
+      for (const a of liste) {
+        const boks = document.createElement('div');
+        boks.className = 'raad';
+        const tittel = document.createElement('b');
+        tittel.textContent = `${AVVIKSGRAD[a.grad] || AVVIKSGRAD.info}: ${a.tittel}`;
+        const linje = document.createElement('p');
+        const siden = a.siden ? Date.parse(a.siden) : NaN;
+        linje.textContent = Number.isFinite(siden) ? `${a.tekst} Siden ${datoOgKlokke(siden)}.` : a.tekst;
+        boks.appendChild(tittel);
+        boks.appendChild(linje);
+        rot.appendChild(boks);
+      }
+    }
+
+    /** Knappen til et råd som peker på «Hold snittet under», eller null når rådet ikke har et forslag appen kan sette. */
+    function raadknapp(forslag) {
+      if (!forslag || !Object.prototype.hasOwnProperty.call(forslag, 'maalTrinnKw')) return null;
+      const kw = forslag.maalTrinnKw;
+      if (kw !== null && !(Number(kw) > 0)) return null;
+      return { maalTrinnKw: kw === null ? null : Number(kw), tekst: kw === null ? 'Tøm «Hold snittet under»' : `Sett «Hold snittet under» til ${medKomma(Number(kw))} kW` };
+    }
+
+    function tegnRaad(Homey, raad) {
+      const liste = (Array.isArray(raad) ? raad : []).filter((r) => r && r.tittel && r.tekst);
+      el('raadkort').classList.toggle('skjult', !liste.length);
+      const rot = el('raadliste');
+      rot.textContent = '';
+      for (const r of liste) {
+        const boks = document.createElement('div');
+        boks.className = 'raad';
+        const tittel = document.createElement('b');
+        tittel.textContent = r.tittel;
+        const tekstlinje = document.createElement('p');
+        tekstlinje.textContent = r.tekst;
+        boks.appendChild(tittel);
+        boks.appendChild(tekstlinje);
+        const k = raadknapp(r.forslag);
+        if (k) {
+          const knapp = document.createElement('button');
+          knapp.className = 'homey-button-secondary-small';
+          knapp.textContent = k.tekst;
+          knapp.addEventListener('click', (hend) => {
+            hend.preventDefault();
+            Homey.confirm(`${k.tekst}? Det endrer hvilket kapasitetstrinn appen styrer mot. Du kan endre det igjen under «Varme».`, 'warning', (feil, ja) => {
+              if (!ja) return;
+              Homey.api('PUT', '/motorinnstillinger', { maalTrinnKw: k.maalTrinnKw }, (f2, lagret) => {
+                if (f2) return Homey.alert(f2.message || String(f2));
+                // Varme-fanen skal vise det som nå er lagret, uten at noe annet som er skrevet der går tapt.
+                if (lastet.varme && lagret && typeof lagret === 'object') {
+                  lastet.varme = { ...lastet.varme, maalTrinnKw: lagret.maalTrinnKw ?? null };
+                  const felt = el('m_maalTrinnKw');
+                  if (!rort(felt)) { felt.value = lagret.maalTrinnKw ?? ''; merk(felt); }
+                }
+                meld('Lagret ✓');
+                setTimeout(() => { visMotor(Homey); visHjem(Homey); visLaering(Homey); }, 2000);
+              });
+            });
+          });
+          boks.appendChild(knapp);
+        }
+        rot.appendChild(boks);
+      }
+    }
+
+    let laeringHentet = false;
+
+    function visLaering(Homey) {
+      Homey.api('GET', '/laering', null, (feil, o) => {
+        const rot = el('laeringsoversikt');
+        if (feil || !o || typeof o !== 'object' || Array.isArray(o)) {
+          // Det som alt står der, blir stående. Er ingenting hentet ennå, sies det.
+          if (!laeringHentet) rot.textContent = 'Fikk ikke hentet læringsoversikten. Prøver igjen om noen minutter.';
+          return;
+        }
+        laeringHentet = true;
+        rot.textContent = '';
+        const avsnitt = laeringsavsnitt(o);
+        if (!avsnitt.length) rot.textContent = 'Appen har ikke lært noe ennå.';
+        for (const [overskrift, l] of avsnitt) {
+          const h = document.createElement('h3');
+          h.textContent = overskrift;
+          const ul = document.createElement('ul');
+          for (const t of l) { const li = document.createElement('li'); li.textContent = t; ul.appendChild(li); }
+          rot.appendChild(h);
+          rot.appendChild(ul);
+        }
+        tegnRaad(Homey, o.forslag);
+      });
+    }
+
+    function startLaering(Homey) {
+      visLaering(Homey);
+      setInterval(() => visLaering(Homey), 5 * 60000);
+    }
+
+    // ---------------- Norgespris ----------------
+    // Første periode varte ut 2026 og lagres som `harNorgespris`. Fra 2027 bestilles Norgespris for
+    // ett år om gangen, og avtalen lagres per år med datoen den gjelder fra:
+    // norgesprisAvtaler {"2027": "2027-01-01"}. Avtaler for andre år enn dem skjemaet viser, røres ikke.
+    const NP_FOERSTE_AAR = 2026;
+    // Det som er kunngjort om bestillingen for et år (kilde: docs/KILDER.md). År som ikke står her,
+    // får en tekst uten datoer: reglene for dem er ikke kjent ennå.
+    const NP_BESTILLING = {
+      2027: {
+        aapner: '5. januar',
+        hjelp: 'Norgespris må bestilles på nytt for 2027 (Elhub Min side, åpner 5. januar 2027). Bestillinger til og med 20. januar 2027 gjelder fra 1. januar; senere bestillinger gjelder fra dagen de er mottatt.',
+      },
+    };
+    // Datoen skjemaet foreslår for en ny avtale: 1. januar til og med denne dagen i januar, ellers
+    // dagens dato. Fristen er den som gjelder for 2027; for senere år er den bare et forslag.
+    const NP_FRIST_JANUAR = 20;
+
+    /** Avtaleåret en dato («ÅÅÅÅ-MM-DD», norsk tid) hører til. Alt til og med 2026 er første periode. */
+    const npAvtaleaar = (idag) => Math.max(NP_FOERSTE_AAR, Number(String(idag).slice(0, 4)));
+
+    /** Årene skjemaet spør om: avtaleåret i dag, og i desember også året som kommer. Bare år etter første periode. */
+    function npAarene(idag) {
+      const aar = Number(String(idag).slice(0, 4));
+      const ut = [npAvtaleaar(idag)];
+      if (String(idag).slice(5, 7) === '12') ut.push(aar + 1);
+      return ut.filter((a, n) => a > NP_FOERSTE_AAR && ut.indexOf(a) === n);
+    }
+
+    /** Datoen i en lagret avtale («ÅÅÅÅ-MM-DD», også når den er lagret med klokkeslett), eller null når den ikke gjelder året. */
+    function npGyldig(verdi, aar) {
+      const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(verdi ?? ''));
+      if (!m || Number(m[1]) !== Number(aar)) return null;
+      const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+      return d.getUTCMonth() === Number(m[2]) - 1 && d.getUTCDate() === Number(m[3]) ? m[0] : null;
+    }
+
+    /** Datoen som foreslås for en ny avtale: 1. januar til og med fristen i januar, ellers i dag. */
+    function npStandardFra(idag, aar) {
+      const frist = `${aar}-01-${String(NP_FRIST_JANUAR).padStart(2, '0')}`;
+      return idag <= frist ? `${aar}-01-01` : npGyldig(idag, aar) || `${aar}-01-01`;
+    }
+
+    /** Varselet til den som har hatt Norgespris og ikke har lagt inn avtale for året. */
+    function npVarsel(aar) {
+      const b = NP_BESTILLING[aar];
+      return `Norgespris må bestilles på nytt for ${aar}${b ? ` (fra ${b.aapner})` : ''}. Uten avtale for ${aar} regner appen strømstøtte fra 1. januar.`;
+    }
+
+    /**
+     * Året det skal varsles om, eller null: det første året skjemaet spør om som ikke har avtale,
+     * når perioden før hadde Norgespris. `bestilt(år)` og `hadde2026` er det som står i skjemaet.
+     */
+    function npVarselAar(idag, hadde2026, bestilt) {
+      return npAarene(idag).find((aar) => !bestilt(aar) && (aar - 1 === NP_FOERSTE_AAR ? hadde2026 : bestilt(aar - 1))) ?? null;
+    }
+
+    /** «ÅÅÅÅ-MM-DD» → «6. januar 2027». */
+    function npDatotekst(dato) {
+      const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(dato ?? ''));
+      const MND = ['januar', 'februar', 'mars', 'april', 'mai', 'juni', 'juli', 'august', 'september', 'oktober', 'november', 'desember'];
+      return m ? `${Number(m[3])}. ${MND[Number(m[2]) - 1]} ${m[1]}` : '';
+    }
+
+    /** Teksten ved startdatoen for et år. Bare år med kunngjorte regler får datoer. */
+    function npHjelp(aar) {
+      const b = NP_BESTILLING[aar];
+      return b ? b.hjelp : 'Avtalen gjelder fra datoen den er registrert med.';
+    }
+
+    function visNorgespris(innst) {
+      const idag = norskDato(Date.now());
+      const senere = npAvtaleaar(idag) > NP_FOERSTE_AAR;
+      const lagret = innst.norgesprisAvtaler || {};
+      el('npForsteTekst').textContent = senere ? `Jeg hadde Norgespris i ${NP_FOERSTE_AAR}` : `Jeg har Norgespris (${NP_FOERSTE_AAR})`;
+      el('npForsteHjelp').textContent = senere ? `Gjelder strømmen som ble brukt til og med 31. desember ${NP_FOERSTE_AAR}.` : 'Gjelder ut 2026. Fra 2027 bestilles Norgespris for ett år om gangen på Elhub Min side.';
+      el('npAar').innerHTML = npAarene(idag).map((aar) => {
+        const fra = npGyldig(lagret[aar], aar);
+        return `<div class="homey-form-group rad" data-npaar="${aar}">
+          <label class="homey-form-checkbox"><input class="homey-form-checkbox-input" type="checkbox" data-np="bestilt"${fra ? ' checked' : ''} /><span class="homey-form-checkbox-checkmark"></span><span class="homey-form-checkbox-text">Norgespris er bestilt for ${aar}</span></label>
+          <div class="npfra${fra ? '' : ' skjult'}"><label class="homey-form-label" for="npFra${aar}">Avtalen gjelder fra</label>
+            <input class="homey-form-input" id="npFra${aar}" type="date" data-np="fra" min="${aar}-01-01" max="${aar}-12-31" value="${fra || ''}" /></div>
+          <p class="hjelp">${tekst(npHjelp(aar))}</p>
+        </div>`;
+      }).join('');
+      merkAlle(el('npAar'));
+      visNpVarsel();
+    }
+
+    /** Varselet følger det som står i skjemaet, så det kommer og går når avkrysningene endres. */
+    function visNpVarsel() {
+      const bokser = [...document.querySelectorAll('#npAar [data-npaar]')];
+      const lagret = (lastet.strom && lastet.strom.norgesprisAvtaler) || {};
+      const bestilt = (aar) => {
+        const boks = bokser.find((b) => Number(b.dataset.npaar) === aar);
+        return boks ? boks.querySelector('[data-np="bestilt"]').checked : Boolean(npGyldig(lagret[aar], aar));
+      };
+      const aar = npVarselAar(norskDato(Date.now()), el('harNorgespris').checked, bestilt);
+      el('npVarsel').classList.toggle('skjult', aar === null);
+      el('npVarselTekst').textContent = aar === null ? '' : npVarsel(aar);
+    }
+
+    /** Avtalene slik de skal lagres: de lagrede, med årene som er endret i skjemaet. null når noe mangler. */
+    function norgesprisFraSkjema(foer) {
+      const avtaler = { ...(foer.norgesprisAvtaler || {}) };
+      for (const boks of document.querySelectorAll('#npAar [data-npaar]')) {
+        const aar = boks.dataset.npaar;
+        const bestilt = boks.querySelector('[data-np="bestilt"]');
+        const fra = boks.querySelector('[data-np="fra"]');
+        fjernFeltfeil(fra);
+        if (!rort(bestilt) && !(bestilt.checked && rort(fra))) continue;
+        if (!bestilt.checked) { delete avtaler[aar]; continue; }
+        if (!npGyldig(fra.value, aar)) {
+          pekPaa(fra, `Velg en dato i ${aar}.`);
+          meld(`Ikke lagret. Norgespris ${aar}: velg datoen avtalen gjelder fra.`, true);
+          return null;
+        }
+        avtaler[aar] = fra.value;
+      }
+      return avtaler;
+    }
+
+    // ---------------- Strøm ----------------
+    /**
+     * Har brukeren valgt nettselskap? En ny installasjon har Elvia som standard uten at noen har
+     * valgt det. Appen sier ikke fra om det selv ennå (`nettselskapValgt`), så det leses av det som
+     * er lagret: et annet nettselskap enn standarden, eller at Strøm er lagret før (da finnes måleren).
+     */
+    function nettValgt(innst) {
+      if (!innst || !innst.nettselskap) return false;
+      if (innst.nettselskapValgt !== undefined) return Boolean(innst.nettselskapValgt);
+      return innst.nettselskap !== 'elvia' || Object.prototype.hasOwnProperty.call(innst, 'maalerEnhet');
+    }
+
+    /** Strøminnstillingene inn i skjemaet: etter henting, og etter lagring. */
+    function visStrom(innst) {
+      lastet.strom = innst;
+      tilstand.maaler = Boolean(innst.maalerEnhet); tilstand.nett = nettValgt(innst); visSjekkliste();
+      el('boligtype').value = innst.boligtype || 'bolig';
+      el('prisomraade').value = innst.prisomraade || '';
+      el('harNorgespris').checked = Boolean(innst.harNorgespris);
+      for (const f of ['varselTerskelKw', 'energileddDagEksMva', 'energileddNattEksMva', 'egneTrinn']) el(f).value = innst[f] ?? '';
+      [1, 2, 3].forEach((n) => { el(`startTopp${n}`).value = (innst.startTopper || [])[n - 1] ?? ''; });
+      merkAlle(el('fane-strom'));
+      visNorgespris(innst);
+      visNett();
+      visMaaler();
+    }
+
+    function visNett() {
+      const innst = lastet.strom;
+      if (!innst || !data('nettselskap')) return;
+      // Er ikke nettselskapet valgt, står det ingenting der: da kan ikke standarden lagres uten at noen har sett på den.
+      if (nettValgt(innst)) fyll(el('nettselskap'), selskap, innst.nettselskap);
+      else fyll(el('nettselskap'), selskap, '', 'Velg nettselskap …');
+      visSikring(innst.sikringstrinn);
+      merk(el('nettselskap'), el('sikringstrinn'));
+      visPrisomraade();
+    }
+
+    function visMaaler() {
+      const innst = lastet.strom;
+      if (!innst || !data('enheter')) return;
+      fyll(el('maalerEnhet'), enheter.map((e) => ({ id: e.id, navn: e.sone ? `${e.navn} (${e.sone})` : e.navn })), innst.maalerEnhet, 'Velg strømmåler …');
+      merk(el('maalerEnhet'));
+      visKapabiliteter(innst);
+    }
+
+    /** Hva «Automatisk» betyr for nettselskapet som er valgt. */
+    function visPrisomraade() {
+      const s = selskap.find((x) => x.id === el('nettselskap').value);
+      const valgt = el('prisomraade').value;
+      el('prisomraadeHjelp').textContent = valgt ? `Spotprisen hentes for ${valgt}.${s && s.id !== 'custom' && s.prisomraade && s.prisomraade !== valgt ? ` Automatisk ville gitt ${s.prisomraade} for ${s.navn}.` : ''}`
+        : s && s.id === 'custom' ? 'Med «Egendefinert» må du velge prisområdet selv. Uten valg brukes NO1.'
+          : s && s.prisomraade ? `Automatisk gir ${s.prisomraade} for ${s.navn}. Velg selv hvis du bor i et annet prisområde.`
+            : 'Spotprisen hentes for prisområdet til nettselskapet.';
+    }
+
+    function startStrom(Homey, aapneVeiviser) {
+      let klarMeldt = false;
+      let spurt = false;
+      hent(Homey, 'innstillinger', ['strom'], 'strøminnstillingene', (innst) => {
+        visStrom(somObjekt(innst));
+        // Første gang, før noe er satt opp: veiviseren åpner seg selv. «Senere» huskes.
+        if (spurt) return;
+        spurt = true;
+        let sett = null;
+        try { sett = localStorage.getItem('ki_veiviser'); } catch (e) { /* uten lagring spør vi hver gang */ }
+        if (!innst.maalerEnhet && !sett) aapneVeiviser();
+      }, () => { if (!klarMeldt) { klarMeldt = true; Homey.ready(); } });
+      hent(Homey, 'nettselskap', ['strom'], 'nettselskapene', (liste) => { selskap = somListe(liste); visNett(); });
+      hent(Homey, 'enheter', ['strom'], 'målerne i Homey', (liste) => { enheter = somListe(liste); visMaaler(); });
+      el('nettselskap').addEventListener('change', () => { visSikring(''); visPrisomraade(); });
+      el('prisomraade').addEventListener('change', visPrisomraade);
+      el('maalerEnhet').addEventListener('change', () => visKapabiliteter({}));
+      el('harNorgespris').addEventListener('change', visNpVarsel);
+      el('npAar').addEventListener('change', (hend) => {
+        const boks = hend.target.closest('[data-npaar]');
+        if (boks && hend.target.dataset.np === 'bestilt') {
+          const fra = boks.querySelector('[data-np="fra"]');
+          boks.querySelector('.npfra').classList.toggle('skjult', !hend.target.checked);
+          if (hend.target.checked && !fra.value) fra.value = npStandardFra(norskDato(Date.now()), Number(boks.dataset.npaar));
+        }
+        visNpVarsel();
+      });
+
+      el('lagre').addEventListener('click', () => {
+        if (!klar('strom')) return;
+        const foer = lastet.strom;
+        fjernFeltfeil(el('nettselskap'));
+        if (!el('nettselskap').value) {
+          pekPaa(el('nettselskap'), 'Velg nettselskap.');
+          return meld('Ikke lagret. Velg nettselskap først.', true);
+        }
+        if (!tallfeltOk([...el('fane-strom').querySelectorAll('input[type=number]')], { tomtOk: () => true })) return;
+        const avtaler = norgesprisFraSkjema(foer);
+        if (!avtaler) return;
+        // Et felt som ikke er rørt, lagres slik det ble hentet.
+        const ny = {};
+        for (const f of FELT) {
+          const e = el(f);
+          if (!rort(e)) ny[f] = foer[f];
+          else if (e.type === 'checkbox') ny[f] = e.checked;
+          else if (e.type === 'number') ny[f] = e.value === '' ? null : Number(e.value);
+          else ny[f] = e.value === '' && f !== 'egneTrinn' ? null : e.value;
+        }
+        if (ny.maalerEnhet === undefined) ny.maalerEnhet = null;      // viser at Strøm er lagret, se nettValgt()
+        if (rort(el('varselTerskelKw')) && ny.varselTerskelKw === null) ny.varselTerskelKw = 2;
+        ny.norgesprisAvtaler = avtaler;
+        const topper = [1, 2, 3].map((n) => el(`startTopp${n}`));
+        ny.startTopper = topper.some(rort) || !Array.isArray(foer.startTopper) ? topper.map((e) => Number(e.value)).filter((x) => x > 0) : foer.startTopper;
+        Homey.api('PUT', '/innstillinger', ny, (feil, lagret) => {
+          if (feil) return Homey.alert(feil.message || String(feil));
+          meld('Lagret ✓');
+          if (lagret && typeof lagret === 'object') visStrom(lagret);
+          else { tilstand.maaler = Boolean(ny.maalerEnhet); tilstand.nett = Boolean(ny.nettselskap); visSjekkliste(); }
+          setTimeout(() => visStatus(Homey), 1500);
+        });
+      });
     }
 
     // ---------------- Oppstartsveiviser ----------------
     // Samler det viktigste i fire steg og lagrer alt til slutt. Resten settes opp i fanene.
+    // Hver gang den åpnes, henter den innstillingene på nytt, så den aldri lagrer gamle verdier
+    // over nyere. Et lagret valg den ikke har et eget alternativ for, vises og beholdes.
     function startVeiviser(Homey) {
-      const v = { side: 0, maaler: '', bekreftet: false, nettselskap: '', sikringstrinn: '', boligtype: 'bolig', maal: '', maks: '', norgespris: null,
-        harRom: 0, forslag: [], rom: {}, bereder: '', brytere: [], skygge: true, lastet: false };
+      const tom = () => ({ side: 0, laster: true, feil: '', strom: {}, idag: '', npAar: NP_FOERSTE_AAR, enheter: [], selskap: [], brytere: [],
+        maaler: '', maalerFoer: '', bekreftet: false, nettselskap: '', sikringstrinn: '', boligtype: 'bolig', maal: '', maks: '', norgespris: null, npFra: '',
+        harRom: 0, forslag: [], rom: {}, bereder: '', berederFoer: '', skygge: true });
+      const v = tom();
+      let runde = 0;          // øker hver gang veiviseren åpnes: svar fra en tidligere åpning brukes ikke
+      let tegnetSide = -1;
       const GRUPPE = [0, 0, 0, 0, 1, 2, 2, 3];
       const STEGNAVN = ['Boligen', 'Strømavtalen', 'Utstyret', 'Se over'];
-      const maaleren = () => enheter.find((e) => e.id === v.maaler);
+      const MAAL = [['', 'Hold trinnet jeg er på (anbefalt)'], ['2', '2 kW'], ['5', '5 kW'], ['10', '10 kW'], ['15', '15 kW'], ['20', '20 kW']];
+      const maaleren = () => v.enheter.find((e) => e.id === v.maaler);
       const effektNaa = (e) => { const k = e && e.kapabiliteter.find((x) => x.id.startsWith('measure_power')); return k && k.verdi !== null ? Math.round(k.verdi) : null; };
-      const selskapet = () => selskap.find((x) => x.id === v.nettselskap);
+      const selskapet = () => v.selskap.find((x) => x.id === v.nettselskap);
+      const maksOk = () => v.maks === '' || Number(v.maks) >= 1;
+      const npOk = () => v.norgespris !== null && (v.norgespris !== true || v.npAar === NP_FOERSTE_AAR || Boolean(npGyldig(v.npFra, v.npAar)));
+      const alternativer = (liste, valgt) => medLagret(liste, valgt).map(([id, navn]) => `<option value="${tekst(id)}"${id === valgt ? ' selected' : ''}>${tekst(navn)}</option>`).join('');
+      /** Varselet til den som har Norgespris nå, eller hadde det i fjor, og mangler avtale for året som kommer eller er i gang. */
+      const npVarselHer = () => {
+        const lagret = v.strom.norgesprisAvtaler || {};
+        const aar = npVarselAar(v.idag, v.npAar === NP_FOERSTE_AAR ? v.norgespris === true : v.strom.harNorgespris === true,
+          (a) => (a === v.npAar && v.npAar > NP_FOERSTE_AAR ? v.norgespris === true : Boolean(npGyldig(lagret[a], a))));
+        return aar === null ? '' : `<p class="hjelp">⚠ ${tekst(npVarsel(aar))}</p>`;
+      };
 
       const sider = [
         () => `<h2>Vi setter opp det viktigste.</h2><p>Et kort oppsett på fire steg. Ingenting lagres før du bekrefter til slutt.</p>
           <ol><li>Boligens måler, nettselskap og effektgrense</li><li>Strømavtalen din</li><li>Rom og varmtvann</li><li>Se over og bekreft</li></ol>
-          <p class="hjelp">Temperaturer, personer, hjemme/borte, elbil og lys setter du opp i fanene etterpå.</p>`,
+          <p class="hjelp">Temperaturer, personer, hjemme/borte, elbil og lys setter du opp i fanene etterpå.</p>
+          ${v.laster ? '<p class="hjelp">Henter innstillingene …</p>' : v.feil ? `<p class="feltfeil">Fikk ikke hentet ${tekst(v.feil)}. Ingenting er endret.</p><button class="valg" id="vv_igjen"><b>Prøv igjen</b></button>` : ''}`,
         () => `<h2>Er dette husets strømmåler?</h2><p>Velg måleren som viser forbruket for hele boligen.</p>
           <label class="felt" for="vv_maaler">Husets strømmåler</label>
-          <select class="homey-form-select" id="vv_maaler"><option value="">Velg strømmåler …</option>${enheter.map((e) => `<option value="${tekst(e.id)}"${e.id === v.maaler ? ' selected' : ''}>${tekst(e.sone ? `${e.navn} (${e.sone})` : e.navn)}</option>`).join('')}</select>
-          <div class="maalt">${maaleren() ? `Valgt måler: ${tekst(maaleren().navn)} · ${effektNaa(maaleren()) === null ? 'viser ingen effekt akkurat nå' : `${effektNaa(maaleren())} W nå`}` : enheter.length ? '' : 'Fant ingen enheter som måler effekt eller energi i Homey.'}</div>
+          <select class="homey-form-select" id="vv_maaler">${alternativer([['', 'Velg strømmåler …']].concat(v.enheter.map((e) => [e.id, e.sone ? `${e.navn} (${e.sone})` : e.navn])), v.maaler)}</select>
+          <div class="maalt">${maaleren() ? `Valgt måler: ${tekst(maaleren().navn)} · ${effektNaa(maaleren()) === null ? 'viser ingen effekt akkurat nå' : `${effektNaa(maaleren())} W nå`}` : v.maaler ? 'Måleren som er lagret, finnes ikke i Homey akkurat nå.' : v.enheter.length ? '' : 'Fant ingen enheter som måler effekt eller energi i Homey.'}</div>
           <label class="kryss"><input type="checkbox" id="vv_bekreft"${v.bekreftet ? ' checked' : ''} /><span>Ja, dette er måleren for hele boligen.</span></label>`,
         () => `<h2>Hvem leverer nettet?</h2><p>Nettselskapet bestemmer nettleien, kapasitetstrinnene og prisområdet.</p>
           <label class="felt" for="vv_nett">Nettselskap</label>
-          <select class="homey-form-select" id="vv_nett"><option value="">Velg nettselskap …</option>${selskap.map((x) => `<option value="${tekst(x.id)}"${x.id === v.nettselskap ? ' selected' : ''}>${tekst(x.navn)}</option>`).join('')}</select>
+          <select class="homey-form-select" id="vv_nett">${alternativer([['', 'Velg nettselskap …']].concat(v.selskap.map((x) => [x.id, x.navn])), v.nettselskap)}</select>
           ${selskapet() && selskapet().sikringstrinn.length ? `<label class="felt" for="vv_sikring">Hovedsikring</label>
-          <select class="homey-form-select" id="vv_sikring"><option value="">Velg …</option>${selskapet().sikringstrinn.map((r) => `<option value="${tekst(r.id)}"${r.id === v.sikringstrinn ? ' selected' : ''}>${tekst(r.navn)}</option>`).join('')}</select>
+          <select class="homey-form-select" id="vv_sikring">${alternativer([['', 'Velg …']].concat(selskapet().sikringstrinn.map((r) => [r.id, r.navn])), v.sikringstrinn)}</select>
           <p class="hjelp">Dette nettselskapet regner fastleddet etter hovedsikringen. Se i sikringsskapet, og ikke bruk kursen til bilen.</p>` : ''}
           <label class="felt" for="vv_bolig">Boligtype</label>
-          <select class="homey-form-select" id="vv_bolig">${[...el('boligtype').options].map((o) => `<option value="${tekst(o.value)}"${o.value === v.boligtype ? ' selected' : ''}>${tekst(o.textContent)}</option>`).join('')}</select>`,
+          <select class="homey-form-select" id="vv_bolig">${alternativer([...el('boligtype').options].map((o) => [o.value, o.textContent]), v.boligtype)}</select>
+          ${v.strom.prisomraade ? `<p class="hjelp">Prisområdet er satt til ${tekst(v.strom.prisomraade)} under «Strøm». Det endres ikke her.</p>` : ''}`,
         () => `<h2>Hva skal appen styre mot?</h2><p>Appen holder timeforbruket under en grense, så du ikke havner på et dyrere kapasitetstrinn. En lavere grense kan gi mer venting og flere senkede rom.</p>
           <label class="felt" for="vv_maal">Ønsket effektgrense</label>
-          <select class="homey-form-select" id="vv_maal">${[['', 'Hold trinnet jeg er på (anbefalt)'], ['2', '2 kW'], ['5', '5 kW'], ['10', '10 kW'], ['15', '15 kW'], ['20', '20 kW']].map(([id, navn]) => `<option value="${id}"${id === String(v.maal) ? ' selected' : ''}>${navn}</option>`).join('')}</select>
+          <select class="homey-form-select" id="vv_maal">${(MAAL.some(([id]) => id === String(v.maal)) ? MAAL : MAAL.concat([[String(v.maal), `${medKomma(v.maal)} kW`]])).map(([id, navn]) => `<option value="${tekst(id)}"${id === String(v.maal) ? ' selected' : ''}>${tekst(navn)}</option>`).join('')}</select>
           <label class="felt" for="vv_maks">Absolutt grense per time (kWh)</label>
           <input class="homey-form-input" id="vv_maks" type="number" min="1" step="0.5" value="${tekst(v.maks)}" />
+          <p class="feltfeil${maksOk() ? ' skjult' : ''}" id="vv_maksfeil">Skriv et tall som er minst 1, eller la feltet stå tomt.</p>
           <p class="hjelp">Den absolutte grensen brytes aldri med vilje, heller ikke når et trinn alt er tapt for måneden.</p>`,
         () => `<h2>Hvilken strømavtale har du?</h2><p>Velg avtalen som faktisk gjelder hos deg. Spotprisene hentes automatisk for prisområdet ditt.</p>
           <button class="valg${v.norgespris === false ? ' valgt' : ''}" data-np="0"><b>Spotpris</b><span>Prisen varierer gjennom døgnet, med strømstøtte</span></button>
-          <button class="valg${v.norgespris === true ? ' valgt' : ''}" data-np="1"><b>Norgespris</b><span>Du har valgt Norgespris i Elhub</span></button>
+          ${v.npAar === NP_FOERSTE_AAR ? `<button class="valg${v.norgespris === true ? ' valgt' : ''}" data-np="1"><b>Norgespris</b><span>Du har valgt Norgespris i Elhub</span></button>`
+            : `<button class="valg${v.norgespris === true ? ' valgt' : ''}" data-np="1"><b>Norgespris ${v.npAar}</b><span>Du har bestilt Norgespris for ${v.npAar}</span></button>
+          ${v.norgespris === true ? `<label class="felt" for="vv_npfra">Avtalen gjelder fra</label>
+          <input class="homey-form-input" id="vv_npfra" type="date" min="${v.npAar}-01-01" max="${v.npAar}-12-31" value="${tekst(v.npFra)}" />
+          <p class="hjelp">${tekst(npHjelp(v.npAar))}</p>` : ''}`}
+          ${npVarselHer()}
           <p class="hjelp">Har du en annen fastpris, velg spotpris nå og legg inn egne satser under «Strøm» etterpå.</p>`,
         () => (v.harRom ? `<h2>Rommene er alt satt opp.</h2><p>Du har ${v.harRom} rom fra før. De endres ikke her — rom, temperaturer og prioritet setter du under «Varme».</p>`
           : `<h2>Velg rom.</h2><p>Kryss av rommene appen skal styre varmen i. Forslagene er hentet fra sonene og termostatene i Homey.</p>
           ${v.forslag.map((r) => `<label class="kryss"><input type="checkbox" data-rom="${tekst(r.key)}"${v.rom[r.key] ? ' checked' : ''} /><span>${tekst(r.navn || r.key)}<small>${(r.termostater || []).length} termostat(er) · dag ${tekst(r.dag ?? 21)} °C</small></span></label>`).join('') || '<p class="hjelp">Fant ingen termostater i Homey. Du kan legge til rom under «Varme» senere.</p>'}
           <p class="hjelp">Fjerner du et kryss, tas rommet bare ut av Strømstyrer. Enhetene beholdes i Homey.</p>`),
-        () => `<h2>Velg varmtvannsbereder.</h2><p>Velg releet eller bryteren berederen står på, hvis du har en. Appen kan la oppvarmingen vente ved høyt forbruk og legge den til billige timer. Berederens egen termostat bestemmer vanntemperaturen.</p>
+        () => `<h2>Velg varmtvannsbereder.</h2><p>Velg releet berederen står på, hvis du har et. Til å begynne med står releet på hele tiden, og berederens egen termostat styrer. Appen regner med det berederen trekker, så effektgrensen holdes. Den kan også flytte oppvarmingen til natt og billige timer, men først når du under «Bereder, bil og lys» har bekreftet at det er forsvarlig for din bereder.</p>
           <label class="felt" for="vv_bereder">Berederens relé</label>
-          <select class="homey-form-select" id="vv_bereder"><option value="">Ingen bereder</option>${v.brytere.map((x) => `<option value="${tekst(x.id)}"${x.id === v.bereder ? ' selected' : ''}>${tekst(x.harEffekt ? `${x.navn} (måler effekt)` : x.navn)}</option>`).join('')}</select>
+          <select class="homey-form-select" id="vv_bereder">${alternativer([['', 'Ingen bereder']].concat(v.brytere.map((x) => [x.id, x.harEffekt ? `${x.navn} (måler effekt)` : x.navn])), v.bereder)}</select>
           <p class="hjelp">Elbillader, håndklevarmer og lys setter du opp under «Bereder, bil og lys».</p>`,
         () => `<h2>Se over og bekreft.</h2>
           <table>
-            <tr><td>Strømmåler</td><td>${tekst(maaleren() ? maaleren().navn : 'Ikke valgt')}</td></tr>
-            <tr><td>Nettselskap</td><td>${tekst(selskapet() ? selskapet().navn : 'Ikke valgt')}</td></tr>
-            <tr><td>Effektgrense</td><td>${v.maal ? `${tekst(v.maal)} kW` : 'Hold trinnet jeg er på'}${v.maks ? ` · maks ${tekst(v.maks)} kWh/time` : ''}</td></tr>
-            <tr><td>Strømavtale</td><td>${v.norgespris === null ? 'Ikke valgt' : v.norgespris ? 'Norgespris' : 'Spotpris'}</td></tr>
+            <tr><td>Strømmåler</td><td>${tekst(maaleren() ? maaleren().navn : v.maaler ? 'Som før' : 'Ikke valgt')}</td></tr>
+            <tr><td>Nettselskap</td><td>${tekst(selskapet() ? selskapet().navn : v.nettselskap ? 'Som før' : 'Ikke valgt')}</td></tr>
+            <tr><td>Effektgrense</td><td>${v.maal ? `${tekst(medKomma(v.maal))} kW` : 'Hold trinnet jeg er på'}${Number(v.maks) >= 1 ? ` · maks ${tekst(medKomma(v.maks))} kWh/time` : ''}</td></tr>
+            <tr><td>Strømavtale</td><td>${v.norgespris === null ? 'Ikke valgt' : !v.norgespris ? 'Spotpris' : v.npAar === NP_FOERSTE_AAR ? 'Norgespris' : `Norgespris ${v.npAar}, fra ${tekst(npDatotekst(v.npFra))}`}</td></tr>
             <tr><td>Rom</td><td>${v.harRom ? `${v.harRom} fra før` : `${Object.values(v.rom).filter(Boolean).length} valgt`}</td></tr>
-            <tr><td>Varmtvann</td><td>${tekst((v.brytere.find((x) => x.id === v.bereder) || {}).navn || 'Ingen bereder')}</td></tr>
+            <tr><td>Varmtvann</td><td>${tekst((v.brytere.find((x) => x.id === v.bereder) || {}).navn || (v.bereder ? 'Som før' : 'Ingen bereder'))}</td></tr>
           </table>
           <label class="kryss"><input type="checkbox" id="vv_skygge"${v.skygge ? ' checked' : ''} /><span>Start i skyggemodus (anbefalt)<small>Appen regner og forklarer, men styrer ingenting før du slår den av under «Varme».</small></span></label>`,
       ];
 
-      const kanGaaVidere = () => (v.side === 1 ? Boolean(v.maaler && v.bekreftet)
-        : v.side === 2 ? Boolean(v.nettselskap && (!selskapet() || !selskapet().sikringstrinn.length || v.sikringstrinn))
-          : v.side === 4 ? v.norgespris !== null : true);
+      const kanGaaVidere = () => (v.side === 0 ? !v.laster && !v.feil
+        : v.side === 1 ? Boolean(v.maaler && v.bekreftet)
+          : v.side === 2 ? Boolean(v.nettselskap && (!selskapet() || !selskapet().sikringstrinn.length || v.sikringstrinn))
+            : v.side === 3 ? maksOk()
+              : v.side === 4 ? npOk() : true);
 
       function tegn() {
         el('vv_innhold').innerHTML = sider[v.side]();
@@ -1282,7 +2157,9 @@
         el('vv_tilbake').classList.toggle('skjult', v.side === 0);
         el('vv_neste').textContent = v.side === 0 ? 'Kom i gang' : v.side === sider.length - 1 ? 'Lagre oppsettet' : 'Neste';
         el('vv_neste').disabled = !kanGaaVidere();
-        el('veiviser').scrollTo(0, 0);
+        // Til toppen bare når siden byttes, ikke for hvert kryss som settes lenger ned.
+        if (tegnetSide !== v.side) el('veiviser').scrollTo(0, 0);
+        tegnetSide = v.side;
       }
 
       function les() {
@@ -1290,6 +2167,7 @@
         if (el('vv_maaler')) { if (v.maaler !== verdi('vv_maaler')) v.bekreftet = false; else v.bekreftet = el('vv_bekreft').checked; v.maaler = verdi('vv_maaler'); }
         if (el('vv_nett')) { if (v.nettselskap !== verdi('vv_nett')) v.sikringstrinn = ''; else if (el('vv_sikring')) v.sikringstrinn = verdi('vv_sikring'); v.nettselskap = verdi('vv_nett'); v.boligtype = verdi('vv_bolig'); }
         if (el('vv_maal')) { v.maal = verdi('vv_maal'); v.maks = verdi('vv_maks'); }
+        if (el('vv_npfra')) v.npFra = verdi('vv_npfra');
         document.querySelectorAll('#vv_innhold [data-rom]').forEach((k) => { v.rom[k.dataset.rom] = k.checked; });
         if (el('vv_bereder')) v.bereder = verdi('vv_bereder');
         if (el('vv_skygge')) v.skygge = el('vv_skygge').checked;
@@ -1300,7 +2178,16 @@
         el('vv_neste').disabled = true;
         const m = maaleren();
         const forste = (prefiks) => { const k = m && m.kapabiliteter.find((x) => x.id.startsWith(prefiks)); return k ? k.id : null; };
-        const strom = { nettselskap: v.nettselskap, sikringstrinn: v.sikringstrinn || null, boligtype: v.boligtype, harNorgespris: Boolean(v.norgespris) };
+        const strom = { nettselskap: v.nettselskap, sikringstrinn: v.sikringstrinn || null, boligtype: v.boligtype };
+        if (v.npAar === NP_FOERSTE_AAR) strom.harNorgespris = Boolean(v.norgespris);
+        else {
+          // Fra 2027 gjelder avtalen ett år. `harNorgespris` hører til 2026 og sendes som den var.
+          const avtaler = { ...(v.strom.norgesprisAvtaler || {}) };
+          if (!v.norgespris) delete avtaler[v.npAar];
+          else if (npGyldig(avtaler[v.npAar], v.npAar) !== v.npFra) avtaler[v.npAar] = v.npFra;
+          strom.harNorgespris = Boolean(v.strom.harNorgespris);
+          strom.norgesprisAvtaler = avtaler;
+        }
         // Samme måler som før: registrene du alt har valgt, står. Ny måler: første effekt- og energiregister.
         if (v.maaler !== v.maalerFoer) Object.assign(strom, { maalerEnhet: v.maaler, effektKapabilitet: forste('measure_power'), energiKapabilitet: forste('meter_power') });
         const motor = { skygge: v.skygge, maalTrinnKw: v.maal ? Number(v.maal) : null };
@@ -1319,31 +2206,87 @@
         });
       }
 
-      function aapne() {
-        el('veiviser').classList.remove('skjult');
-        v.side = 0;
-        tegn();
-        if (v.lastet) return;
-        v.lastet = true;
-        Homey.api('GET', '/innstillinger', null, (f1, i) => {
-          i = i || {};
-          Object.assign(v, { maaler: i.maalerEnhet || '', maalerFoer: i.maalerEnhet || '', bekreftet: Boolean(i.maalerEnhet), nettselskap: i.nettselskap || '', sikringstrinn: i.sikringstrinn || '', boligtype: i.boligtype || 'bolig', norgespris: i.nettselskap ? Boolean(i.harNorgespris) : null });
+      /** Innstillingene slik de er nå, inn i veiviseren. */
+      function fyllFraInnstillinger(svar) {
+        const i = svar.innstillinger;
+        const m = svar.motorinnstillinger;
+        const h = svar.husinnstillinger;
+        const valgt = nettValgt(i);
+        const idag = norskDato(Date.now());
+        const aar = npAvtaleaar(idag);
+        const avtale = npGyldig((i.norgesprisAvtaler || {})[aar], aar);
+        const bereder = (h.vvb && h.vvb.bryter && h.vvb.bryter.enhet) || '';
+        Object.assign(v, {
+          strom: i, idag, npAar: aar, enheter: svar.enheter, selskap: svar.nettselskap, brytere: svar.brytere,
+          maaler: i.maalerEnhet || '', maalerFoer: i.maalerEnhet || '', bekreftet: Boolean(i.maalerEnhet),
+          // En ny installasjon har ikke valgt nettselskap eller avtale: da er ingenting krysset av på forhånd.
+          nettselskap: valgt ? i.nettselskap : '', sikringstrinn: i.sikringstrinn || '', boligtype: i.boligtype || 'bolig',
+          // Fra 2027: hadde du Norgespris i fjor og ingen avtale for i år, må du velge selv.
+          norgespris: !valgt ? null : aar === NP_FOERSTE_AAR ? Boolean(i.harNorgespris) : avtale ? true : i.harNorgespris === true ? null : false,
+          npFra: avtale || npStandardFra(idag, aar),
+          harRom: (m.soner || []).length, maal: m.maalTrinnKw ?? '', maks: m.maksTimeKwh ?? '', skygge: m.skygge !== false,
+          bereder, berederFoer: bereder,
         });
-        Homey.api('GET', '/motorinnstillinger', null, (f2, m) => {
-          m = m || {};
-          Object.assign(v, { harRom: (m.soner || []).length, maal: m.maalTrinnKw ?? '', maks: m.maksTimeKwh ?? '', skygge: m.skygge !== false });
-          if (!v.harRom) Homey.api('GET', '/romforslag', null, (f3, forslag) => { v.forslag = forslag || []; for (const r of v.forslag) v.rom[r.key] = true; });
-        });
-        Homey.api('GET', '/husinnstillinger', null, (f4, h) => { v.bereder = (h && h.vvb && h.vvb.bryter && h.vvb.bryter.enhet) || ''; v.berederFoer = v.bereder; });
-        Homey.api('GET', '/brytere', null, (f5, liste) => { v.brytere = liste || []; });
       }
 
-      const lukk = (minne) => { el('veiviser').classList.add('skjult'); try { localStorage.setItem('ki_veiviser', minne); } catch (e) { /* spør igjen neste gang */ } };
+      function aapne() {
+        el('veiviser').classList.remove('skjult');
+        Object.assign(v, tom());
+        runde += 1;
+        const denne = runde;
+        tegnetSide = -1;
+        tegn();
+        const kilder = [['innstillinger', 'strøminnstillingene'], ['motorinnstillinger', 'innstillingene for varmen'], ['husinnstillinger', 'innstillingene for huset'],
+          ['brytere', 'bryterne i Homey'], ['enheter', 'målerne i Homey'], ['nettselskap', 'nettselskapene']];
+        const svar = {};
+        const feilet = [];
+        let igjen = kilder.length;
+        const ferdig = () => {
+          if (denne !== runde) return;
+          v.laster = false;
+          v.feil = feilet.join(', ');
+          if (v.side === 0) tegn();
+        };
+        const alleHentet = () => {
+          if (denne !== runde) return;
+          if (feilet.length) return ferdig();
+          try { fyllFraInnstillinger(svar); } catch (e) { feilet.push('innstillingene'); return ferdig(); }
+          if (v.harRom) return ferdig();
+          Homey.api('GET', '/romforslag', null, (feil, forslag) => {
+            if (denne !== runde) return;
+            if (feil || !Array.isArray(forslag)) feilet.push('rommene fra Homey');
+            else { v.forslag = forslag; for (const r of forslag) v.rom[r.key] = true; }
+            ferdig();
+          });
+        };
+        for (const [navn, hva] of kilder) {
+          Homey.api('GET', `/${navn}`, null, (feil, s) => {
+            const liste = navn === 'brytere' || navn === 'enheter' || navn === 'nettselskap';
+            if (feil || !s || typeof s !== 'object' || Array.isArray(s) !== liste) feilet.push(hva);
+            else svar[navn] = s;
+            igjen -= 1;
+            if (!igjen) alleHentet();
+          });
+        }
+      }
+
+      const lukk = (minne) => { runde += 1; el('veiviser').classList.add('skjult'); try { localStorage.setItem('ki_veiviser', minne); } catch (e) { /* spør igjen neste gang */ } };
       el('vv_senere').addEventListener('click', () => lukk('senere'));
       el('vv_tilbake').addEventListener('click', () => { les(); v.side = Math.max(0, v.side - 1); tegn(); });
       el('vv_neste').addEventListener('click', () => { les(); if (!kanGaaVidere()) return tegn(); if (v.side === sider.length - 1) return lagre(); v.side += 1; tegn(); });
-      el('vv_innhold').addEventListener('change', () => { les(); tegn(); });
-      el('vv_innhold').addEventListener('click', (hend) => { const k = hend.target.closest('[data-np]'); if (k) { v.norgespris = k.dataset.np === '1'; tegn(); } });
+      el('vv_innhold').addEventListener('change', (hend) => {
+        les();
+        // Et felt det skrives i, tegnes ikke på nytt: da ville markøren forsvunnet midt i tallet eller datoen.
+        if (hend.target.id === 'vv_maks' || hend.target.id === 'vv_npfra') {
+          if (el('vv_maksfeil')) el('vv_maksfeil').classList.toggle('skjult', maksOk());
+          el('vv_neste').disabled = !kanGaaVidere();
+        } else tegn();
+      });
+      el('vv_innhold').addEventListener('click', (hend) => {
+        if (hend.target.closest('#vv_igjen')) return aapne();
+        const k = hend.target.closest('[data-np]');
+        if (k) { les(); v.norgespris = k.dataset.np === '1'; tegn(); }
+      });
       el('aapneVeiviser').addEventListener('click', aapne);
       return aapne;
     }
@@ -1353,6 +2296,11 @@
       const aapneVeiviser = startVeiviser(Homey);
       el('faner').addEventListener('click', (h) => { const b = h.target.closest('button'); if (b) visFane(b.dataset.fane); });
       el('sjekkliste').addEventListener('click', (h) => { const li = h.target.closest('li'); if (li) visFane(li.dataset.fane); });
+      // «Prøv igjen» henter det som ikke kom. Det som alt er hentet, og det som er skrevet i skjemaet, står.
+      el('hentIgjen').addEventListener('click', (hend) => {
+        hend.preventDefault();
+        for (const h of Object.values(hentinger)) if (h.status === 'feil') h.start();
+      });
       el('d_kjor').addEventListener('click', (hend) => {
         hend.preventDefault();
         el('d_kjor').textContent = 'Leser enhetene …';
@@ -1381,55 +2329,11 @@
       try { sist = localStorage.getItem('ki_fane') || 'oversikt'; } catch (e) { /* åpner Oversikt */ }
       visFane(sist);
       visSjekkliste();
+      visStatus(Homey);
+      startEnheter(Homey);
       startHus(Homey);
       startMotor(Homey);
-      Homey.api('GET', '/innstillinger', null, (f1, innst) => {
-        innst = innst || {};
-        tilstand.maaler = Boolean(innst.maalerEnhet); tilstand.nett = Boolean(innst.nettselskap); visSjekkliste();
-        Homey.api('GET', '/nettselskap', null, (f2, liste) => {
-          selskap = liste || [];
-          fyll(el('nettselskap'), selskap, innst.nettselskap);
-          visSikring(innst.sikringstrinn);
-          el('nettselskap').addEventListener('change', () => visSikring(''));
-        });
-        Homey.api('GET', '/enheter', null, (f3, liste) => {
-          if (f3) el('status').textContent = `Kunne ikke hente enheter: ${f3.message || f3}`;
-          enheter = liste || [];
-          fyll(el('maalerEnhet'), enheter.map((e) => ({ id: e.id, navn: e.sone ? `${e.navn} (${e.sone})` : e.navn })), innst.maalerEnhet, 'Velg strømmåler …');
-          // Første gang, før noe er satt opp: veiviseren åpner seg selv. «Senere» huskes.
-          let sett = null;
-          try { sett = localStorage.getItem('ki_veiviser'); } catch (e) { /* uten lagring spør vi hver gang */ }
-          if (!innst.maalerEnhet && !sett) aapneVeiviser();
-          visKapabiliteter(innst);
-          el('maalerEnhet').addEventListener('change', () => visKapabiliteter({}));
-        });
-        el('boligtype').value = innst.boligtype || 'bolig';
-        el('harNorgespris').checked = Boolean(innst.harNorgespris);
-        el('norgespris2027').value = String((innst.norgesprisAvtaler || {})['2027'] || '').slice(0, 10);
-        for (const f of ['varselTerskelKw', 'energileddDagEksMva', 'energileddNattEksMva', 'egneTrinn']) el(f).value = innst[f] ?? '';
-        [1, 2, 3].forEach((n) => { el(`startTopp${n}`).value = (innst.startTopper || [])[n - 1] ?? ''; });
-        visStatus(Homey);
-        Homey.ready();
-      });
-
-      el('lagre').addEventListener('click', () => {
-        const ny = {};
-        for (const f of FELT) {
-          const e = el(f);
-          if (e.type === 'checkbox') ny[f] = e.checked;
-          else if (e.type === 'number') ny[f] = e.value === '' ? null : Number(e.value);
-          else ny[f] = e.value === '' && f !== 'egneTrinn' ? null : e.value;
-        }
-        if (ny.varselTerskelKw === null) ny.varselTerskelKw = 2;
-        ny.norgesprisAvtaler = el('norgespris2027').value ? { 2027: el('norgespris2027').value } : {};
-        ny.startTopper = [1, 2, 3].map((n) => Number(el(`startTopp${n}`).value)).filter((x) => x > 0);
-        Homey.api('PUT', '/innstillinger', ny, (feil) => {
-          if (feil) return Homey.alert(feil.message || String(feil));
-          meld('Lagret ✓');
-          tilstand.maaler = Boolean(ny.maalerEnhet); tilstand.nett = Boolean(ny.nettselskap); visSjekkliste();
-          setTimeout(() => visStatus(Homey), 1500);
-        });
-      });
+      startStrom(Homey, aapneVeiviser);
     }
   </script>
 </body>
