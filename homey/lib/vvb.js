@@ -74,6 +74,16 @@ const TILSTAND = {
   forutsetning_varslet: false, holdt_igjen: null, trekk_start_ms: null,
 };
 
+/**
+ * Klokkeslettet `min` (minutter etter midnatt, norsk tid) på dagen `ms` ligger i, flyttet `dager`
+ * hele kalenderdøgn. Et kalenderdøgn er 23 eller 25 timer de to nettene klokka stilles: å legge
+ * til 24 timer ga da en frist som lå en time feil.
+ */
+function klokkeslett(ms, min, dager = 0) {
+  const d = osloDeler(ms);
+  return osloTilUtc(d.aar, d.mnd, d.dag + dager, Math.floor(min / 60), min % 60);
+}
+
 class Bereder {
   /** @param {object} tilstand lagret tilstand @param {object} innstillinger se STANDARD */
   constructor(tilstand, innstillinger) {
@@ -241,19 +251,17 @@ class Bereder {
 
   /** Har berederen nådd settpunktet siden vinduet sist åpnet? */
   ferdigIVinduet(ms) {
-    const d = osloDeler(ms);
     const startMin = minutter(this.i.vinduStart, 22 * 60);
-    let start = osloTilUtc(d.aar, d.mnd, d.dag, Math.floor(startMin / 60), startMin % 60);
-    if (ms < start) start -= DOGN_MS;
+    let start = klokkeslett(ms, startMin);
+    if (ms < start) start = klokkeslett(ms, startMin, -1);
     return this.m.siste_syklus !== null && this.m.siste_syklus > start;
   }
 
   /** Neste frist (UTC-ms): når vannet skal være varmt. */
   fristEtter(ms) {
-    const d = osloDeler(ms);
     const klarMin = minutter(this.i.klarInnen, 5 * 60);
-    const klar = osloTilUtc(d.aar, d.mnd, d.dag, Math.floor(klarMin / 60), klarMin % 60);
-    return klar > ms ? klar : klar + DOGN_MS;
+    const klar = klokkeslett(ms, klarMin);
+    return klar > ms ? klar : klokkeslett(ms, klarMin, 1);
   }
 
   /** Hvor lang tid en oppvarming trenger (minutter): den lengste av de siste, med margin. */
@@ -287,8 +295,8 @@ class Bereder {
     const frist = osloTilUtc(d.aar, d.mnd, d.dag, Math.floor(klarMin / 60), klarMin % 60);
     if (ms < frist || ms - frist > TIME_MS || (m.morgen && m.morgen.dato === dato)) return null;
     const startMin = minutter(i.vinduStart, 22 * 60);
-    let start = osloTilUtc(d.aar, d.mnd, d.dag, Math.floor(startMin / 60), startMin % 60);
-    if (start >= frist) start -= DOGN_MS;
+    let start = klokkeslett(ms, startMin);
+    if (start >= frist) start = klokkeslett(ms, startMin, -1);
     let klar;
     let tekst;
     if (!this.flytter()) { klar = null; tekst = i.prisstyring ? 'Berederen står på hele tiden — dens egen termostat styrer.' : 'Automatikken er av.'; }
@@ -329,10 +337,9 @@ class Bereder {
   /** De billigste timene (UTC-ms timestart) fra nå til fristen. Tom uten priser. */
   billigeTimer(ms, spot) {
     if (!spot) return [];
-    const d = osloDeler(ms);
     const klarMin = minutter(this.i.klarInnen, 5 * 60);
-    let klar = osloTilUtc(d.aar, d.mnd, d.dag, Math.floor(klarMin / 60), klarMin % 60);
-    if (klar <= ms) klar += DOGN_MS;
+    let klar = klokkeslett(ms, klarMin);
+    if (klar <= ms) klar = klokkeslett(ms, klarMin, 1);
     return spot.timepriser(ms, 36)
       .filter((t) => t.start < klar)
       .sort((a, b) => a.pris - b.pris)
@@ -772,9 +779,9 @@ class Bereder {
   staaPaaTil(ms, tid) {
     const treff = /^(\d{1,2})[:.](\d{2})$/.exec(String(tid || '').trim());
     if (!treff || Number(treff[1]) > 23 || Number(treff[2]) > 59) throw new Error('Oppgi et klokkeslett, for eksempel 06:00.');
-    const d = osloDeler(ms);
-    let til = osloTilUtc(d.aar, d.mnd, d.dag, Number(treff[1]), Number(treff[2]));
-    if (til <= ms + 60000) til += DOGN_MS;
+    const min = Number(treff[1]) * 60 + Number(treff[2]);
+    let til = klokkeslett(ms, min);
+    if (til <= ms + 60000) til = klokkeslett(ms, min, 1);
     this.m.paa_til = til;
     return til;
   }

@@ -548,3 +548,39 @@ test('avbryt fjerner overstyringen, og med automatikken av slås releet av når 
   assert.equal(m.bryter, false);
   assert.match(m.b.m.logg.at(-1).grunn, /overstyringen er over/);
 });
+
+// ----------------------------------------------------------------------
+//  Klokkeskift
+// ----------------------------------------------------------------------
+test('fristen og vinduet følger klokka nettene den stilles — et døgn er da 23 eller 25 timer, ikke 24', () => {
+  // Natt til søndag 28. mars 2027 stilles klokka fram. Før ble «kl. 06:00 i morgen» regnet som
+  // 24 timer etter kl. 06:00 i dag, og havnet kl. 07:00: berederen trodde den hadde en time mer.
+  const vaar = oppsett(oslo(2027, 3, 27, 22, 0), { klarInnen: '06:00', vinduStart: '22:00' });
+  const lordagKveld = oslo(2027, 3, 27, 22, 30);
+  assert.equal(oslo(2027, 3, 28, 6, 0) - oslo(2027, 3, 27, 6, 0), 23 * TIME, 'forutsetning: døgnet er 23 timer');
+  assert.equal(vaar.b.fristEtter(lordagKveld), oslo(2027, 3, 28, 6, 0));
+  assert.equal(vaar.b.staaPaaTil(lordagKveld, '06:00'), oslo(2027, 3, 28, 6, 0));
+  // Søndag morgen: vinduet åpnet kl. 22:00 lørdag — ikke kl. 21:00. Det som ble ferdig kl. 21:30, var før vinduet.
+  vaar.b.m.siste_syklus = oslo(2027, 3, 27, 21, 30);
+  assert.equal(vaar.b.ferdigIVinduet(oslo(2027, 3, 28, 5, 0)), false);
+  vaar.b.m.siste_syklus = oslo(2027, 3, 27, 22, 30);
+  assert.equal(vaar.b.ferdigIVinduet(oslo(2027, 3, 28, 5, 0)), true);
+
+  // Natt til søndag 25. oktober 2026 stilles den tilbake. Før havnet fristen kl. 05:00.
+  const host = oppsett(oslo(2026, 10, 24, 22, 0), { klarInnen: '06:00', vinduStart: '22:00' });
+  const kveld = oslo(2026, 10, 24, 22, 30);
+  assert.equal(oslo(2026, 10, 25, 6, 0) - oslo(2026, 10, 24, 6, 0), 25 * TIME, 'forutsetning: døgnet er 25 timer');
+  assert.equal(host.b.fristEtter(kveld), oslo(2026, 10, 25, 6, 0));
+  assert.equal(host.b.staaPaaTil(kveld, '06:00'), oslo(2026, 10, 25, 6, 0));
+  host.b.m.siste_syklus = oslo(2026, 10, 24, 22, 30);
+  assert.equal(host.b.ferdigIVinduet(oslo(2026, 10, 25, 5, 0)), true);
+  host.b.m.siste_syklus = oslo(2026, 10, 24, 21, 30);
+  assert.equal(host.b.ferdigIVinduet(oslo(2026, 10, 25, 5, 0)), false);
+
+  // En vanlig natt er som før, også over et månedsskifte og et årsskifte.
+  const vanlig = oppsett(oslo(2026, 12, 31, 22, 0), { klarInnen: '06:00', vinduStart: '22:00' });
+  assert.equal(vanlig.b.fristEtter(oslo(2026, 12, 31, 23, 0)), oslo(2027, 1, 1, 6, 0));
+  assert.equal(vanlig.b.fristEtter(oslo(2027, 1, 1, 5, 0)), oslo(2027, 1, 1, 6, 0));
+  vanlig.b.m.siste_syklus = oslo(2026, 12, 31, 23, 0);
+  assert.equal(vanlig.b.ferdigIVinduet(oslo(2027, 1, 1, 4, 0)), true);
+});

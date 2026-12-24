@@ -488,7 +488,6 @@ testforutsetninger som ikke lenger holdt, og scenario 29, 35 og 36 var ikke unde
 
 ### Notater som ikke er rettet
 
-- Berederens frist kan havne én time feil natt til klokkeskiftene (`lib/vvb.js`).
 - Laderens brytetider lagres bare med den vanlige tilstandslagringen.
 - Tilstand for rom som er fjernet, slettes ikke (`Motor.glemLaering`).
 - `lib/lading.js`: `DEL_BUFFER_T` (et kvarter) er satt etter motorens gamle kvartersgulv. Følger
@@ -538,3 +537,5 @@ testforutsetninger som ikke lenger holdt, og scenario 29, 35 og 36 var ikke unde
 | 2026-12-24 | `npm test` på `e5d0b65` | 599 bestått, 0 feilet |
 | 2026-12-24 | A1-testen i `test/app.test.js` mot koden før | feilet på «ingen lagring per minutt» (som ventet) |
 | 2026-12-24 | `npm test` etter A1 | 600 bestått, 0 feilet |
+| 2026-12-24 | Berederens frist natt til klokkeskift (28. mars 2027, 25. oktober 2026): ny test i `test/vvb.test.js` mot koden før | feilet — fristen lå én time feil (som ventet); etter: bestått |
+| 2026-12-24 | `npm test` etter fristrettingen | 601 bestått, 0 feilet |
