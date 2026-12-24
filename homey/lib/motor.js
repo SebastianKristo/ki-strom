@@ -17,9 +17,9 @@
  */
 
 const kal = require('./kalender');
-const { forvarmingMinutter, holdepaadrag } = require('./termisk');
+const { forvarmingMinutter, holdepaadrag, simulerTreg } = require('./termisk');
 const { Sparing } = require('./sparing');
-const { Rommodeller, innsikt, innsiktTekst, blokkVed } = require('./rommodell');
+const { Rommodeller, innsikt, innsiktTekst, blokkVed, vilkaar: romvilkaar } = require('./rommodell');
 const { planlegg, settpunktNaa } = require('./varmeplan');
 const { kravVed, erDag, klokke } = require('./program');
 const { Lastprofil } = require('./profil');
@@ -45,6 +45,24 @@ const UTE_UKJENT_C = -10;
 // «varsel» (noe virker ikke som det skal, og appen har gått over til en tryggere måte å styre
 // på), «kritisk» (krever at noen ser på det nå).
 const AVVIKSGRADER = ['info', 'mulig_avvik', 'varsel', 'kritisk'];
+// Romtemperatur: det en føler i et rom kan vise. Utenfor dette er det ikke en romtemperatur
+// (feilkoder som −127, −50, 85 og 99,9 er vanlige fra følere som har falt ut), og verdien
+// brukes ikke til noe.
+const ROMTEMP_LAVEST = -25;
+const ROMTEMP_HOYEST = 50;
+const ROMTEMP_SPRANG_C = 8;             // et større sprang enn dette mellom to målinger gjør ikke et rom …
+const ROMTEMP_SPRANG_MS = 10 * MIN_MS;  // … så det nye nivået må stå så lenge før det tas for godt
+const ROMTEMP_SAMME_C = 2;              // nivået «står» når målingene holder seg innenfor dette
+const LUFT_SPRANG_C = 3;                // faller målingen mer enn dette per minutt, er det ikke lufting (se _braattFall)
+// Føler som står stille (se _folerStaar)
+const STAAR_FIN_C = 0.25;               // føleren viser så små steg: da står en romtemperatur sjelden helt stille
+const STAAR_VARSEL_T = 3;               // timer helt stille før det varsles (finoppløst føler) …
+const STAAR_VARSEL_C = 3;               // … når rommet, slik det er lært, skulle ha endret seg så mye
+const STAAR_MULIG_T = 6;                // det samme for følere som melder i grove steg: mulig avvik
+const STAAR_MULIG_C = 6;
+const STAAR_DOGN_T = 24;                // en finoppløst føler helt stille så lenge: mulig avvik uansett
+const STAAR_KJENT_ANDEL = 0.8;          // så mye av tiden må vi vite hva ovnen gjorde
+const STAAR_HULL_MS = 10 * MIN_MS;      // lengre opphold enn dette mellom målingene: vi vet ikke hva som skjedde
 
 const STANDARD = {
   aktiv: true,
@@ -81,6 +99,7 @@ const STANDARD = {
 
 const rund = (v, n = 2) => (v === null || v === undefined || !Number.isFinite(v) ? null : Math.round(v * 10 ** n) / 10 ** n);
 const halv = (v) => Math.round(v * 2) / 2;
+const grader = (v) => `${(Math.round(v * 10) / 10).toFixed(1).replace('.', ',').replace('-', '−')} °C`;
 
 /** Fargen på timen: hvor nær forventet forbruk er det som er tillatt. */
 function sonefarge(brukKw, tillattKw) {
@@ -116,6 +135,8 @@ class Motor {
     this.t.senket = this.t.senket || {};
     this.t.trekk = this.t.trekk || {};             // key → {kw, ms} — glattet målt effekt i rommet
     this.t.avvik = this.t.avvik || {};             // id → {siden, meldt} — avvik som varer (se _avvik)
+    this.t.romtemp = this.t.romtemp || {};         // key → {v, ms, kilde, kand} — sist godtatte romtemperatur (se _romtemp)
+    this.t.staar = this.t.staar || {};             // key → {v, fra, sist, forv, kjent, trinn} — føler som står stille (se _folerStaar)
     // Det forrige læringssystemet (t.laering) er utgangspunkt for rom som alt var lært.
     this.modeller = new Rommodeller(this.t.modeller, this.t.laering, historikk);
     this.t.sparing = this.t.sparing || {};
@@ -231,6 +252,151 @@ class Motor {
       if (f.meldt !== null && f.over) hendelser.push({ type: 'avvik_over', id, tekst: f.over });
       delete this.t.avvik[id];
     }
+  }
+
+  // ------------------------------------------------------------------
+  //  Måledata: romtemperaturen valideres før den brukes til læring eller styring
+  // ------------------------------------------------------------------
+  /**
+   * Romtemperaturen slik den kan brukes. En verdi som ikke kan være en romtemperatur, og et
+   * sprang ingen rom gjør på få minutter, regnes som at målingen mangler: rommet følger da
+   * programmet, termostaten regulerer selv, og ingenting læres.
+   *
+   * @param {object} maaling {temp, tempKilde}
+   * @returns {{temp: number|null, lest: number|null, hvorfor: string|null}} temp er det som
+   *   brukes, lest er det føleren viser, hvorfor sier hvorfor de to ikke er like
+   */
+  _romtemp(sone, ms, maaling, liste, hendelser) {
+    const key = sone.key;
+    const navn = sone.navn || key;
+    const lest = Number.isFinite(maaling.temp) ? maaling.temp : null;
+    if (lest === null) return { temp: null, lest: null, hvorfor: null };
+    if (lest < ROMTEMP_LAVEST || lest > ROMTEMP_HOYEST) {
+      const id = `romtemp_urimelig:${key}`;
+      this._avvik(liste, hendelser, ms, {
+        id, grad: 'varsel', rom: key, tittel: `${navn}: føleren viser ${grader(lest)}`,
+        tekst: 'Det kan ikke være romtemperaturen, så målingen brukes ikke. Rommet følger programmet, termostaten regulerer selv, og ingenting læres om rommet før føleren viser en rimelig verdi igjen. Sjekk føleren, eller velg en annen temperaturkilde for rommet under «Varme».',
+      }, 10);
+      this.t.avvik[id].over = `${navn}: føleren viser en rimelig temperatur igjen.`;
+      return { temp: null, lest, hvorfor: `føleren viser ${grader(lest)}, som ikke kan være romtemperaturen` };
+    }
+    const kilde = maaling.tempKilde || null;
+    const g = this.t.romtemp[key];
+    // Uten en fersk måling å sammenligne med (første gang, etter et opphold, ny føler) gjelder
+    // det føleren viser. Venter et sprang på å bli bekreftet, er det bare det som kan godta det.
+    const utenSammenligning = !g || !Number.isFinite(g.v) || ms <= g.ms || (kilde && g.kilde && kilde !== g.kilde) || (ms - g.ms > ROMTEMP_SPRANG_MS && !g.kand);
+    if (utenSammenligning || Math.abs(lest - g.v) <= ROMTEMP_SPRANG_C) {
+      this.t.romtemp[key] = { v: lest, ms, kilde };
+      return { temp: lest, lest, hvorfor: null };
+    }
+    // Et sprang. Det nye nivået må stå en stund før det tas for godt.
+    if (!g.sprangFra) g.sprangFra = ms;
+    if (!g.kand || Math.abs(lest - g.kand.v) > ROMTEMP_SAMME_C) g.kand = { v: lest, fra: ms };
+    if (ms - g.kand.fra >= ROMTEMP_SPRANG_MS) {
+      hendelser.push({ type: 'temp_sprang', rom: key, tekst: `${navn}: temperaturmålingen gikk fra ${grader(g.v)} til ${grader(lest)} og har stått der i ti minutter. Den brukes igjen fra nå. Et rom endrer seg ikke så fort, så det er trolig føleren (flyttet, byttet, eller en feil som nå er over).` });
+      this.t.romtemp[key] = { v: lest, ms, kilde };
+      // Spranget er ikke noe rommet gjorde: det læres ikke av, og er ikke lufting.
+      this.modeller.brytVindu(key);
+      delete this.t.fall[key];
+      return { temp: lest, lest, hvorfor: null };
+    }
+    const lenge = ms - g.sprangFra >= 30 * MIN_MS;
+    const id = `romtemp_sprang:${key}`;
+    this._avvik(liste, hendelser, ms, {
+      id, grad: lenge ? 'varsel' : 'mulig_avvik', rom: key, tittel: `${navn}: temperaturmålingen hoppet fra ${grader(g.v)} til ${grader(lest)}`,
+      tekst: lenge
+        ? 'Målingen har hoppet mellom verdier som ikke henger sammen i over en halvtime, og brukes ikke. Rommet følger programmet, termostaten regulerer selv, og ingenting læres om rommet. Sjekk føleren, eller velg en annen temperaturkilde for rommet under «Varme».'
+        : 'Et rom endrer seg ikke så fort. Målingen brukes ikke før den har stått på det nye nivået i ti minutter; til da følger rommet programmet.',
+    }, 30);
+    this.t.avvik[id].over = `${navn}: temperaturmålingen henger sammen igjen.`;
+    return { temp: null, lest, hvorfor: `målingen hoppet fra ${grader(g.v)} til ${grader(lest)}, og brukes ikke før den har stått der i ti minutter` };
+  }
+
+  /**
+   * Står føleren stille? En romtemperatur som ikke har endret seg i det hele tatt på mange
+   * timer, kan være en føler som har sluttet å måle — eller et rom som er helt stabilt. Hva
+   * som sies, avhenger av hva målingene gir grunnlag for:
+   *
+   *  - «varsel»: føleren pleier å vise små endringer (steg på 0,2 °C eller mindre), har stått
+   *    helt stille i minst tre timer, og rommet — slik det er lært, og med det ovnen har gjort
+   *    i den tiden — skulle ha endret seg minst 3 °C. Da brukes ikke målingen: rommet følger
+   *    programmet, og ingenting læres.
+   *  - «mulig avvik»: det samme for en føler som melder i grove steg (eller en vi ikke kjenner
+   *    oppløsningen til), etter seks timer og 6 °C — da hviler læringen, men styringen er som
+   *    før. Og en finoppløst føler som har stått helt stille i et døgn, uansett hva modellen
+   *    sier: da endres ingenting.
+   *
+   * Appen prøver aldri å rette opp en føler som står fast ved å skru settpunktet opp eller ned:
+   * den vet ikke hva temperaturen egentlig er.
+   *
+   * Rommet regnes med modellen slik den var da føleren sist endret seg: det som læres mens
+   * føleren står, skal ikke få forklare bort at den står.
+   *
+   * @param {object} m målingen (temp er validert), @param {object} f {u, ute, modell, forhold: {vind, sol, nabo}}
+   * @returns {{grad: string, brukes: boolean, laeres: boolean, hvorfor: string}|null}
+   */
+  _folerStaar(sone, ms, m, f, liste, hendelser) {
+    const key = sone.key;
+    const navn = sone.navn || key;
+    const kilde = m.tempKilde || null;
+    let st = this.t.staar[key];
+    // Uten måling, eller med en termostat som ikke svarer, vet vi ikke om føleren står: tellingen begynner forfra.
+    if (!Number.isFinite(m.temp) || !m.levende) { if (st) Object.assign(st, { v: null, fra: null, sist: null }); return null; }
+    if (!st || (kilde && st.kilde && st.kilde !== kilde)) st = this.t.staar[key] = { trinn: null, trinnMs: null };
+    const forfra = () => {
+      const { laert, r, k, kv, sol, g, d: dor, kn, blokk, treghet, ueff } = f.modell;
+      Object.assign(st, { v: m.temp, fra: ms, sist: ms, forv: m.temp, ueff: Number.isFinite(ueff) ? ueff : 0, kjent: 0, kilde, modell: { laert: Boolean(laert), r, k, kv, sol, g, d: dor, kn, blokk, treghet } });
+    };
+    if (!Number.isFinite(st.v) || !Number.isFinite(st.sist) || ms <= st.sist || ms - st.sist > STAAR_HULL_MS) { forfra(); return null; }
+    const d = Math.abs(m.temp - st.v);
+    if (d >= 0.05) {
+      // Følerens oppløsning: det minste steget den har vist den siste uka.
+      if (d < 2) {
+        const utgaatt = st.trinn === null || ms - st.trinnMs > 7 * DOGN_MS;
+        if (utgaatt || d <= st.trinn + 0.005) { st.trinn = Math.round((utgaatt ? d : Math.min(d, st.trinn)) * 100) / 100; st.trinnMs = ms; }
+      }
+      forfra();
+      return null;
+    }
+    // Helt stille siden sist. Hva skulle rommet ha gjort, slik det er lært, med det ovnen gjorde?
+    const dt = (ms - st.sist) / TIME_MS;
+    st.sist = ms;
+    const mod = st.modell;
+    if (mod && mod.laert && Number.isFinite(mod.r) && Number.isFinite(mod.k) && f.u !== null && Number.isFinite(f.u) && Number.isFinite(f.ute)) {
+      const v = romvilkaar(mod, { ...(f.forhold || {}), ute: f.ute, ms });
+      const steg = simulerTreg(st.forv, f.ute, Math.min(1, Math.max(0, f.u)), Number.isFinite(st.ueff) ? st.ueff : 0, mod, dt, v);
+      st.forv = steg.T; st.ueff = steg.ueff; st.kjent += dt;
+    }
+    const timer = (ms - st.fra) / TIME_MS;
+    const fin = st.trinn !== null && st.trinn <= STAAR_FIN_C;
+    const dekket = timer > 0 && st.kjent / timer >= STAAR_KJENT_ANDEL;
+    const bom = Math.abs(st.forv - st.v);
+    const heleTimer = Math.floor(timer);
+    const siden = `Den har vist nøyaktig ${grader(st.v)} i ${heleTimer} timer.`;
+    const skulle = `Med det ovnen har gjort i den tiden, skulle rommet — slik det er lært — ha vært rundt ${grader(st.forv)} nå.`;
+    const id = `foler_staar:${key}`;
+    let svar = null;
+    if (fin && dekket && timer >= STAAR_VARSEL_T && bom >= STAAR_VARSEL_C) {
+      svar = { grad: 'varsel', brukes: false, laeres: false, hvorfor: `føleren har stått helt stille på ${grader(st.v)} i ${heleTimer} timer` };
+      this._avvik(liste, hendelser, ms, {
+        id, grad: 'varsel', rom: key, tittel: `${navn}: føleren står stille`,
+        tekst: `${siden} ${skulle} Enten får rommet varme eller kulde fra noe appen ikke ser, eller så har føleren sluttet å måle. Målingen brukes ikke så lenge den står: rommet følger programmet, og ingenting læres. Appen skrur ikke settpunktet opp eller ned for å rette på det — den vet ikke hva temperaturen egentlig er. Sjekk termostaten og rommet.`,
+      });
+    } else if (!fin && dekket && timer >= STAAR_MULIG_T && bom >= STAAR_MULIG_C) {
+      svar = { grad: 'mulig_avvik', brukes: true, laeres: false, hvorfor: null };
+      this._avvik(liste, hendelser, ms, {
+        id, grad: 'mulig_avvik', rom: key, tittel: `${navn}: føleren kan stå stille`,
+        tekst: `${siden} ${skulle} Føleren melder i grove steg, så det kan være riktig — særlig hvis rommet får varme fra noe appen ikke ser. Det kan også være at den har sluttet å måle. Styringen er ikke endret; læringen hviler så lenge føleren står.`,
+      });
+    } else if (fin && timer >= STAAR_DOGN_T) {
+      svar = { grad: 'mulig_avvik', brukes: true, laeres: true, hvorfor: null };
+      this._avvik(liste, hendelser, ms, {
+        id, grad: 'mulig_avvik', rom: key, tittel: `${navn}: føleren har ikke endret seg på et døgn`,
+        tekst: `${siden} Føleren pleier å vise små endringer, og en romtemperatur står sjelden helt stille så lenge. Det kan være at den har sluttet å melde. Styringen er ikke endret.`,
+      });
+    }
+    if (svar) this.t.avvik[id].over = `${navn}: føleren viser nye verdier igjen.`;
+    return svar;
   }
 
   // ------------------------------------------------------------------
@@ -429,6 +595,12 @@ class Motor {
     if (!Number.isFinite(m.temp)) return false;
     const f = this.t.fall[sone.key] || (this.t.fall[sone.key] = { h: [], fra: null, min: null, minMs: null });
     if (f.h.length && (ms <= f.h[f.h.length - 1][0] || ms - f.h[f.h.length - 1][0] > 5 * MIN_MS)) f.h = [];
+    // Et rom faller ikke flere grader på ett minutt, uansett hvor mye det luftes: det er føleren
+    // (kommet tilbake etter en feil, flyttet, eller byttet). Fallet regnes fra den nye verdien.
+    if (f.fra === null && f.h.length) {
+      const [sistMs, sistT] = f.h[f.h.length - 1];
+      if (Math.abs(m.temp - sistT) > LUFT_SPRANG_C * Math.max(1, (ms - sistMs) / MIN_MS)) f.h = [];
+    }
     f.h = f.h.filter((v) => ms - v[0] <= 10 * MIN_MS).concat([[ms, m.temp]]);
     if (f.fra !== null) {
       if (m.temp < f.min) { f.min = m.temp; f.minMs = ms; }
@@ -905,8 +1077,15 @@ class Motor {
 
     // Varmen fra resten av huset: snittet av de andre rommene nå (til læringen), og et forsiktig
     // anslag framover (til planen) — de andre rommene holder minst kravet sitt, og neppe mer enn nå.
+    // Romtemperaturene valideres før de brukes til noe (se _romtemp). En føler som står stille
+    // (varslet i forrige tick), regnes heller ikke med i varmen fra naborommene.
+    const tempInn = {};
+    for (const s of soner) tempInn[s.key] = this._romtemp(s, ms, inn.maalinger[s.key] || {}, avviksliste, hendelser);
+    const staarFast = (key) => Boolean(this.t.staar[key] && this.t.staar[key].varslet);
+    // Rom som ikke finnes lenger, tar ikke med seg tilstand videre.
+    for (const lager of [this.t.romtemp, this.t.staar]) for (const key of Object.keys(lager)) if (!(key in tempInn)) delete lager[key];
     const romtemp = {};
-    for (const s of soner) { const t = (inn.maalinger[s.key] || {}).temp; if (Number.isFinite(t)) romtemp[s.key] = t; }
+    for (const s of soner) { const t = tempInn[s.key].temp; if (Number.isFinite(t) && !staarFast(s.key)) romtemp[s.key] = t; }
     const snitt = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
     const naboNaa = (key) => snitt(Object.entries(romtemp).filter(([k]) => k !== key).map(([, t]) => t));
     const husinnst = { ...i, ...(kontekst.husinnst || {}) };
@@ -928,7 +1107,9 @@ class Motor {
     let omregnetNaa = false;
     let spart = 0;
     for (const s of soner) {
-      const m = { temp: null, settpunkt: null, effektW: null, levende: false, aapen: null, ...(inn.maalinger[s.key] || {}) };
+      const m = { settpunkt: null, effektW: null, levende: false, aapen: null, ...(inn.maalinger[s.key] || {}), temp: tempInn[s.key].temp };
+      const lest = tempInn[s.key].lest;
+      let utenTemp = tempInn[s.key].hvorfor;       // hvorfor det føleren viser ikke brukes (null når det brukes)
       const raa = this.modeller.modell(s.key);
       const effektKw = raa.pmaks || Number(s.nominell) || 1;
 
@@ -954,6 +1135,12 @@ class Motor {
       let u = null;
       if (Number.isFinite(m.effektW)) u = Math.max(0, m.effektW) / 1000 / effektKw;
       else if (Number.isFinite(m.settpunkt) && m.temp !== null) u = m.settpunkt - m.temp >= 0.6 ? 1 : m.settpunkt - m.temp <= -0.6 ? 0 : null;
+      // Står føleren stille mens rommet skulle ha endret seg? Da brukes ikke målingen (varsel),
+      // eller læringen hviler (mulig avvik). Se _folerStaar.
+      const staar = this._folerStaar(s, ms, m, { u, ute, modell: raa, forhold: { vind: vindNaa, sol: solNaa, nabo: naboNaa(s.key) } }, avviksliste, hendelser);
+      if (this.t.staar[s.key]) this.t.staar[s.key].varslet = Boolean(staar && !staar.brukes);
+      if (staar && !staar.brukes) { m.temp = null; utenTemp = staar.hvorfor; }
+      const laeres = !staar || staar.laeres;
       // Til diagnosen: hvor mye av tiden vet vi hva ovnen gjør? Telles per døgn.
       {
         const dag = Math.floor(ms / 86400000);
@@ -992,7 +1179,8 @@ class Motor {
       // En termostat som ikke svarer, gir ikke målinger: det som måtte stå der, er det den sist
       // meldte. Rommet endrer seg mens tallene står stille, så det læres ingenting av dem — og
       // målevinduet brytes, så tiden uten svar ikke regnes inn når termostaten er tilbake.
-      if (!m.levende) this.modeller.brytVindu(s.key);
+      // Det samme gjelder en måling som ikke kan brukes (urimelig verdi, sprang, føler som står).
+      if (!m.levende || !laeres || utenTemp) this.modeller.brytVindu(s.key);
       else if (ute !== null && m.temp !== null && !antattLufting) {
         const foer = raa.omlaeringer;
         // Settpunktet følger med: mens pådraget er ukjent, er det det eneste som sier om ovnen
@@ -1071,9 +1259,10 @@ class Motor {
       laster.push({
         key: s.key, navn: s.navn || s.key, type: s.type || 'panel', prio: Number(s.prio) || 3,
         levende: Boolean(m.levende), styrt: s.styrt !== false,
-        temp: m.temp, settpunkt_naa: m.settpunkt, effekt_w: m.effektW,
+        // temp er det som brukes til styringen (null når målingen ikke kan brukes), temp_lest det føleren viser.
+        temp: m.temp, temp_lest: lest, settpunkt_naa: m.settpunkt, effekt_w: m.effektW,
         krav: maal.krav, mal: maal.mal, laert: maal.laert,
-        grunn: sensorHenger ? `${maal.grunn}. Vinduet har meldt åpent i over ${Math.round(Number(i.vinduMaksMin))} minutter — varmer likevel (sjekk sensoren)` : maal.grunn,
+        grunn: `${sensorHenger ? `${maal.grunn}. Vinduet har meldt åpent i over ${Math.round(Number(i.vinduMaksMin))} minutter — varmer likevel (sjekk sensoren)` : maal.grunn}${utenTemp ? `. Temperaturmålingen brukes ikke: ${utenTemp}` : ''}`,
         avvik: rund(avvik), trenger: trenger && !lufter, effekt: rund(effekt, 3), lufter, pause_til: pause ? pause.tilMs : null,
         aapen: m.aapen === null ? null : Boolean(m.aapen),
         justering: this.justering(s.key, ms),
