@@ -146,9 +146,12 @@ timer, så ovnene kan hvile når resten av huset trenger effekten.
 **Når styringen svikter.** Har styringen feilet i fem minutter, eller et kall til Homey ikke har kommet tilbake
 på ti, går appen over til nødregulering: hvert rom settes til programmets temperatur etter klokka (det du har
 overstyrt eller satt på pause, står), og en bereder appen selv har slått av, slås på. Det tas da ikke hensyn til
-timens grense, priser eller bortemodus, og elbillader, håndklevarmer og lys røres ikke. Du får ett varsel om hva
-som er gjort, og ett når styringen virker igjen; i mellomtiden står det øverst i oversikten. Nødreguleringen
-lever i appen: krasjer appen eller Homey, eller går strømmen, står termostatene på det de sist fikk.
+timens grense, priser eller bortemodus, og elbillader, håndklevarmer og lys røres ikke. Går berederens egne
+regler som før (det er en annen del av styringen som svikter), røres ikke releet. Du får ett varsel om hva
+som er gjort, og ett når styringen virker igjen; i mellomtiden står det øverst i oversikten. Kommer og går
+feilen, sies det ikke fra oftere enn én gang i timen. Det samme gjelder når strømregnskapet feiler, eller Homey
+ikke svarer på måleravlesningen. Nødreguleringen lever i appen: krasjer appen eller Homey, eller går strømmen,
+står termostatene på det de sist fikk.
 
 ## Slik lærer appen
 

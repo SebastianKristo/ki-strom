@@ -28,6 +28,9 @@ const mangler = (v) => v === undefined || v === null || v === '';
 /** Det en overstyring eller et hold kan settes til. Samme grenser som Flow-kortene. */
 const OVERSTYR_LAVEST = 5;
 const OVERSTYR_HOYEST = 30;
+/** Det et rom kan stå på i programmet (dag og natt), og det en termostat kan være skrudd til. */
+const ROM_LAVEST = 5;
+const ROM_HOYEST = 35;
 const LENGSTE_MIN = 1440;
 
 /**
@@ -167,8 +170,8 @@ class MotorKobling {
    * @returns {{soner: object[], rettet: object[]}}
    */
   ryddSoner(soner, forrige) {
-    const LAVEST = 5;
-    const HOYEST = 35;
+    const LAVEST = ROM_LAVEST;
+    const HOYEST = ROM_HOYEST;
     const STORSTE_FORSKYVNING = 5;
     const STANDARD_DAG = 21;
     const NATT_UNDER_DAG = 2;
@@ -379,6 +382,9 @@ class MotorKobling {
       vaner: hus.vaner,
       forrigeMaaned: kalkBilde ? kalkBilde.forrige_maaned : null,
     });
+    // Husets del følger med fra første stund: feiler resten av ticket, skal ikke enheten og
+    // widgetene lese et bilde uten bortemodus og bereder.
+    this.bilde.hus = this.app.hus.bilde;
     // Bilen får det varmen ikke bruker, og lysreglene går.
     await this.app.hus.etterMotor(naa, enheter, this.bilde);
     fortsatt();
@@ -477,6 +483,9 @@ class MotorKobling {
       if (sist && sist.verdi === settpunkt && naa - sist.ms < (sist.feilet ? 2 : 10) * 60000) continue;
       let feilet = false;
       for (const id of soner[key].termostater || []) {
+        // Også mellom termostatene i ett rom: kom forrige skriving først tilbake etter at et
+        // nyere tick tok over, skrives det ikke mer, og det bokføres ikke som skrevet.
+        if (!gjelder()) return;
         const e = enheter[id];
         const kap = e && e.capabilitiesObj && e.capabilitiesObj.target_temperature;
         if (!kap) continue;
@@ -492,6 +501,7 @@ class MotorKobling {
           this.app.log(`Kunne ikke sette ${e.name} til ${verdi} °C: ${feil.message}`);
         }
       }
+      if (!gjelder()) return;
       this.sistSkrevet[key] = { verdi: settpunkt, ms: naa, feilet };
     }
   }
@@ -505,7 +515,8 @@ class MotorKobling {
    * kan være det som feiler. Går ikke det heller, gjelder rommets dagtemperatur.
    */
   static nodtemperatur(sone, ms, innst, overstyring) {
-    const gyldig = (v) => typeof v === 'number' && Number.isFinite(v) && v >= OVERSTYR_LAVEST && v <= OVERSTYR_HOYEST;
+    // Programmets grenser (se ryddSoner), ikke overstyringens: et bad med gulvføler kan stå på 32 °C.
+    const gyldig = (v) => typeof v === 'number' && Number.isFinite(v) && v >= ROM_LAVEST && v <= ROM_HOYEST;
     try {
       const o = overstyring && gyldig(overstyring.temp) && (overstyring.hold || (Number.isFinite(overstyring.tilMs) && ms < overstyring.tilMs)) ? overstyring : null;
       const v = kravVed(sone, ms, innst || {}, o, {}).min;
@@ -534,13 +545,18 @@ class MotorKobling {
    *
    * @param {boolean} forste første gang i denne rekka av feil
    * @returns {Promise<{styrer: boolean, rom: string[], feilet: string[], pause: string[], bereder: string, frist: boolean}>}
-   *   rom: rommene som står på programmets temperatur. bereder: 'ingenting' | 'sluppet' | 'bedt' | 'feilet' | 'ukjent'
+   *   rom: rommene som står på programmets temperatur.
+   *   bereder: 'ingenting' | 'styres' | 'sluppet' | 'bedt' | 'feilet' | 'ukjent'
    */
   async nodregulering(naa, forste = false, fristMs = 30000) {
     if (forste || !this.nod) this.nod = { rom: {}, bereder: 'ingenting' };
     const minne = this.nod;
     const ut = { styrer: false, rom: [], feilet: [], pause: [], bereder: minne.bereder, frist: false };
     let avbrutt = false;
+    // Når styringen virker igjen, er det termostatene står på nå utgangspunktet — ikke noe du
+    // har skrudd på, og ikke noe motoren tror den alt har skrevet. Gjøres etter hver skriving,
+    // ikke til slutt: forsøket kan bli hengende på neste termostat til lenge etter fristen.
+    const skrevetNaa = () => { this.sistSkrevet = {}; this.motor.synket.clear(); };
     const jobb = (async () => {
       // 'ukjent': det lot seg ikke engang sjekke om appen hadde slått berederen av.
       let bereder = 'ukjent';
@@ -549,8 +565,7 @@ class MotorKobling {
       } catch (e) {
         this.app.log(`Nødregulering: kunne ikke sjekke berederen: ${e && e.message ? e.message : e}`);
       }
-      // Det som er gjort tidligere i samme rekke av feil, står: «slått på» blir ikke til «ingenting».
-      if (bereder !== 'ingenting') minne.bereder = bereder;
+      minne.bereder = MotorKobling.berederstatus(minne.bereder, bereder);
       ut.bereder = minne.bereder;
       const innst = this.innstillinger();
       ut.styrer = Boolean(innst.aktiv) && !innst.skygge;
@@ -558,48 +573,54 @@ class MotorKobling {
       const api = await this.app.api();
       const enheter = await api.devices.getDevices();
       const overstyringer = (this.tilstand && this.tilstand.overstyringer) || {};
-      let skrevet = false;
-      try {
-        for (const s of this.motor.soner()) {
-          if (s.styrt === false) continue;
-          const navn = s.navn || s.key;
+      // Rom som ikke er forsøkt, tas først. Et rom med en termostat som bruker opp fristen,
+      // skal ikke stå først i køen hver gang og holde de andre borte.
+      const forsok = (s) => (minne.rom[s.key] && minne.rom[s.key].forsok) || 0;
+      const soner = this.motor.soner().filter((s) => s && s.styrt !== false);
+      const rekke = soner.map((s, n) => [s, n]).sort((x, y) => forsok(x[0]) - forsok(y[0]) || x[1] - y[1]).map(([s]) => s);
+      for (const s of rekke) {
+        if (avbrutt) return;
+        const navn = s.navn || s.key;
+        // Ett rom som er lagret feil, skal ikke stoppe nødreguleringen av de andre.
+        try {
           let pause = null;
           try { pause = this.motor._pause(s.key, naa); } catch (e) { pause = null; }
           if (pause) { ut.pause.push(navn); delete minne.rom[s.key]; continue; }
           const maal = MotorKobling.nodtemperatur(s, naa, innst, overstyringer[s.key]);
           const sist = minne.rom[s.key];
           if (sist && sist.ok && sist.maal === maal) { ut.rom.push(navn); continue; }
+          // Det huskes per termostat: en som alt er satt (og som du kan ha skrudd på siden),
+          // skrives ikke på nytt fordi en annen i samme rom ikke svarte.
+          const ferdige = sist && sist.maal === maal && sist.ferdige ? sist.ferdige : {};
+          const post = { maal, ok: false, ferdige, forsok: forsok(s) + 1 };
+          minne.rom[s.key] = post;
           let satt = 0;
           let feil = 0;
-          for (const id of s.termostater || []) {
+          for (const id of Array.isArray(s.termostater) ? s.termostater : []) {
             if (avbrutt) return;
             const e = enheter[id];
             const kap = e && e.capabilitiesObj && e.capabilitiesObj.target_temperature;
             if (!kap) continue;
+            if (ferdige[id]) { satt += 1; continue; }
             const forskyvning = Number((s.forskyvning || {})[id]) || 0;
             const verdi = Math.min(kap.max ?? 35, Math.max(kap.min ?? 5, maal + forskyvning));
-            if (kap.value === verdi && e.available !== false) { satt += 1; continue; }
+            if (kap.value === verdi && e.available !== false) { ferdige[id] = true; satt += 1; continue; }
             try {
               await e.setCapabilityValue({ capabilityId: 'target_temperature', value: verdi });
+              ferdige[id] = true;
               satt += 1;
-              skrevet = true;
+              skrevetNaa();
               this.app.log(`Nødregulering: ${e.name} satt til ${verdi} °C`);
             } catch (feilen) {
               feil += 1;
               this.app.log(`Nødregulering: kunne ikke sette ${e.name} til ${verdi} °C: ${feilen.message}`);
             }
           }
-          const ok = satt > 0 && !feil;
-          minne.rom[s.key] = { maal, ok };
-          (ok ? ut.rom : ut.feilet).push(navn);
-        }
-      } finally {
-        if (skrevet) {
-          // Når styringen virker igjen, er det termostatene står på nå utgangspunktet — ikke noe
-          // du har skrudd på, og ikke noe motoren tror den alt har skrevet. Gjelder også når
-          // forsøket avbrytes midt i (fristen).
-          this.sistSkrevet = {};
-          this.motor.synket.clear();
+          post.ok = satt > 0 && !feil;
+          (post.ok ? ut.rom : ut.feilet).push(navn);
+        } catch (e) {
+          ut.feilet.push(navn);
+          this.app.log(`Nødregulering: ${navn} lot seg ikke regulere: ${e && e.message ? e.message : e}`);
         }
       }
     })();
@@ -620,6 +641,21 @@ class MotorKobling {
     }
     // Et øyeblikksbilde: et forsøk som fortsetter etter fristen, skal ikke endre svaret i ettertid.
     return { ...ut, rom: ut.rom.slice(), feilet: ut.feilet.slice(), pause: ut.pause.slice() };
+  }
+
+  /**
+   * Det som sies om berederen gjennom en rekke av feil. Det som er gjort tidligere, står: «slått
+   * på» blir ikke til «ingenting». Men et forsøk som ikke gikk, rettes når releet senere er sett
+   * på — for eksempel fordi du slo det på for hånd.
+   * @param {string} foer det som gjaldt @param {string} naa svaret fra HusKobling.slippVedSvikt
+   */
+  static berederstatus(foer, naa) {
+    if (naa === 'paa') return 'sluppet';
+    // Berederens egne regler går som før: da gjelder ikke lenger det som ble sagt om releet.
+    if (naa === 'styres') return 'styres';
+    if (naa !== 'ingenting') return naa;
+    if (foer === 'feilet' || foer === 'bedt') return 'sluppet';   // appen har ikke lenger ansvaret: releet er sett på
+    return foer === 'ukjent' || foer === 'styres' ? 'ingenting' : foer;
   }
 
   /**

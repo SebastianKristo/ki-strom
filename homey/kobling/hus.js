@@ -251,6 +251,8 @@ class HusKobling {
       // var den som slo av (`slo_av_ms`): det er det som gjør at releet slippes på når appen
       // ikke lenger styrer.
       if (r.paa !== null && await this._bryter(enheter, innst.vvb.bryter, r.paa, 'vvb', naa)) this.lagre();
+      // Berederens regler har gått i dette ticket (se slippVedSvikt).
+      this.berederStyrtMs = naa;
       reservertKw = this.bereder.reservasjon(naa, r.paa ?? bryter, effektW, kontekst).kw;
       // Det berederen trekker, tas ut av husets øvrige forbruk (så mønsteret som læres ikke får
       // det med). Da er reservasjonen det eneste stedet trekket telles i timen, og den skal stå
@@ -369,8 +371,11 @@ class HusKobling {
       if (v.handling === 'stopp') skrevet = await this._bryter(enheter, innst.lading.bryter, false, 'lading', naa, true);
       if (skrevet) this.lading.utfort(v, naa);
       // Når laderen ble slått av og på, lagres med en gang: minste på- og av-tid skal gjelde
-      // også om appen starter på nytt før neste jevnlige lagring.
-      if (skrevet && (v.handling === 'start' || v.handling === 'stopp')) this.lagre();
+      // også om appen starter på nytt før neste jevnlige lagring. En lader som ikke følger
+      // kommandoen, får den samme hvert minutt: da lagres det bare første gang.
+      const brytes = v.handling === 'start' || v.handling === 'stopp';
+      if (skrevet && brytes && this.ladeLagret !== v.handling) this.lagre();
+      if (skrevet || !brytes) this.ladeLagret = brytes ? v.handling : null;
       // «Timen ligger an til» er motorens tall for huset. Bilen tar det som er til overs, og er
       // ikke med der (annet enn plassen som er holdt av til laveste trinn). Det den ventes å ta
       // resten av timen, legges til her — husets eget tall står igjen ved siden av.
@@ -474,19 +479,31 @@ class HusKobling {
    * da bes det slå seg på, men ansvaret står til noen har sett at det virket (som ellers, se
    * Bereder.bedtBlindt). Bruker bare innstillingene og releet, ikke noe et vanlig tick regner ut.
    *
-   * @returns {Promise<'ingenting'|'sluppet'|'bedt'|'feilet'>} 'ingenting': appen hadde ikke slått det av
+   * Går berederens egne regler fortsatt hvert minutt (det er en annen del av styringen som
+   * svikter), røres ikke releet: da er berederen under vanlig styring, og et relé som ble
+   * sluppet på her, ville blitt slått av igjen minuttet etter.
+   *
+   * @returns {Promise<'ingenting'|'styres'|'paa'|'sluppet'|'bedt'|'feilet'>} 'ingenting': appen
+   *   hadde ikke slått det av. 'styres': berederens regler går som før. 'paa': releet står alt på.
    */
   async slippVedSvikt(naa, fristMs = 10000) {
     if (!this.bereder.konfigurert() || !this.bereder.m.slo_av_ms) return 'ingenting';
+    if (Number.isFinite(this.berederStyrtMs) && naa >= this.berederStyrtMs && naa - this.berederStyrtMs < 3 * 60000) return 'styres';
     const kilde = this.innstillinger().vvb.bryter;
     const kapId = (kilde && kilde.kap) || 'onoff';
+    let utlopt = false;
     const jobb = (async () => {
       const api = await this.app.api();
       const enhet = await api.devices.getDevice({ id: kilde.enhet });
+      // Svarte Homey først etter fristen, sendes ingenting: da er det alt meldt at det ikke gikk,
+      // og neste forsøk kommer om to minutter.
+      if (utlopt) return 'feilet';
       const kap = enhet && enhet.capabilitiesObj && enhet.capabilitiesObj[kapId];
       if (!kap) return 'feilet';
-      if (kap.value === true) return 'ingenting';       // noen har alt slått det på
-      if (kap.value === false) return (await this._slipp(enhet, kilde, naa, 'styringen virker ikke')) ? 'sluppet' : 'feilet';
+      // Et relé Homey melder som utilgjengelig, sier ikke hva det står på nå.
+      const verdi = enhet.available === false ? null : kap.value;
+      if (verdi === true) return 'paa';       // noen har alt slått det på
+      if (verdi === false) return (await this._slipp(enhet, kilde, naa, 'styringen virker ikke')) ? 'sluppet' : 'feilet';
       let ok = false;
       try {
         await enhet.setCapabilityValue({ capabilityId: kapId, value: true });
@@ -500,7 +517,7 @@ class HusKobling {
       return ok ? 'bedt' : 'feilet';
     })();
     let tidtaker;
-    const frist = new Promise((ferdig) => { tidtaker = setTimeout(() => ferdig('feilet'), fristMs); });
+    const frist = new Promise((ferdig) => { tidtaker = setTimeout(() => { utlopt = true; ferdig('feilet'); }, fristMs); });
     try {
       return await Promise.race([jobb.catch(() => 'feilet'), frist]);
     } finally {

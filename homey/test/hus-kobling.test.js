@@ -342,6 +342,29 @@ test('appen krasjer rett etter at laderen ble slått av: hviletiden gjelder like
   assert.match(ny.hus.bilde.lading.forklaring, /hviler til kl\. 17:21/);
 });
 
+test('en lader som ikke følger kommandoen, gir ikke en lagring hvert minutt', async () => {
+  // Laderen tar imot «på» og «av» uten at bryteren skifter (ingen bil i laderen, eller en lader
+  // som melder tilstanden sent). Kommandoen sendes da hvert minutt, som før — men tilstanden
+  // lagres bare første gang.
+  for (const [navn, staarPaa] of [['start', false], ['stopp', true]]) {
+    const app = lagApp({ hus: { lading: { ...LADER } } });
+    sett(app, 'lader', 'onoff', staarPaa);
+    app.enheter.lader.setCapabilityValue = async ({ capabilityId, value }) => {
+      app.skrevet.push(['lader', capabilityId, value]);
+      if (capabilityId !== 'onoff') app.enheter.lader.capabilitiesObj[capabilityId].value = value;
+    };
+    if (staarPaa) app.hus.lading.pauseTil(NAA + 10 * 3600000);
+    let lagringer = 0;
+    const ekte = app.homey.settings.set;
+    app.homey.settings.set = (k, v) => { if (k === 'hus_tilstand') lagringer += 1; ekte(k, v); };
+    const handlinger = new Set();
+    for (let n = 0; n < 60; n++) handlinger.add((await runde(app, NAA + n * MIN, { ledig: 4.0 })).lading.handling);
+    assert.deepEqual([...handlinger], [navn]);
+    assert.equal(app.skrevet.filter((x) => x[1] === 'onoff').length, 60, 'kommandoen sendes hvert minutt, som før');
+    assert.equal(lagringer, 1, `«${navn}» hvert minutt i en time: lagret ${lagringer} ganger`);
+  }
+});
+
 test('ladestrømmen lar seg ikke sette: laderen slås ikke på, og det prøves igjen', async () => {
   // Ladestrømmen stilles på en annen enhet enn bryteren, og den tar ikke imot. Den står på 16 A fra før.
   const app = lagApp({ hus: { lading: { ...LADER, strom: { enhet: 'strom', kap: 'target_current' } } } });

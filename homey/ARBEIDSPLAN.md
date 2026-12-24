@@ -496,10 +496,11 @@ Kode: `Motor._utetemp`, `_vind`, `_ovnseffekt` i `lib/motor.js`. Tester: `test/m
 
 ### Vakt og nødregulering — slik det er bygget (F12)
 
-Kode: `lib/motorvakt.js` (ren logikk), `KiEnergiApp._motorTick`/`_motorSvikt` i `app.js`,
+Kode: `lib/motorvakt.js` (ren logikk), `KiEnergiApp._tick`/`_motorTick`/`_motorSvikt` i `app.js`,
 `MotorKobling.nodregulering` og `HusKobling.slippVedSvikt`. Tester: `test/motorvakt.test.js`
-(10) og `test/nodregulering.test.js` (13, gjennom `app.js` mot en etterlignet Homey; alle 13
-feiler mot koden før).
+(10), `test/nodregulering.test.js` (13, gjennom `app.js` mot en etterlignet Homey; alle 13
+feiler mot koden før) og `test/nodregulering-gransket.test.js` (20, etter den uavhengige
+granskingen — se «Granskingen av F12 og F13» under).
 
 - **Når:** styringen har feilet minst tre ganger på rad over fem minutter, eller ett tick har
   ikke kommet tilbake fra Homey på ti. Et utfall på noen minutter rører ingenting: det som
@@ -511,8 +512,9 @@ feiler mot koden før).
   med: det er det som kan være i ustand. Ugyldige lagrede verdier gir rommets dagtemperatur,
   og 21 °C om heller ikke den kan stemme.
 - **Berederen:** har appen slått releet av, slås det på — også i skyggemodus. Et relé som ikke
-  sier hva det står på, bes slå seg på, og ansvaret står (samme regel som ellers,
-  `Bereder.bedtBlindt`).
+  sier hva det står på (eller som Homey melder som utilgjengelig), bes slå seg på, og ansvaret
+  står (samme regel som ellers, `Bereder.bedtBlindt`). Går berederens egne regler fortsatt hvert
+  minutt, røres ikke releet: da styres berederen som vanlig.
 - **Elbillader, håndklevarmer og lys røres ikke.** Bilen kan altså bli stående og lade uten
   effektstyring mens feilen varer.
 - **Mens feilen varer:** nødreguleringen kjøres igjen hvert kvarter (to minutter om noe ikke lot
@@ -522,6 +524,12 @@ feiler mot koden før).
   `styring_feiler`), med hva som faktisk er gjort — og én gang til hvis et forsøk som ikke gikk
   helt, senere fullføres. `styring_virker` når et tick går bra igjen. I mellomtiden står det
   som et kritisk avvik i oversikten, i diagnosen og i forklaringen på enheten og widgetene.
+  Kommer og går feilen, går det en time mellom varslene; varer et utfall utover den timen, sies
+  det da, med hvor mange utfall som har vært i mellomtiden.
+- **Hele løkka er dekket:** feiler strømregnskapet, eller svarer ikke Homey på måleravlesningen
+  (frist 20 sekunder), går det gjennom samme vakt. Før sto styringen da stille uten varsel.
+- **Klokka:** kommer et tick mer enn to minutter for tidlig eller sent etter Homeys klokke, er
+  klokka stilt (eller appen har stått). Tidene vakta regner med, flyttes da med.
 - **Når styringen er tilbake,** leses termostatene inn på nytt: det nødreguleringen skrev, blir
   ikke tatt for noe du har skrudd på selv.
 - **Et tick som henger:** etter ti minutter regnes det som tapt, og et nytt startes. Kommer det
@@ -535,6 +543,34 @@ feiler mot koden før).
   releet før appen får flytte berederens oppvarming (se `docs/BEREDER.md`). Feiler alt som
   heter Homey-API, kan heller ikke nødreguleringen skrive — da sies det, og den prøver igjen.
   Tersklene (fem minutter, ti minutter, et kvarter) er valgt, ikke målt.
+
+### Granskingen av F12 og F13
+
+En uavhengig gransker gikk gjennom `4dc766e..fff735d` og fant ingen kritisk fare (ingenting
+skriver til termostater i skyggemodus, ingenting slår et relé av i nødregulering), men 14
+tilfeller der det som var lovet, ikke holdt. Alle ble gjenskapt, og er rettet og testet
+(`test/nodregulering-gransket.test.js`, 20 tester, og én i `test/hus-kobling.test.js`):
+
+| # | Funn | Retting |
+| --- | --- | --- |
+| 1 | Vakta så bare motorens tick: kastet strømregnskapet, eller hang måleravlesningen, sto alt stille uten varsel | `_tick` starter alltid motorens tick; måleravlesningen har frist; feil i regnskapet går gjennom vakta |
+| 2 | Feilet motoren mens husets del gikk, ble berederen sluppet på av nødreguleringen og slått av igjen minuttet etter — hvert kvarter | Går berederens regler som før, røres ikke releet (`'styres'`) |
+| 3 | Rom med program over 30 °C ble satt til 21 °C | Programmets grenser (5–35) gjelder, ikke overstyringens |
+| 4 | Gikk fristen ut midt i en skriving, ble det nødreguleringen hadde skrevet, tatt for en manuell endring | Motorens minne om egne skrivinger tømmes etter hver skriving, ikke til slutt |
+| 5 | En termostat du skrudde på, ble skrevet over når en annen i samme rom ikke svarte | Det huskes per termostat |
+| 6 | Et tick som var tatt over, skrev likevel til neste termostat i samme rom | `gjelder()` sjekkes mellom termostatene, og det bokføres ikke |
+| 7 | En lader som ikke fulgte kommandoen, ga en lagring hvert minutt (kom med F13) | Lagres bare første gang |
+| 8 | Trege termostater først i lista brukte opp fristen i hvert forsøk | Rom som ikke er forsøkt, tas først |
+| 9 | Ett rom som var lagret feil, stoppet nødreguleringen for alle | Hvert rom for seg |
+| 10 | «Fikk ikke slått på berederen» ble stående etter at releet var slått på for hånd; et forsøk som gikk over fristen, kunne slå på releet lenge etterpå | Statusen rettes når releet er sett på; ingenting sendes etter fristen |
+| 11 | Enheten viste bortemodus av når resten av ticket feilet | Husets del følger med i bildet fra den er regnet |
+| 12 | Mens Homey hang, ble nødreguleringen prøvd igjen hvert tiende minutt, ikke annethvert | Prøves igjen etter vaktas egne tider også mens et tick henger |
+| 13 | En feil som kom og gikk, ga et par varsler hvert sjuende minutt | En time mellom varslene |
+| 14 | Et sprang i klokka ble lest som at styringen hadde vært nede like lenge | Klokkesprang oppdages i `_tick`, og vaktas tider flyttes |
+
+Ikke endret, med vilje: et rom uten noen skrivbar termostat holder nødreguleringen
+«ufullstendig», og den prøves annethvert minutt så lenge feilen varer (ingen skrivinger, ett
+varsel). Termostaten kan komme tilbake.
 
 ### Omleggingen av fordelingen — slik den var bygget
 
@@ -654,3 +690,6 @@ testforutsetninger som ikke lenger holdt, og scenario 29, 35 og 36 var ikke unde
 | 2026-12-24 | Nye tester for B8 i `test/vvbvern.test.js` og `test/app.test.js` mot koden før | begge feilet (som ventet); etter: bestått |
 | 2026-12-24 | `test/avgifter.test.js` og `test/stromkalkulator.test.js` etter at elavgiften for 2027 ikke lenger er foreløpig | 34 bestått, 0 feilet |
 | 2026-12-24 | `npm run bygg`, `npm test` og publiseringsvalidering etter B8 og kildegjennomgangen | 643 bestått, 0 feilet; godkjent for publisering (kjent advarsel om `homey:manager:api`) |
+| 2026-12-24 | Granskerens 19 prøvefiler mot `fff735d` | 14 funn gjenskapt (se «Granskingen av F12 og F13»); fem prøvefiler viste at garantien holdt |
+| 2026-12-24 | `test/nodregulering-gransket.test.js` (20) og den nye testen i `test/hus-kobling.test.js` mot koden før (`6a877a2`) | alle 21 feilet. Én av dem («det som sies om berederen gjennom en rekke av feil») spør etter en funksjon som ikke fantes, og sier lite alene; de øvrige viser feilen. Etter: alle bestått |
+| 2026-12-24 | `npm run bygg`, `npm test` og publiseringsvalidering etter rettingene fra granskingen | 664 bestått, 0 feilet; godkjent for publisering (kjent advarsel om `homey:manager:api`) |

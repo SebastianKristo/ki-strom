@@ -24,30 +24,52 @@ const FEIL_VARIGHET_MS = 5 * MIN_MS - 20000;  // … over fem minutter (litt sla
 const HENGER_MS = 10 * MIN_MS;                // et tick som ikke har kommet tilbake på så lang tid, regnes som tapt
 const GJENTA_MS = 15 * MIN_MS;                // gikk nødreguleringen bra, kjøres den igjen så ofte: programmet kan ha skiftet
 const PROV_IGJEN_MS = 2 * MIN_MS;             // gikk den ikke bra, prøves den igjen så ofte
+const STILLE_MS = 60 * MIN_MS;                // etter et varsel om svikt sies det ikke fra på nytt før så lenge etter
 
 const antallRom = (n) => (n === 1 ? 'ett rom' : `${n} rom`);
 
 class Motorvakt {
   constructor() {
-    this._nullstill(null);
+    // Det som huskes fra én rekke av feil til den neste: når det sist ble sagt fra, og hvor
+    // mange ganger styringen har falt ut siden uten at det ble sagt.
+    this.sistVarslet = null;
+    this.utelatt = 0;
+    this._nullstill();
   }
 
-  _nullstill(ms) {
+  _nullstill() {
     this.feil = 0;            // feil på rad
     this.melding = null;      // siste feilmelding
     this.forsteFeil = null;   // ms da rekka av feil begynte
     this.nodSiden = null;     // ms da nødreguleringen slo inn (null: vanlig styring)
     this.sistNod = null;      // ms da nødreguleringen sist ble forsøkt
     this.gjort = null;        // hva nødreguleringen sist fikk gjort (se MotorKobling.nodregulering)
-    this.sagt = null;         // 'ufullstendig' | 'fullfort': hva eieren sist fikk vite
-    this.sistBra = ms;        // ms for siste tick som gikk bra
+    this.sagt = null;         // 'ufullstendig' | 'fullfort': hva eieren har fått vite i denne rekka
+    this.talt = false;        // denne rekka er talt med blant dem det ikke ble sagt fra om
+    this.flere = 0;           // så mange utfall uten varsel lå bak da det sist ble sagt fra
   }
 
-  /** Et tick gikk bra. @returns {boolean} true når styringen kom tilbake fra nødregulering */
-  gikkBra(ms) {
-    const tilbake = this.nodSiden !== null;
-    this._nullstill(ms);
+  /**
+   * Et tick gikk bra.
+   * @returns {boolean} true når styringen kom tilbake fra en nødregulering eieren har fått vite
+   *   om. Ble det ikke sagt fra om svikten (det var nettopp sagt fra om en annen), sies det
+   *   heller ikke fra om at den er over.
+   */
+  gikkBra() {
+    const tilbake = this.nodSiden !== null && this.sagt !== null;
+    this._nullstill();
     return tilbake;
+  }
+
+  /**
+   * Klokka på Homey er stilt (eller appen har stått stille): tidene vakta husker, flyttes med.
+   * Ellers ville et sprang i klokka sett ut som om styringen hadde vært nede like lenge.
+   */
+  forskyv(ms) {
+    if (!Number.isFinite(ms) || !ms) return;
+    for (const felt of ['forsteFeil', 'nodSiden', 'sistNod', 'sistVarslet']) {
+      if (this[felt] !== null) this[felt] += ms;
+    }
   }
 
   /**
@@ -85,11 +107,25 @@ class Motorvakt {
    * den ikke lot seg gjennomføre i det hele tatt.
    * @returns {string|null} det eieren skal få vite nå: første gang, og én gang til når et
    *   forsøk som ikke gikk helt, senere er fullført. Ellers null.
+   *
+   * Faller styringen ut og kommer tilbake gang på gang, sies det ikke fra hver gang: etter et
+   * varsel går det en time før det neste. Varer et utfall utover den timen, sies det da — med
+   * hvor mange utfall som har vært i mellomtiden. Oversikten viser uansett hvordan det står til.
    */
   nodGjort(gjort) {
     this.gjort = gjort || null;
     const naa = Motorvakt.fullfort(this.gjort) ? 'fullfort' : 'ufullstendig';
     if (this.sagt === null) {
+      const ms = this.sistNod;
+      const nylig = this.sistVarslet !== null && Number.isFinite(ms) && ms >= this.sistVarslet && ms - this.sistVarslet < STILLE_MS;
+      if (nylig) {
+        if (!this.talt) { this.talt = true; this.utelatt += 1; }
+        return null;
+      }
+      // Denne rekka sies det fra om: er den talt blant de utelatte, er den ikke det lenger.
+      this.flere = this.utelatt - (this.talt ? 1 : 0);
+      this.utelatt = 0;
+      this.sistVarslet = Number.isFinite(ms) ? ms : null;
       this.sagt = naa;
       return this.tekst();
     }
@@ -120,6 +156,7 @@ class Motorvakt {
     const min = Math.max(1, Math.round(((this.nodSiden ?? this.forsteFeil ?? 0) - (this.forsteFeil ?? 0)) / MIN_MS));
     const deler = [oppfolging ? `Styringen virker fortsatt ikke${hvorfor}, men nødreguleringen er nå gjennomført.`
       : `Styringen har ikke virket på ${min} minutter${hvorfor}.`];
+    if (!oppfolging && this.flere > 0) deler.push(`Siden forrige varsel har den falt ut ${this.flere === 1 ? 'én gang' : `${this.flere} ganger`} til uten at det ble sagt fra.`);
     if (!g) {
       deler.push('Nødreguleringen lot seg heller ikke gjennomføre. Se etter at termostatene og berederen står slik de skal. Appen prøver igjen.');
       return deler.join(' ');
@@ -132,6 +169,7 @@ class Motorvakt {
     } else {
       deler.push('Appen styrer ikke rommene nå (skyggemodus, eller styringen er slått av), så termostatene er ikke rørt.');
     }
+    if (g.bereder === 'styres') deler.push('Berederen styres som vanlig: den delen av appen virker.');
     if (g.bereder === 'sluppet') deler.push('Berederen, som appen hadde slått av, er slått på.');
     if (g.bereder === 'bedt') deler.push('Berederens relé svarer ikke. Appen hadde slått det av, og har bedt det slå seg på — uten å kunne se om det virket.');
     if (g.bereder === 'feilet') deler.push('Appen hadde slått av berederen og fikk ikke slått den på igjen: slå på releet for hånd.');
@@ -159,4 +197,4 @@ class Motorvakt {
   }
 }
 
-module.exports = { Motorvakt, FEIL_FOR_NOD, FEIL_VARIGHET_MS, HENGER_MS, GJENTA_MS, PROV_IGJEN_MS };
+module.exports = { Motorvakt, FEIL_FOR_NOD, FEIL_VARIGHET_MS, HENGER_MS, GJENTA_MS, PROV_IGJEN_MS, STILLE_MS };

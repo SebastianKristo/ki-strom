@@ -14,7 +14,7 @@ const { prisnivaa } = require('./lib/prisnivaa');
 const dagslogg = require('./lib/dagslogg');
 const { Timeforbruk } = require('./lib/timeforbruk');
 const { MotorKobling } = require('./kobling/motor');
-const { Motorvakt } = require('./lib/motorvakt');
+const { Motorvakt, PROV_IGJEN_MS } = require('./lib/motorvakt');
 const { HusKobling } = require('./kobling/hus');
 
 const TICK_MS = 60 * 1000;
@@ -22,6 +22,15 @@ const LAGRE_MS = 5 * 60 * 1000;
 const SPOT_MS = 30 * 60 * 1000;
 const VAER_MS = 20 * 60 * 1000;
 const TIMER_BEHOLDES_SEK = 3 * 86400;
+const MAALER_FRIST_MS = 20 * 1000;      // så lenge får måleravlesningen holde på før styringen går videre uten den
+const KLOKKESTEG_MS = 2 * 60 * 1000;    // kommer et tick så mye for tidlig eller sent, er klokka stilt eller appen har stått
+
+/** Løftet, eller en feil når det ikke har svart innen fristen. */
+function medFrist(lofte, ms, melding) {
+  let tidtaker;
+  const frist = new Promise((_, avvis) => { tidtaker = setTimeout(() => avvis(new Error(melding)), ms); });
+  return Promise.race([lofte, frist]).finally(() => clearTimeout(tidtaker));
+}
 
 /** «25 minutter» / «3 timer» — til meldingen om en måler som ikke har meldt noe. */
 function varighet(sekunder) {
@@ -314,13 +323,41 @@ module.exports = class KiEnergiApp extends Homey.App {
   //  Hovedløkke
   // ------------------------------------------------------------------
   async _tick() {
+    this._klokkesjekk();
+    // Måleren leses med frist. Henger Homey her, skal ikke styringen bli stående og vente uten
+    // at vakta får se det: motorens tick startes uansett.
+    await medFrist(this._lesMaaler(), this.maalerFristMs ?? MAALER_FRIST_MS, 'Homey svarte ikke på måleravlesningen')
+      .catch((e) => this.error('Kunne ikke lese måleren:', e.message));
+    let naa = null;
+    let feil = null;
     try {
-      await this._lesMaaler().catch((e) => this.error('Kunne ikke lese måleren:', e.message));
-      const naa = this._tickKalkulator();
-      this._motorTick(naa).catch((e) => this.error('Motoren feilet:', e));
+      naa = this._tickKalkulator();
     } catch (e) {
       this.error('Tick feilet:', e);
+      feil = e;
     }
+    // Feiler strømregnskapet, vet ikke styringen hva timen har brukt. Det regnes som at
+    // styringen ikke virker, og går gjennom samme vakt — ellers sto alt stille uten varsel.
+    const forfeil = feil ? new Error(`strømregnskapet feiler: ${feil && feil.message ? feil.message : feil}`) : null;
+    this._motorTick(naa ?? Date.now(), forfeil).catch((e) => this.error('Motoren feilet:', e));
+  }
+
+  /**
+   * Tickene kommer hvert minutt etter en klokke som ikke kan stilles. Viser Homeys klokke noe
+   * annet, er den stilt (typisk rett etter oppstart, før tiden er hentet fra nettet), eller så
+   * har appen stått stille. Da flyttes tidene vakta regner med: et sprang i klokka er ikke
+   * minutter styringen har vært nede.
+   */
+  _klokkesjekk() {
+    const naa = Date.now();
+    const forrige = this._forrigeTickMs;
+    this._forrigeTickMs = naa;
+    if (!Number.isFinite(forrige)) return;
+    const steg = naa - forrige - TICK_MS;
+    if (Math.abs(steg) < KLOKKESTEG_MS) return;
+    this.log(`Klokka har flyttet seg ${Math.round(steg / 1000)} sekunder mellom to tick: vakta regner ikke det som tid styringen har vært nede`);
+    if (Number.isFinite(this._motorStartet)) this._motorStartet += steg;
+    this.vakt.forskyv(steg);
   }
 
   /** Enhetene til en driver. Under oppstart er driverne ikke klare ennå: da er det ingen å oppdatere. */
@@ -414,13 +451,18 @@ module.exports = class KiEnergiApp extends Homey.App {
    * Motoren har sin egen vakt: feiler den, regnes strømkalkulatoren videre. Har den ikke virket
    * på flere minutter, går appen over til nødregulering (se lib/motorvakt.js).
    */
-  async _motorTick(naa) {
+  async _motorTick(naa, forfeil = null) {
     let hengtSiden = null;
     if (this._motorKjorer) {
       // Et tick som venter på Homey skal ikke få et nytt oppå seg. Men ett som aldri kommer
       // tilbake, skal ikke stoppe styringen for godt: etter ti minutter regnes det som tapt.
       // Kommer det likevel tilbake, avbrytes det (se `gjelder`).
-      if (!Motorvakt.henger(naa, this._motorStartet)) return;
+      if (!Motorvakt.henger(naa, this._motorStartet)) {
+        // Henger det mens nødreguleringen alt er i gang, prøves den igjen når det er tid for det
+        // (se Motorvakt) — ikke først når dette ticket også har hengt i ti minutter.
+        if (this.vakt.nod && naa - this._motorStartet >= PROV_IGJEN_MS) await this._motorSvikt(naa, this.vakt.melding, this._motorStartet);
+        return;
+      }
       hengtSiden = this._motorStartet;
     }
     this._motorKjorer = true;
@@ -430,9 +472,10 @@ module.exports = class KiEnergiApp extends Homey.App {
     try {
       if (hengtSiden !== null) await this._motorSvikt(naa, 'Homey har ikke svart på ti minutter', hengtSiden);
       if (!gjelder()) return;
+      if (forfeil) throw forfeil;
       const b = await this.motor.tick(naa, gjelder);
       if (!gjelder()) return;
-      this._motorFrisk(naa);
+      this._motorFrisk();
       this._motorFlow(b);
       for (const enhet of this._enheter('energimotor')) {
         enhet.oppdater(b).catch((e) => this.error('Enhet:', e.message));
@@ -455,6 +498,9 @@ module.exports = class KiEnergiApp extends Homey.App {
    * får vite det. Kaster aldri: vakta skal ikke selv kunne velte ticket.
    */
   async _motorSvikt(naa, melding, hengtSiden = null) {
+    // Ett forsøk om gangen: et nytt mens det forrige venter på Homey, gjør ingenting bedre.
+    if (this._sviktKjorer) return;
+    this._sviktKjorer = true;
     try {
       const { nod, forste } = this.vakt.feilet(naa, melding, hengtSiden);
       let tekst = null;
@@ -479,15 +525,18 @@ module.exports = class KiEnergiApp extends Homey.App {
       }
     } catch (e) {
       this.log(`Vakta feilet: ${e && e.message ? e.message : e}`);
+    } finally {
+      this._sviktKjorer = false;
     }
   }
 
   /** Et tick gikk bra. Kom styringen tilbake fra nødregulering, sies det. */
-  _motorFrisk(naa) {
-    const tilbake = this.vakt.gikkBra(naa);
+  _motorFrisk() {
+    const varNod = this.vakt.nod;
+    const tilbake = this.vakt.gikkBra();
     this.motor.merkSvikt(null);
+    if (varNod) this.log('Styringen virker igjen');
     if (!tilbake) return;
-    this.log('Styringen virker igjen');
     this._si('Styringen virker igjen. Rommene følger varmeplanen som før.', 'styring_virker');
   }
 

@@ -128,9 +128,14 @@ leser dem, virker som før — men innholdet er det som står i tabellen over.
 Appen har en vakt for sin egen styring (`lib/motorvakt.js`). Har styringen feilet i fem minutter
 — eller ett kall til Homey ikke har kommet tilbake på ti — og det var appen som sist slo releet
 av, slår den releet på igjen, og sier fra i tidslinjen. Det gjelder også i skyggemodus, og også
-når releet ikke melder hva det står på (da bes det slå seg på, og appen sier at den ikke har
-sett om det virket). Lar ikke releet seg slå på, står det i varselet at du må gjøre det for hånd,
-og appen prøver igjen annethvert minutt.
+når releet ikke melder hva det står på eller Homey melder det som utilgjengelig (da bes det slå
+seg på, og appen sier at den ikke har sett om det virket). Lar ikke releet seg slå på, står det
+i varselet at du må gjøre det for hånd, og appen prøver igjen annethvert minutt. Slår du det på
+selv, ser appen det ved neste forsøk og sier at det er gjort.
+
+Går berederens egne regler fortsatt hvert minutt — det er da en annen del av styringen som
+svikter — rører ikke vakta releet. Berederen er under vanlig styring, med vernet i
+`lib/vvbvern.js`, og et relé som ble sluppet på, ville blitt slått av igjen minuttet etter.
 
 Dette dekker feil *i* appen mens appen fortsatt går. Det dekker ikke at appen eller Homey er
 borte — se under.
