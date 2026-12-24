@@ -98,3 +98,14 @@ test('henter høyst én gang i timen, med User-Agent', async () => {
   assert.deepEqual(kall[0], [adresse(59.9139, 10.7522), 'ki-energi/1']);
   assert.equal(await hent(new Vaer(), NaN, 10, start, hentFn, 'x'), 0);
 });
+
+test('pris under null: planen varmer i de timene, men aldri over rommets øvre grense, og regnestykket holder seg endelig', () => {
+  // kl. 10–14 er totalprisen negativ (spotprisen langt under null, mer enn nettleie og avgifter)
+  const t = timer(24, (h) => ({ ute: 0, pris: h >= 10 && h < 14 ? -0.5 : 1, min: 21, maks: 23 }));
+  const plan = planlegg({ start: 21, modell: MODELL, effektKw: 2, timer: t });
+  assert.ok(plan.timer.every((x) => x.til <= 23.01), `høyeste ${Math.max(...plan.timer.map((x) => x.til))}`);
+  assert.ok(plan.timer.every((x) => x.til >= 20.6), 'komforten holdes');
+  const snitt = (fra, til) => plan.timer.slice(fra, til).reduce((s, x) => s + x.u, 0) / (til - fra);
+  assert.ok(snitt(10, 14) > snitt(14, 18), 'mer varme i timene med pris under null enn etterpå');
+  for (const tall of [plan.kostnad, plan.referanse, plan.spart]) assert.ok(Number.isFinite(tall));
+});

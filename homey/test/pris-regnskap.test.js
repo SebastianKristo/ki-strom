@@ -171,3 +171,18 @@ test('nettleie fra katalogen for et tidligere år: det sies fra om at satsene ka
   assert.deepEqual(merknad({ nettselskap: 'custom', egneTrinn: '2:155,5:250' }, jan27), []);
   assert.deepEqual(merknad({ nettselskap: 'finnes_ikke' }, jan27), []);
 });
+
+test('spotpris under null: kraften blir et fradrag, uten strømstøtte, og nettleie og avgifter betales som ellers', () => {
+  const s = { energileddInklMva: 0.45, avgifterInklMva: 0.15, mvaSats: 0.25, norgesprisInklMva: 0.5,
+    stromstotteTerskel: 0.9625, stromstotteMaksKwh: 5000, norgesprisMaksKwh: 5000, harNorgespris: false };
+  const spot = kost.kronerForIntervall({ kwh: 10, dag: true, prisEksMva: -0.2 }, s, 0);
+  naer(spot.strom_kr, -2.5, 1e-9, 'kraft');
+  assert.equal(spot.stromstotte_kr, 0, 'ingen støtte under terskelen, og aldri en negativ støtte');
+  naer(spot.energiledd_dag_kr + spot.avgifter_kr, 4.5, 1e-9, 'nettleie og avgifter');
+  assert.equal(spot.kwh_uten_pris, 0);
+  // Med Norgespris betales fastprisen også når spotprisen er under null.
+  const np = kost.kronerForIntervall({ kwh: 10, dag: true, prisEksMva: -0.2 }, { ...s, harNorgespris: true }, 0);
+  naer(np.strom_kr, 5, 1e-9, 'Norgespris');
+  naer(np.norgespris_differanse_kr, -7.5, 1e-9, 'spotavtalen ville vært 7,50 kr billigere denne timen');
+  for (const v of Object.values({ ...spot, ...np })) assert.ok(Number.isFinite(v));
+});
