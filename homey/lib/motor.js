@@ -1177,6 +1177,30 @@ class Motor {
       }
       plan.push(p);
     }
+    // Går det ikke opp — rom lenger ned trekker mer enn det var igjen til dem, fordi de alt er
+    // så kalde at de ikke kan senkes mer — viker også rom lenger opp som alt har det de skal ha
+    // (romtemperaturen er på kravet eller over), de minst viktige først. Før fikk et viktig rom
+    // forvarmes over kravet sitt mens timen lå an til å gå over, bare fordi det selv fikk plass
+    // da turen kom til det. Rom som er under kravet sitt, røres ikke: komfort går foran grensen.
+    // Det gjelder først når timen ligger an til å gå over selv med reserven brukt.
+    if (balanse + slakk < 0) {
+      const harSitt = (q) => Number.isFinite(q.temp) && Number.isFinite(q.krav) && q.temp >= q.krav;
+      const kandidater = plan.filter((q) => q.tildelt && q.prio !== 1 && harSitt(q)).sort((x, y) => y.prio - x.prio || x.avvik - y.avvik);
+      for (const q of kandidater) {
+        if (balanse + slakk >= 0) break;
+        const maks = TREGE.has(q.type) ? i.shedGulvMaks : q.type === 'varmepumpe' ? Math.min(i.shedPanelMaks, 1) : i.shedPanelMaks;
+        let trinn = Math.min(maks, Math.max(0.5, Math.ceil((q.mal - q.temp + 0.5) * 2) / 2));
+        if (Object.prototype.hasOwnProperty.call(forrige, q.key) && sammeTime(this.t.senketMs[q.key])) trinn = Math.min(maks, Math.max(trinn, forrige[q.key] || 0.5));
+        const settpunkt = halv(q.mal - trinn);
+        const kw = this._senketTrekk(q, settpunkt, ms);
+        // Et rom der ovnen går uansett, sparer ingenting på å senkes.
+        if (q.effekt - kw < 0.05) continue;
+        Object.assign(q, { handling: 'senket', settpunkt, senket: trinn, tildelt: false, trekk_kw: rund(kw, 3),
+          forklaring: `Senket ${trinn.toFixed(1)} °C — rommet har det det skal ha, og timen har ${Math.max(budsjett.igjen, 0).toFixed(2)} kWh igjen av ${budsjett.grense.toFixed(2)}` });
+        balanse += q.effekt - kw;
+        tilgjengelig += q.effekt - kw;
+      }
+    }
     return { plan, tilgjengelig, balanse, frigitt: frigittNaa };
   }
 

@@ -141,3 +141,25 @@ test('det timen har til gode, kan brukes: tillatt effekt kan gå over trinngrens
   const start = m.budsjett(oslo(2026, 1, 13, 12, 0), kalk, 0, 3.0);
   assert.equal(start.tillatt_kw, 4.7, 'ved timens start er det grensen selv');
 });
+
+test('går timen over fordi kalde rom ikke kan senkes mer, viker et viktigere rom som alt har kravet sitt', () => {
+  // Gangen er 4 °C under målet: den kan senkes 2 °C, men er kaldere enn det, så ovnen går
+  // uansett. Stua er viktigere og fikk plass da turen kom til den — men den er varm nok.
+  const inn = { totalW: 4000, timeKwh: 4.2 };
+  const varm = new Motor({}, { soner: SONER, skygge: false });
+  const a = rom(tick(varm, oslo(2026, 1, 13, 12, 30), { stue: maaling(22.1, 2000, 22), gang: maaling(16, 1000, 20), bad: maaling(24.2, 0, 24) }, inn));
+  assert.equal(a.gang.handling, 'senket');
+  assert.equal(a.gang.trekk_kw, 1, 'gangen trekker fullt selv om den er senket');
+  assert.equal(a.stue.handling, 'senket');
+  assert.equal(a.stue.settpunkt, 21.5, 'så dypt at termostaten slår av');
+  assert.match(a.stue.forklaring, /rommet har det det skal ha/);
+  // Er stua selv under kravet sitt, røres den ikke: komfort går foran grensen.
+  const kald = new Motor({}, { soner: SONER, skygge: false });
+  const b = rom(tick(kald, oslo(2026, 1, 13, 12, 30), { stue: maaling(21.0, 2000, 22), gang: maaling(16, 1000, 20), bad: maaling(24.2, 0, 24) }, inn));
+  assert.equal(b.gang.handling, 'senket');
+  assert.equal(b.stue.handling, 'normal');
+  // Badet (prioritet 1) senkes aldri, heller ikke når det er varmt og timen er over.
+  const bad = new Motor({}, { soner: SONER, skygge: false });
+  const c = rom(tick(bad, oslo(2026, 1, 13, 12, 30), { stue: maaling(21.0, 2000, 22), gang: maaling(16, 1000, 20), bad: maaling(24.6, 700, 24) }, { totalW: 4700, timeKwh: 4.2 }));
+  assert.equal(c.bad.handling, 'normal');
+});

@@ -460,7 +460,8 @@ async function lagBolig(v) {
     }
     // Det som skjedde: fysikkens tall, og det appen sa i samme minutt.
     const b = app && !sim.utenStrom ? app.motor.bilde : null;
-    const rad = { ms: naa, kw: w.netto / 1000, annet: w.annet / 1000, bereder: w.bereder / 1000, bil: w.bil / 1000, ute: vaer(naa).ute, rom: {}, status: b ? b.status : null, grense: b && b.budsjett ? b.budsjett.grense : null };
+    if (b && Array.isArray(b.hendelser)) for (const h of b.hendelser) sim.hendelser.push({ ms: naa, ...h });
+    const rad = { ms: naa, forv: b ? b.forventet_time_kwh : null, forbrukt: b && b.budsjett ? b.budsjett.forbrukt : null, usikker: b && b.budsjett ? Boolean(b.budsjett.usikker) : null, kw: w.netto / 1000, annet: w.annet / 1000, bereder: w.bereder / 1000, bil: w.bil / 1000, ute: vaer(naa).ute, rom: {}, status: b ? b.status : null, grense: b && b.budsjett ? b.budsjett.grense : null };
     for (const o of romoppsett) {
       const r = sim.rom[o.key];
       const p = b ? (b.soner || []).find((x) => x.key === o.key) : null;
@@ -515,6 +516,10 @@ async function lagBolig(v) {
   sim.bilde = () => sim.app.motor.bilde;
   sim.api = api;
   sim.varslerAv = (type) => sim.homey.utlost.filter((u) => u.id === 'varsel' && (!type || u.type === type));
+  /** Hendelser av en type (motorens egne), og avvik med en id. */
+  sim.hendt = (type, id = null) => sim.hendelser.filter((h) => h.type === type && (id === null || h.id === id));
+  /** Timen som begynte ved `ms`: {kwh, grense} slik det faktisk gikk. */
+  sim.time = (ms) => sim.timer.get(kal.timestart(ms)) || null;
 
   /**
    * Hva som faktisk skjedde fra `fra` (UTC-ms): komfort, timene mot grensen og skrivingene.
