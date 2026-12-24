@@ -6,6 +6,7 @@ const { Reservasjoner } = require('../lib/reservasjon');
 const { Driftstall } = require('../lib/driftstall');
 const { laeringsoversikt } = require('../lib/laeringsoversikt');
 const { osloDato } = require('../lib/kalender');
+const { kravVed } = require('../lib/program');
 
 const TREG_NAVN = /gulv|varmekabel|floor/i;
 const VANNBAAREN_NAVN = /oljefyr|radiator|vannb/i;
@@ -52,6 +53,8 @@ class MotorKobling {
     this.drift = new Driftstall(this.driftTilstand);
     this.driftLagret = Date.now();
     this.bilde = null;
+    this.svikt = null;          // Motorvakt.bilde() mens styringen ikke virker (se merkSvikt)
+    this.nod = null;            // det nødreguleringen har gjort i denne rekka av feil (se nodregulering)
     this.sistSkrevet = {};      // key → {verdi, ms}
     this.tellere = {};          // enhet → {kwh, ms, w, steg} — effekt regnet fra kWh-telleren
   }
@@ -336,13 +339,23 @@ class MotorKobling {
   // ------------------------------------------------------------------
   //  Hovedløkke
   // ------------------------------------------------------------------
-  async tick(naa) {
+  /**
+   * @param {number} naa
+   * @param {function} gjelder svarer false når appen har regnet dette ticket som tapt og startet
+   *   et nytt (det hang på Homey i over ti minutter). Da avbrytes det her i stedet for å styre
+   *   videre på målinger som er gamle.
+   */
+  async tick(naa, gjelder = () => true) {
+    const fortsatt = () => { if (!gjelder()) throw Object.assign(new Error('Avbrutt: et nyere tick har tatt over'), { avbrutt: true }); };
     const innst = this.innstillinger();
     const api = await this.app.api();
+    fortsatt();
     const enheter = await api.devices.getDevices();
+    fortsatt();
     const kalkBilde = this.app.bilde;
     // Huset først: hvem er hjemme, bortemodus, og hva berederen trenger av effekt.
     const hus = await this.app.hus.tick(naa, enheter, this.bilde ? this.bilde.status : null);
+    fortsatt();
     // Plass holdt av til laster en Flow har bedt om (tørketrommel, badstue): varmen viker for dem.
     const uregulertFoer = this.bilde ? this.bilde.uregulert_kw : null;
     const holdtAvKw = this.reservasjoner.kw(naa, uregulertFoer);
@@ -368,8 +381,23 @@ class MotorKobling {
     });
     // Bilen får det varmen ikke bruker, og lysreglene går.
     await this.app.hus.etterMotor(naa, enheter, this.bilde);
+    fortsatt();
     this.bilde.hus = this.app.hus.bilde;
-    await this._skriv(enheter, naa);
+    await this._skriv(enheter, naa, gjelder);
+    fortsatt();
+    // Styringen er gjort. Resten er regnskap og meldinger: svikter det, sies det i loggen, men
+    // ticket regnes ikke som feilet — vakta (lib/motorvakt.js) skal ikke sette huset i
+    // nødregulering mens rommene faktisk styres.
+    try {
+      this._etterarbeid(naa);
+    } catch (e) {
+      this.app.error('Etterarbeidet i ticket feilet:', e);
+    }
+    return this.bilde;
+  }
+
+  /** Driftstall, reservasjoner og meldinger etter at styringen er gjort. */
+  _etterarbeid(naa) {
     // Driftstall: hvordan det faktisk gikk (komfort, måler, timen mot grensen). Bare observasjon.
     const b = this.bilde.budsjett;
     this.drift.tick({
@@ -394,7 +422,6 @@ class MotorKobling {
       if (h.type === 'alt_senket') this._utlos('alt_senket', { forventet_kwh: h.forventet_kwh, grense_kwh: h.grense_kwh, over_w: Math.round(h.over_kw * 1000) });
     }
     if ((this.bilde.hendelser || []).length) this.lagre();
-    return this.bilde;
   }
 
   _utlos(id, tokens) {
@@ -440,9 +467,10 @@ class MotorKobling {
   }
 
   /** Skriv settpunktene motoren vil ha. Klemmes til termostatens egne grenser. */
-  async _skriv(enheter, naa) {
+  async _skriv(enheter, naa, gjelder = () => true) {
     const soner = Object.fromEntries(this.motor.soner().map((s) => [s.key, s]));
     for (const { key, settpunkt } of Motor.skriveliste(this.bilde)) {
+      if (!gjelder()) return;     // et nyere tick har tatt over: dette skriver ikke mer
       const sist = this.sistSkrevet[key];
       // Samme verdi skrives ikke på nytt før det har gått ti minutter — termostaten kan være treg med å melde tilbake.
       // Feilet forrige forsøk, prøves det igjen etter to.
@@ -466,6 +494,154 @@ class MotorKobling {
       }
       this.sistSkrevet[key] = { verdi: settpunkt, ms: naa, feilet };
     }
+  }
+
+  // ------------------------------------------------------------------
+  //  Nødregulering: når styringen selv svikter
+  // ------------------------------------------------------------------
+  /**
+   * Temperaturen et rom settes til når styringen har sviktet: programmets (dag eller natt etter
+   * klokka, eller det du holder rommet på), uten varmeplan, bortemodus og personer — alt det
+   * kan være det som feiler. Går ikke det heller, gjelder rommets dagtemperatur.
+   */
+  static nodtemperatur(sone, ms, innst, overstyring) {
+    const gyldig = (v) => typeof v === 'number' && Number.isFinite(v) && v >= OVERSTYR_LAVEST && v <= OVERSTYR_HOYEST;
+    try {
+      const o = overstyring && gyldig(overstyring.temp) && (overstyring.hold || (Number.isFinite(overstyring.tilMs) && ms < overstyring.tilMs)) ? overstyring : null;
+      const v = kravVed(sone, ms, innst || {}, o, {}).min;
+      if (gyldig(v)) return v;
+    } catch (e) { /* faller til dagtemperaturen */ }
+    const dag = Number(sone && sone.dag);
+    return gyldig(dag) ? dag : 21;
+  }
+
+  /**
+   * Styringen har ikke virket på flere minutter, eller henger (se lib/motorvakt.js). Huset skal
+   * da ikke bli stående slik styringen sist satte det:
+   *
+   *  - En bereder appen selv har slått av, slås på (også i skyggemodus — det er appens eget
+   *    av-slag som ryddes opp).
+   *  - Styrer appen rommene, settes hvert rom til programmets temperatur. Det er trygt og
+   *    enkelt, ikke billig: det tas ikke hensyn til priser, timens grense eller bortemodus.
+   *  - Et rom du har satt på pause, røres ikke før pausen er over.
+   *  - Elbillader, håndklevarmer og lys røres ikke.
+   *
+   * Mens feilen varer, kjøres den igjen (se Motorvakt): da skrives det bare til rom der målet
+   * har endret seg (programmet har skiftet, en pause er over) eller forrige forsøk feilet. Har
+   * du skrudd på en termostat i mellomtiden, får den stå.
+   *
+   * Bruker bare innstillingene og enhetene — ikke noe av det et vanlig tick regner ut.
+   *
+   * @param {boolean} forste første gang i denne rekka av feil
+   * @returns {Promise<{styrer: boolean, rom: string[], feilet: string[], pause: string[], bereder: string, frist: boolean}>}
+   *   rom: rommene som står på programmets temperatur. bereder: 'ingenting' | 'sluppet' | 'bedt' | 'feilet' | 'ukjent'
+   */
+  async nodregulering(naa, forste = false, fristMs = 30000) {
+    if (forste || !this.nod) this.nod = { rom: {}, bereder: 'ingenting' };
+    const minne = this.nod;
+    const ut = { styrer: false, rom: [], feilet: [], pause: [], bereder: minne.bereder, frist: false };
+    let avbrutt = false;
+    const jobb = (async () => {
+      // 'ukjent': det lot seg ikke engang sjekke om appen hadde slått berederen av.
+      let bereder = 'ukjent';
+      try {
+        bereder = await this.app.hus.slippVedSvikt(naa, Math.min(fristMs, 10000));
+      } catch (e) {
+        this.app.log(`Nødregulering: kunne ikke sjekke berederen: ${e && e.message ? e.message : e}`);
+      }
+      // Det som er gjort tidligere i samme rekke av feil, står: «slått på» blir ikke til «ingenting».
+      if (bereder !== 'ingenting') minne.bereder = bereder;
+      ut.bereder = minne.bereder;
+      const innst = this.innstillinger();
+      ut.styrer = Boolean(innst.aktiv) && !innst.skygge;
+      if (!ut.styrer || avbrutt) return;
+      const api = await this.app.api();
+      const enheter = await api.devices.getDevices();
+      const overstyringer = (this.tilstand && this.tilstand.overstyringer) || {};
+      let skrevet = false;
+      try {
+        for (const s of this.motor.soner()) {
+          if (s.styrt === false) continue;
+          const navn = s.navn || s.key;
+          let pause = null;
+          try { pause = this.motor._pause(s.key, naa); } catch (e) { pause = null; }
+          if (pause) { ut.pause.push(navn); delete minne.rom[s.key]; continue; }
+          const maal = MotorKobling.nodtemperatur(s, naa, innst, overstyringer[s.key]);
+          const sist = minne.rom[s.key];
+          if (sist && sist.ok && sist.maal === maal) { ut.rom.push(navn); continue; }
+          let satt = 0;
+          let feil = 0;
+          for (const id of s.termostater || []) {
+            if (avbrutt) return;
+            const e = enheter[id];
+            const kap = e && e.capabilitiesObj && e.capabilitiesObj.target_temperature;
+            if (!kap) continue;
+            const forskyvning = Number((s.forskyvning || {})[id]) || 0;
+            const verdi = Math.min(kap.max ?? 35, Math.max(kap.min ?? 5, maal + forskyvning));
+            if (kap.value === verdi && e.available !== false) { satt += 1; continue; }
+            try {
+              await e.setCapabilityValue({ capabilityId: 'target_temperature', value: verdi });
+              satt += 1;
+              skrevet = true;
+              this.app.log(`Nødregulering: ${e.name} satt til ${verdi} °C`);
+            } catch (feilen) {
+              feil += 1;
+              this.app.log(`Nødregulering: kunne ikke sette ${e.name} til ${verdi} °C: ${feilen.message}`);
+            }
+          }
+          const ok = satt > 0 && !feil;
+          minne.rom[s.key] = { maal, ok };
+          (ok ? ut.rom : ut.feilet).push(navn);
+        }
+      } finally {
+        if (skrevet) {
+          // Når styringen virker igjen, er det termostatene står på nå utgangspunktet — ikke noe
+          // du har skrudd på, og ikke noe motoren tror den alt har skrevet. Gjelder også når
+          // forsøket avbrytes midt i (fristen).
+          this.sistSkrevet = {};
+          this.motor.synket.clear();
+        }
+      }
+    })();
+    let tidtaker;
+    const frist = new Promise((ferdig) => { tidtaker = setTimeout(() => ferdig('frist'), fristMs); });
+    try {
+      const svar = await Promise.race([jobb.then(() => 'ferdig'), frist]);
+      if (svar === 'frist') {
+        // Det som ikke er skrevet ennå, skrives ikke når Homey omsider svarer: da kan vanlig
+        // styring være i gang igjen.
+        avbrutt = true;
+        ut.frist = true;
+        jobb.catch(() => {});
+        this.app.log('Nødregulering: Homey svarte ikke innen fristen');
+      }
+    } finally {
+      clearTimeout(tidtaker);
+    }
+    // Et øyeblikksbilde: et forsøk som fortsetter etter fristen, skal ikke endre svaret i ettertid.
+    return { ...ut, rom: ut.rom.slice(), feilet: ut.feilet.slice(), pause: ut.pause.slice() };
+  }
+
+  /**
+   * Bildet de andre leser (oversikten, widgetene, enheten) er fra siste tick som gikk bra. Mens
+   * styringen ikke virker, sier det hva som skjer — ellers ville alt sett normalt ut.
+   * @param {object|null} vakt Motorvakt.bilde(), eller null når styringen virker
+   */
+  merkSvikt(vakt) {
+    this.svikt = vakt && vakt.avvik ? vakt : null;
+    if (!vakt) this.nod = null;       // rekka av feil er over: neste gang begynner nødreguleringen forfra
+    const b = this.bilde;
+    if (!b || !this.svikt) return;
+    b.vakt = this.svikt;
+    b.forklaring = this.svikt.avvik.tekst;
+    b.avvik = [this.svikt.avvik].concat((b.avvik || []).filter((a) => a.id !== this.svikt.avvik.id));
+  }
+
+  /** Bildet til API-et: også før motoren har regnet første gang, sies det fra om styringen ikke virker. */
+  bildeUt() {
+    if (this.bilde) return this.bilde;
+    const b = { status: 'starter', soner: [] };
+    return this.svikt ? { ...b, vakt: this.svikt, forklaring: this.svikt.avvik.tekst, avvik: [this.svikt.avvik] } : b;
   }
 
   async hentVaer(naa) {
@@ -621,7 +797,7 @@ class MotorKobling {
       versjon: this.app.manifest.version, ms: naa,
       rom: rom.map(({ termostater, maalere, kontakter, tempkilde, ...resten }) => resten),
       // Data som mangler eller ikke kan stemme akkurat nå (se Motor._avvik).
-      avvik: (b.avvik || []).map((a) => ({ grad: a.grad, tittel: a.tittel, tekst: a.tekst, siden: a.siden })),
+      avvik: (this.svikt && !b.vakt ? [this.svikt.avvik] : []).concat(b.avvik || []).map((a) => ({ grad: a.grad, tittel: a.tittel, tekst: a.tekst, siden: a.siden })),
       motor: {
         aktiv: b.aktiv, skygge: b.skygge, status: b.status, forklaring: b.forklaring, ute: b.ute, vind: b.vind,
         utekilde, ute_lest: i.ute ? (b.ute_lest ?? null) : undefined, vindkilde: i.vind ? 'egen måler' : 'værvarsel',

@@ -35,7 +35,7 @@ module.exports = {
   },
 
   async motor({ homey }) {
-    return homey.app.motor.bilde || { status: 'starter', soner: [] };
+    return homey.app.motor.bildeUt();
   },
 
   /** Alt som trengs for å finne ut hvorfor et rom ikke læres: funn, enhetsdata og en rapport i klartekst. */

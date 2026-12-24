@@ -95,6 +95,18 @@ leser dem, virker som før — men innholdet er det som står i tabellen over.
 - Vannet ble ikke varmt til «Ferdig innen».
 - Appen har sluttet å styre og har slått releet på.
 
+## Når styringen i appen svikter
+
+Appen har en vakt for sin egen styring (`lib/motorvakt.js`). Har styringen feilet i fem minutter
+— eller ett kall til Homey ikke har kommet tilbake på ti — og det var appen som sist slo releet
+av, slår den releet på igjen, og sier fra i tidslinjen. Det gjelder også i skyggemodus, og også
+når releet ikke melder hva det står på (da bes det slå seg på, og appen sier at den ikke har
+sett om det virket). Lar ikke releet seg slå på, står det i varselet at du må gjøre det for hånd,
+og appen prøver igjen annethvert minutt.
+
+Dette dekker feil *i* appen mens appen fortsatt går. Det dekker ikke at appen eller Homey er
+borte — se under.
+
 ## Det appen ikke kan garantere
 
 **Homey går ned mens releet er av.** Stoppes appen på vanlig måte, slår den releet på først.

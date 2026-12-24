@@ -170,6 +170,7 @@ class HusKobling {
    * {kontekst, reservertKw, annetStyrtW, vaner}.
    */
   async tick(naa, enheter, motorstatus) {
+    this.sisteTick = naa;       // det nyeste ticket: et eldre som fortsatt henger, får ikke skrive (se _bryter)
     const innst = this.innstillinger();
     // Det motoren sist regnet ut sier om oppvarmingen til hjemkomst er i gang, og om rommene er varme.
     const rom = (this.app.motor.bilde && this.app.motor.bilde.soner) || [];
@@ -456,9 +457,53 @@ class HusKobling {
     }
   }
 
+  /**
+   * Styringen har ikke virket på flere minutter (se MotorKobling.nodregulering): et relé appen
+   * har slått av, slås på, så berederens egen termostat tar over. Gjelder også i skyggemodus —
+   * det er appens eget av-slag som ryddes opp — og også når releet ikke sier hva det står på:
+   * da bes det slå seg på, men ansvaret står til noen har sett at det virket (som ellers, se
+   * Bereder.bedtBlindt). Bruker bare innstillingene og releet, ikke noe et vanlig tick regner ut.
+   *
+   * @returns {Promise<'ingenting'|'sluppet'|'bedt'|'feilet'>} 'ingenting': appen hadde ikke slått det av
+   */
+  async slippVedSvikt(naa, fristMs = 10000) {
+    if (!this.bereder.konfigurert() || !this.bereder.m.slo_av_ms) return 'ingenting';
+    const kilde = this.innstillinger().vvb.bryter;
+    const kapId = (kilde && kilde.kap) || 'onoff';
+    const jobb = (async () => {
+      const api = await this.app.api();
+      const enhet = await api.devices.getDevice({ id: kilde.enhet });
+      const kap = enhet && enhet.capabilitiesObj && enhet.capabilitiesObj[kapId];
+      if (!kap) return 'feilet';
+      if (kap.value === true) return 'ingenting';       // noen har alt slått det på
+      if (kap.value === false) return (await this._slipp(enhet, kilde, naa, 'styringen virker ikke')) ? 'sluppet' : 'feilet';
+      let ok = false;
+      try {
+        await enhet.setCapabilityValue({ capabilityId: kapId, value: true });
+        ok = true;
+        this.app.log(`${enhet.name}: bedt om å slå seg på (styringen virker ikke) — releet svarer ikke, så det er ikke sett om det virket`);
+      } catch (feil) {
+        this.app.log(`Kunne ikke slå på ${enhet.name}: ${feil.message}`);
+      }
+      this.bereder.bedtBlindt(naa, ok);
+      this.lagre();
+      return ok ? 'bedt' : 'feilet';
+    })();
+    let tidtaker;
+    const frist = new Promise((ferdig) => { tidtaker = setTimeout(() => ferdig('feilet'), fristMs); });
+    try {
+      return await Promise.race([jobb.catch(() => 'feilet'), frist]);
+    } finally {
+      clearTimeout(tidtaker);
+    }
+  }
+
   async _bryter(enheter, kilde, paa, navn, naa, alltid = false) {
     const e = kilde && enheter[kilde.enhet];
     if (!e) return false;
+    // Et tick som hang så lenge at et nyere har tatt over (se app._motorTick), skal ikke
+    // sende det det regnet ut for lenge siden.
+    if (Number.isFinite(this.sisteTick) && naa < this.sisteTick) return false;
     // Skyggemodus gjelder alt appen styrer, ikke bare termostatene.
     const motor = this.app.motor.innstillinger();
     if (motor.skygge || !motor.aktiv) return false;

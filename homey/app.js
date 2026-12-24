@@ -14,6 +14,7 @@ const { prisnivaa } = require('./lib/prisnivaa');
 const dagslogg = require('./lib/dagslogg');
 const { Timeforbruk } = require('./lib/timeforbruk');
 const { MotorKobling } = require('./kobling/motor');
+const { Motorvakt } = require('./lib/motorvakt');
 const { HusKobling } = require('./kobling/hus');
 
 const TICK_MS = 60 * 1000;
@@ -50,6 +51,7 @@ module.exports = class KiEnergiApp extends Homey.App {
     this.bilde = null;
     this.motor = new MotorKobling(this);
     this.hus = new HusKobling(this);
+    this.vakt = new Motorvakt();   // feiler styringen i flere minutter, går appen over til nødregulering
 
     this._registrerFlow();
     this.homey.settings.on('set', (nokkel) => {
@@ -408,18 +410,96 @@ module.exports = class KiEnergiApp extends Homey.App {
     }
   }
 
-  /** Motoren har sin egen vakt: feiler den, regnes strømkalkulatoren videre. */
+  /**
+   * Motoren har sin egen vakt: feiler den, regnes strømkalkulatoren videre. Har den ikke virket
+   * på flere minutter, går appen over til nødregulering (se lib/motorvakt.js).
+   */
   async _motorTick(naa) {
-    if (this._motorKjorer) return;      // et tick som venter på Homey skal ikke få et nytt oppå seg
+    let hengtSiden = null;
+    if (this._motorKjorer) {
+      // Et tick som venter på Homey skal ikke få et nytt oppå seg. Men ett som aldri kommer
+      // tilbake, skal ikke stoppe styringen for godt: etter ti minutter regnes det som tapt.
+      // Kommer det likevel tilbake, avbrytes det (se `gjelder`).
+      if (!Motorvakt.henger(naa, this._motorStartet)) return;
+      hengtSiden = this._motorStartet;
+    }
     this._motorKjorer = true;
+    this._motorStartet = naa;
+    const runde = (this._motorRunde = (this._motorRunde || 0) + 1);
+    const gjelder = () => runde === this._motorRunde;
     try {
-      const b = await this.motor.tick(naa);
+      if (hengtSiden !== null) await this._motorSvikt(naa, 'Homey har ikke svart på ti minutter', hengtSiden);
+      if (!gjelder()) return;
+      const b = await this.motor.tick(naa, gjelder);
+      if (!gjelder()) return;
+      this._motorFrisk(naa);
       this._motorFlow(b);
       for (const enhet of this._enheter('energimotor')) {
         enhet.oppdater(b).catch((e) => this.error('Enhet:', e.message));
       }
+    } catch (e) {
+      // Et tick som er tatt over av et nyere, teller ikke: det nye avgjør hvordan det står til.
+      if (e && e.avbrutt) {
+        this.log('Et tick som hang, er avbrutt: et nyere har tatt over');
+        return;
+      }
+      if (gjelder()) await this._motorSvikt(naa, e && e.message ? e.message : String(e));
+      throw e;
     } finally {
-      this._motorKjorer = false;
+      if (gjelder()) this._motorKjorer = false;
+    }
+  }
+
+  /**
+   * Et tick feilet eller hang. Har det vart i flere minutter, kjøres nødreguleringen, og eieren
+   * får vite det. Kaster aldri: vakta skal ikke selv kunne velte ticket.
+   */
+  async _motorSvikt(naa, melding, hengtSiden = null) {
+    try {
+      const { nod, forste } = this.vakt.feilet(naa, melding, hengtSiden);
+      let tekst = null;
+      if (nod) {
+        let gjort = null;
+        try {
+          gjort = await this.motor.nodregulering(naa, forste);
+        } catch (e) {
+          this.log(`Nødreguleringen lot seg ikke gjennomføre: ${e && e.message ? e.message : e}`);
+        }
+        tekst = this.vakt.nodGjort(gjort);
+      }
+      if (!this.vakt.nod) return;
+      // Bildet de andre leser, sier at styringen ikke virker — hvert minutt, også når et tick kom
+      // langt nok til å lage et nytt bilde før det feilet.
+      this.motor.merkSvikt(this.vakt.bilde());
+      const b = this.motor.bilde;
+      if (b) for (const enhet of this._enheter('energimotor')) enhet.oppdater(b).catch(() => {});
+      if (tekst) {
+        this.log(`Styringen virker ikke: ${tekst}`);
+        this._si(tekst, 'styring_feiler');
+      }
+    } catch (e) {
+      this.log(`Vakta feilet: ${e && e.message ? e.message : e}`);
+    }
+  }
+
+  /** Et tick gikk bra. Kom styringen tilbake fra nødregulering, sies det. */
+  _motorFrisk(naa) {
+    const tilbake = this.vakt.gikkBra(naa);
+    this.motor.merkSvikt(null);
+    if (!tilbake) return;
+    this.log('Styringen virker igjen');
+    this._si('Styringen virker igjen. Rommene følger varmeplanen som før.', 'styring_virker');
+  }
+
+  /** Si fra i tidslinjen og til Flow-kortet «Et varsel ble sendt». */
+  _si(tekst, type) {
+    try {
+      const varsler = this.homey.notifications;
+      if (varsler && typeof varsler.createNotification === 'function') Promise.resolve(varsler.createNotification({ excerpt: `Strømstyrer: ${tekst}` })).catch(() => {});
+      const kort = this.utloser && this.utloser.varsel;
+      if (kort) Promise.resolve(kort.trigger({ tekst, type })).catch(() => {});
+    } catch (e) {
+      this.log(`Kunne ikke si fra: ${e && e.message ? e.message : e}`);
     }
   }
 

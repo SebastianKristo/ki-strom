@@ -138,6 +138,13 @@ termostat skal ligge over eller under rommets temperatur, for eksempel gulvvarme
 **Timer der huset bruker mye** får et påslag i planen: rommene varmes litt ekstra før middagstid og andre travle
 timer, så ovnene kan hvile når resten av huset trenger effekten.
 
+**Når styringen svikter.** Har styringen feilet i fem minutter, eller et kall til Homey ikke har kommet tilbake
+på ti, går appen over til nødregulering: hvert rom settes til programmets temperatur etter klokka (det du har
+overstyrt eller satt på pause, står), og en bereder appen selv har slått av, slås på. Det tas da ikke hensyn til
+timens grense, priser eller bortemodus, og elbillader, håndklevarmer og lys røres ikke. Du får ett varsel om hva
+som er gjort, og ett når styringen virker igjen; i mellomtiden står det øverst i oversikten. Nødreguleringen
+lever i appen: krasjer appen eller Homey, eller går strømmen, står termostatene på det de sist fikk.
+
 ## Slik lærer appen
 
 Hvert rom får sin egen modell av fysikken, lært av det som faktisk skjer:
@@ -366,6 +373,7 @@ bortemodus. Svarer ikke Homey, blir entitetene utilgjengelige og kommer tilbake 
 | Kapasitetstrinnet er for lavt, eller toppene mangler | Appen kjenner bare forbruket fra den ble installert. Legg inn månedens tre høyeste topper fra nettselskapet under *Strøm*. Trinnet vises som «(usikkert)» til det er gjort eller en ny måned har startet. Den første målte toppen kommer når en hel klokketime er målt. |
 | Berederen står på hele natta uten å trekke strøm | Vannet var alt varmt, eller releet måler ikke berederens effekt (vanlig når berederen går via en kontaktor). Uten målt strømtrekk kan ikke appen bekrefte at vannet er varmt; etter to netter får du et varsel. Oversikten viser når releet ble slått av og på, og hvorfor. |
 | Ingenting styres | Skyggemodus står på, eller Energimotor-enheten er slått av. |
+| Varsel om at «Styringen har ikke virket på … minutter» | Appen har gått over til nødregulering (se *Energimotoren*). Feilmeldingen står i parentes i varselet. Start appen på nytt; kommer varselet igjen, kjør **Diagnose** nederst på Oversikt og send rapporten med feilmeldingen. Når styringen virker, får du varselet «Styringen virker igjen». |
 | Et rom blir ikke lært | Kjør **Diagnose** nederst på Oversikt. Den leser termostatene, ovnene og målerne i Homey og sier hva som mangler: ingen effektmåling, en måler som ikke måler ovnen, en termostat som ikke svarer, eller varme appen ikke ser. Rapporten kan kopieres. |
 | Et rom følger bare programmet | Rommet er ikke lært ennå; det tar vanligvis et døgn. Uten effektmåling (W) på ovnene går det saktere. Oversikten viser hvor langt den er kommet. |
 | Appen holder en temperatur du ikke har bedt om («Manuell overstyring») | Settpunktet på termostaten ble endret av noe annet enn appen, og det holdes i tre timer. Faller termostaten tilbake til en verdi appen selv har brukt det siste døgnet, regnes det ikke som deg, og appen setter sin verdi igjen. Endrer termostatene seg ofte av seg selv (eget ukeprogram, en annen app eller automasjon), slå av programmet der — eller slå av «Hold det jeg setter på termostaten selv» under *Varme*. Lærte justeringer glemmes under rommet. |

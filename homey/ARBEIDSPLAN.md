@@ -37,7 +37,7 @@ Sist oppdatert: 2026-12-24.
 | 7 | Bekreftede funn fra granskerne | Ferdig og testet: B (`64d1e9a`, `00e14e8`), C (`e62f60c`), A (`648b1ad`), D (`05fb568`). Lading en del av timen (`c750658`, `62b22d8`) kom til underveis |
 | 8 | Scenariotester og simulering før/etter | `scripts/simuler-trinn.js` og `scripts/simuler-prognose.js` ferdig. De 40 scenarioene var skrevet og kjørt, men **gikk tapt** ved containerbyttet før de ble sendt inn. Bygges ikke på nytt før eieren har sagt ja |
 | 8b | Funn fra scenariotestene (F1–F10) | F4, F5, F7, F8 og F10 er rettet og testet (`43f790d`, `fe7f06b`, `2814648`, `e5d0b65`). F1, F2, F3, F6, F9 var rettet, men gikk tapt (se nederst), og bygges ikke på nytt før eieren har sagt ja |
-| 8c | Det som ikke avhenger av det tapte | Ferdig og testet: A1 (`104727b`), berederens frist ved klokkeskift (`a045686`), F11 validering av utemåler, vind og ovnseffekt |
+| 8c | Det som ikke avhenger av det tapte | Ferdig og testet: A1 (`104727b`), berederens frist ved klokkeskift (`a045686`), F11 validering av utemåler, vind og ovnseffekt (`4dc766e`), F12 vakt og nødregulering når styringen svikter |
 | 9 | Dokumentasjon, versjon 0.8.18, validering, push, sluttrapport | Versjon 0.8.18 satt og validert for publisering (`b79d0a6`). Sluttrapporten: `docs/RAPPORT.md` |
 
 ## Funn (P0 kritisk sikkerhet … P4 senere)
@@ -414,6 +414,7 @@ ikke etterprøves før simulatoren er bygget på nytt. Ingenting av det er målt
 | F9 (P2) | Appen skriver settpunktet til samme termostat fram og tilbake fra ett minutt til det neste, også om natten når bare ovnene den selv styrer slår av og på | Var rettet — tapt |
 | F10 (P2) | Skrur beboeren på termostaten innen tre minutter etter at appen selv endret settpunktet, oppfattes det ikke: appen skriver sin egen verdi tilbake uten å si fra | ☑ Rettet i `e5d0b65`: endringen huskes, det skrives ikke til termostaten imens, og den holdes når den har stått i tre minutter |
 | F11 (P2) | Egen utemåler, vindmåler og ovnenes effektmåling brukes rått. Funnet ved gjennomlesing etter containerbyttet, ikke av scenariotestene. Prøvd mot koden før: en utemåler som viser 85 °C (vanlig feilkode), ble brukt som 85 °C ute; vind 250 m/s ble brukt; én måling på 65 535 W fra en ovn regnet resten av huset til 0 kW og ble lært som ovnens effekt (65,5 kW). En utemåler med tomt batteri ble brukt med sin siste verdi så lenge Homey meldte den som tilgjengelig | ☑ Rettet: se avsnittet under |
+| F12 (P1) | Svikter styringen, blir huset stående slik den sist satte det, uten at noen får vite det. Funnet ved gjennomlesing etter containerbyttet. Prøvd mot koden før: motoren kaster hvert minutt i en time → stua blir stående senket (17 °C), badet på luftetemperatur (7 °C), berederen appen hadde slått av, blir stående av, og det kommer ingen melding. Ett kall til Homey som aldri kommer tilbake → ett tick på en time: styringen står til appen startes på nytt | ☑ Rettet. Se «Vakt og nødregulering» under |
 
 ### Avvik og validering av romtemperaturen — slik det er bygget (F4, F5, F7, F10)
 
@@ -466,6 +467,48 @@ Kode: `Motor._utetemp`, `_vind`, `_ovnseffekt` i `lib/motor.js`. Tester: `test/m
 - **Grenser.** At måleren står, kan bare slås fast mot et ferskt værvarsel. En måler i sola,
   eller en som viser jevnt feil, oppdages ikke — det lærte avviket mot varselet (høyst ±3 °C)
   tar noe av det. Tersklene er valgt, ikke målt.
+
+### Vakt og nødregulering — slik det er bygget (F12)
+
+Kode: `lib/motorvakt.js` (ren logikk), `KiEnergiApp._motorTick`/`_motorSvikt` i `app.js`,
+`MotorKobling.nodregulering` og `HusKobling.slippVedSvikt`. Tester: `test/motorvakt.test.js`
+(10) og `test/nodregulering.test.js` (13, gjennom `app.js` mot en etterlignet Homey; alle 13
+feiler mot koden før).
+
+- **Når:** styringen har feilet minst tre ganger på rad over fem minutter, eller ett tick har
+  ikke kommet tilbake fra Homey på ti. Et utfall på noen minutter rører ingenting: det som
+  slippes opp, er alt appen holder igjen for å holde timen, så terskelen er satt høyt med vilje.
+- **Rommene** (bare når appen styrer — ikke i skyggemodus eller med styringen slått av): hvert
+  rom settes til programmets temperatur etter klokka (dag/natt, «holdes varmt», «sjelden
+  brukt»). En overstyring eller et hold du har satt, gjelder til det går ut. Et rom på pause
+  røres ikke før pausen er over. Varmeplan, effektstyring, bortemodus og personer er **ikke**
+  med: det er det som kan være i ustand. Ugyldige lagrede verdier gir rommets dagtemperatur,
+  og 21 °C om heller ikke den kan stemme.
+- **Berederen:** har appen slått releet av, slås det på — også i skyggemodus. Et relé som ikke
+  sier hva det står på, bes slå seg på, og ansvaret står (samme regel som ellers,
+  `Bereder.bedtBlindt`).
+- **Elbillader, håndklevarmer og lys røres ikke.** Bilen kan altså bli stående og lade uten
+  effektstyring mens feilen varer.
+- **Mens feilen varer:** nødreguleringen kjøres igjen hvert kvarter (to minutter om noe ikke lot
+  seg gjøre), men skriver bare der målet har endret seg (programmet skiftet, en pause eller
+  overstyring gikk ut) eller forrige forsøk feilet. En termostat du skrur på selv, får stå.
+- **Det sies fra** én gang i tidslinjen og til Flow-kortet «Et varsel ble sendt» (typen
+  `styring_feiler`), med hva som faktisk er gjort — og én gang til hvis et forsøk som ikke gikk
+  helt, senere fullføres. `styring_virker` når et tick går bra igjen. I mellomtiden står det
+  som et kritisk avvik i oversikten, i diagnosen og i forklaringen på enheten og widgetene.
+- **Når styringen er tilbake,** leses termostatene inn på nytt: det nødreguleringen skrev, blir
+  ikke tatt for noe du har skrudd på selv.
+- **Et tick som henger:** etter ti minutter regnes det som tapt, og et nytt startes. Kommer det
+  gamle likevel tilbake, avbrytes det ved neste sjekkpunkt, og verken settpunkter eller releer
+  skrives fra det (`MotorKobling._skriv`, `HusKobling._bryter`).
+- **Feil i regnskapet etter at styringen er gjort** (driftstall, reservasjoner, meldinger)
+  logges, men teller ikke som at styringen har sviktet.
+- **Grenser — det dette ikke dekker.** Vakta lever i appen. Krasjer appen, stopper Homey, eller
+  går strømmen, kjøres ingenting av dette: da står termostatene på det de sist fikk, og et relé
+  som er slått av, forblir av til appen starter igjen. Derfor kreves fortsatt en sikring i selve
+  releet før appen får flytte berederens oppvarming (se `docs/BEREDER.md`). Feiler alt som
+  heter Homey-API, kan heller ikke nødreguleringen skrive — da sies det, og den prøver igjen.
+  Tersklene (fem minutter, ti minutter, et kvarter) er valgt, ikke målt.
 
 ### Omleggingen av fordelingen — slik den var bygget
 
@@ -571,3 +614,7 @@ testforutsetninger som ikke lenger holdt, og scenario 29, 35 og 36 var ikke unde
 | 2026-12-24 | Versjon 0.8.18: `npm run bygg`, `npm test`, publiseringsvalidering (`homey app validate --level publish`, Homey CLI 4.4.0) | 601 bestått, 0 feilet; godkjent for publisering (kjent advarsel om `homey:manager:api`) |
 | 2026-12-24 | `test/maaledata.test.js` mot koden før F11 | 0 bestått, 13 feilet. Prøvd direkte mot koden før: utemåler 85 °C → brukt som 85; vind 250 m/s → brukt; ovn 65 535 W → resten av huset 0 kW og ovnens effekt lært som 65,5 kW |
 | 2026-12-24 | `npm test` etter F11 | 614 bestått, 0 feilet. To eldre tester slo først ut på den nye regelen: den ene fordi tellingen ikke tok hensyn til opphold i målingene (rettet i koden), den andre fordi testens utemåler sto på nøyaktig samme verdi i et døgn (testen rettet) |
+| 2026-12-24 | `test/nodregulering.test.js` mot koden før F12 (`4dc766e`) | 0 bestått, 10 feilet (de ti som fantes da). De spør alle etter vakta, så tallet sier lite alene — se neste rad |
+| 2026-12-24 | Prøvd direkte, før og etter F12: motoren kaster hvert minutt i en time, med stua senket til 17 °C, badet på 7 °C og berederen slått av av appen | før: 17 °C, 7 °C, bereder av, 0 varsler. Etter: 19 °C (natt), 24 °C, bereder på, 1 varsel |
+| 2026-12-24 | Prøvd direkte, før og etter F12: ett kall til Homey kommer aldri tilbake | før: 1 tick på en time, rommene står som de sto, 0 varsler. Etter: 52 tick, rommene satt etter ti minutter, varsel om svikt og om at styringen virker igjen |
+| 2026-12-24 | `npm run bygg`, `npm test` og publiseringsvalidering etter F12 | 637 bestått, 0 feilet; godkjent for publisering (kjent advarsel om `homey:manager:api`). Under arbeidet feilet fire av de nye testene først fordi testene selv skrudde på termostaten — motoren leste det, riktig, som en manuell endring |
