@@ -51,9 +51,23 @@ test('forutsetningene for lastflytting: alle fire må være bekreftet', () => {
 
   // Bekreftelsene må være uttrykkelige: bare `true` og de to kjente valgene teller
   for (const v of ['true', 1, 'ja', null, undefined]) assert.deepEqual(mangler({ fastMontert: v }), ['fast'], `${v}`);
-  assert.deepEqual(mangler({ utfallSikring: 'godtatt' }), []);
   for (const v of ['ja', true, 'auto', '']) assert.deepEqual(mangler({ utfallSikring: v }), ['utfall'], `${v}`);
-  assert.match(vern.forutsetninger({ ...ALT, utfallSikring: 'godtatt' }).punkter[3].tekst, /godtatt av eieren/);
+});
+
+test('uten sikring i releet mot at Homey faller ut, flyttes ikke oppvarmingen — heller ikke om eieren godtar risikoen', () => {
+  // Oppdraget: en Homey-feil skal ikke kunne etterlate berederen avslått. Kan ikke maskinvaren
+  // garantere det, skal av/på-styringen ikke aktiveres. Det eneste som dekker det, er at releet
+  // slår seg på av seg selv.
+  assert.equal(vern.forutsetninger({ ...ALT, utfallSikring: 'auto_paa' }).ok, true);
+  for (const v of ['ingen', 'godtatt']) {
+    const f = vern.forutsetninger({ ...ALT, utfallSikring: v });
+    assert.equal(f.ok, false, `«${v}» gir ikke lov til å slå berederen av`);
+    assert.deepEqual(f.punkter.filter((p) => !p.ok).map((p) => p.id), ['utfall']);
+    assert.match(f.punkter[3].tekst, /Releet har ingen sikring mot at Homey faller ut\. Da flytter ikke appen oppvarmingen/);
+  }
+  // … og det er ikke det samme som «ikke avklart»: eieren har svart, og får vite hva svaret betyr
+  assert.match(vern.forutsetninger({ ...ALT, utfallSikring: null }).punkter[3].tekst, /ikke avklart/);
+  assert.equal(vern.UTFALL.GODTATT, undefined, 'det finnes ikke lenger et valg som heter «godtatt»');
 });
 
 test('releet må stå på: uten forutsetninger, ved feil, uten observert oppvarming og etter 36 timer', () => {
@@ -408,7 +422,7 @@ test('tilfeldige døgn: ingen av-kommando bryter reglene, uansett hva som skjer'
   let ticks = 0;
   for (let runde = 0; runde < 60; runde++) {
     const innst = {
-      termostatC: valg([75, 75, 75, 70, 65, null]), fastMontert: valg([true, true, true, false]), utfallSikring: valg(['auto_paa', 'godtatt', 'godtatt', null]),
+      termostatC: valg([75, 75, 75, 70, 65, null]), fastMontert: valg([true, true, true, false]), utfallSikring: valg(['auto_paa', 'auto_paa', 'ingen', 'godtatt', null]),
       effekt: valg([MAALER, MAALER, MAALER, null]), prisstyring: valg([true, true, true, false]), alltidPa: valg([false, false, false, true]),
       folgSpotpris: valg([true, false]), borteModus: valg(['paa', 'vindu', 'hvil']), fristSjekk: valg([true, false]),
     };

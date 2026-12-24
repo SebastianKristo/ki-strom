@@ -16,6 +16,9 @@ appen ikke kan garantere. Kildene står i [KILDER.md](KILDER.md).
 - **Termostaten skal ikke stilles ned for å spare strøm.** Folkehelseinstituttet anbefaler minst
   70 °C på berederens termostat. Appen ber deg aldri om å senke den, og gjør ingenting som
   forutsetter lavere temperatur.
+- **Det er ikke funnet noe offentlig råd som sier at en bereder kan stå av det meste av døgnet.**
+  Derfor står releet på som standard, og derfor må du selv slå på flyttingen av oppvarmingen
+  etter å ha lest hva den innebærer — se «Hva rådene dekker, og hva de ikke dekker».
 
 ## To måter appen kan stå på
 
@@ -23,20 +26,21 @@ appen ikke kan garantere. Kildene står i [KILDER.md](KILDER.md).
 Appen følger med: den ser når elementet trekker strøm, regner trekket med i timens effektgrense
 (og senker rom eller bil ved behov), og varsler om feil. Den slår aldri releet av.
 
-**2. Appen flytter oppvarmingen.** Releet er av store deler av døgnet, og slås på i vinduet
+**2. Appen flytter oppvarmingen.** Releet er av det meste av døgnet, og slås på i vinduet
 (standard kl. 22–05) eller i de billigste timene. Når termostaten har koblet ut, slås det av
 igjen. Dette sparer penger med spotpris, og det avlaster effekttoppene. Men berederen står da
-avslått i mange timer hver dag, og vannet kjøles noe ned mellom oppvarmingene.
+avslått i mange timer hver dag. Tappes tanken om morgenen, blir den ikke varmet opp igjen før i
+neste vindu, med mindre du overstyrer («Overstyr nå» slår releet på med en gang).
 
 Appen går bare over til måte 2 når eieren har bekreftet fire ting i innstillingene
 («Bereder, bil og lys» → «Før appen får slå berederen av»):
 
 | Forutsetning | Hvorfor |
 | --- | --- |
-| Termostaten på berederen står på minst 70 °C (les av og skriv inn) | FHIs råd. Daglig full oppvarming til 70 °C eller mer er det som gjør at noen timers nedkjøling er forsvarlig. Under 70 °C flytter ikke appen oppvarmingen. |
+| Termostaten på berederen står på minst 70 °C (les av og skriv inn) | Folkehelseinstituttets råd. Under 70 °C flytter ikke appen oppvarmingen. |
 | Releet er fast montert av elektriker og beregnet for berederens effekt | DSB fraråder smartplugger og løse adaptere til produkter som trekker mye strøm over lang tid, som varmtvannsberedere. Styringen skal være en del av den faste installasjonen. |
 | Releet måler effekt | Uten måling kan ikke appen se om berederen ble ferdig oppvarmet, eller om elementet er dødt. |
-| Det er avklart hva som skjer om Homey eller appen stopper mens releet er av | Se «Det appen ikke kan garantere». |
+| Releet slår seg på av seg selv om Homey eller appen faller ut | En Homey som krasjer eller mister strømmen, kan ikke slå noe på. Sikringen må ligge i releet. Uten den flytter ikke appen oppvarmingen — se «Det appen ikke kan garantere». |
 
 Mangler én av dem, står releet på. Trekkes en bekreftelse tilbake, eller byttes releet ut, slås
 releet på igjen med en gang. De to bekreftelsene som gjelder selve releet, følger ikke med over
@@ -45,6 +49,28 @@ til et nytt relé.
 Ved oppgradering fra en eldre versjon der appen alt flyttet oppvarmingen, går appen tilbake til
 måte 1 og sier fra én gang. Ingenting annet i oppsettet endres. Når de fire punktene er
 bekreftet, fortsetter den som før.
+
+## Hva rådene dekker, og hva de ikke dekker
+
+Dette er lest på sidene 24. desember 2026. Ordlyd og lenker står i [KILDER.md](KILDER.md).
+
+- **Folkehelseinstituttet**, til private hjem: termostaten på minst 70 °C, hold varmtvannet varmt
+  (minst 60 °C), og skyll tappepunktene jevnlig, særlig dusjer.
+- **En seniorrådgiver i Folkehelseinstituttet** sa til NRK i 2022 at det å slå berederen av «i
+  noen timer» ikke er nok til at legionella vokser, så lenge berederen holder rundt 70 °C store
+  deler av døgnet og raskt varmes opp igjen. Det er en uttalelse i en nyhetssak, ikke et råd fra
+  instituttet, og den handler om noen timer.
+- **Helsedirektoratets veileder** (januar 2026) gjelder virksomheter og eiendommer med interne
+  vannfordelingsnett, ikke private hjem. Den anbefaler at vannet i berederen jevnlig varmes til
+  minst 70 °C, og at vannet ut fra berederen ikke er under 55 °C i mer enn 20 minutter per dag.
+  Kapittelet om private hjem er tatt ut av veilederen og skal erstattes av en artikkel på
+  Helsenorge, som ikke er funnet.
+
+Måte 2 går lenger enn noe av dette dekker: releet er av det meste av døgnet, og appen måler ikke
+vanntemperaturen. Det appen gjør for å holde risikoen nede, er å kreve termostaten på minst
+70 °C, se til at tanken varmes helt opp hver natt, og la releet stå på så snart noe er uklart.
+Om det er nok for din bereder og din husstand, kan ikke appen avgjøre. Bor det eldre eller
+personer med svekket immunforsvar i huset, eller er du i tvil: la releet stå på (måte 1).
 
 ## Faste regler når appen flytter oppvarmingen
 
@@ -59,9 +85,11 @@ og hver av-kommando går gjennom det.
 - **En oppvarming avbrytes aldri.** Pris, effekt og klokka bestemmer når den starter, aldri når
   den slutter. Releet slås først av når elementet har trukket strøm og deretter stått uten i
   tolv minutter.
-- **Ferie og tomt hus stopper ingenting.** Berederen varmes som ellers. Folkehelseinstituttet
-  fraråder å la berederen stå avslått over lengre tid, for eksempel i ferier. Det som kunne vært
-  spart, er varmetapet fra en ubrukt tank — omkring én til to kilowattimer i døgnet.
+- **Ferie og tomt hus stopper ingenting.** Berederen varmes som ellers. Helsedirektoratet nevner
+  varmtvannstanker som holdes under 65–70 °C for å spare energi, som et sted legionella kan
+  trives, og råder til å varme anlegg som har stått ubrukt i over en uke, til over 70 °C før
+  bruk. Det som kunne vært spart, er varmetapet fra en ubrukt tank. Hvor stort det er for din
+  bereder, er ikke målt.
 - **Ingen av-kommando uten grunnlag.** Releet slås ikke av når forutsetningene ikke er bekreftet,
   når berederen har en feil, når effektmålingen mangler, når elementet trekker strøm, eller når
   det er mer enn 36 timer siden en bekreftet oppvarming.
@@ -119,10 +147,9 @@ appen. Det må løses i releet:
   Da er berederen aldri av lenger enn det, uansett hva som skjer med Homey.
 - Sett releet til å **stå på etter strømbrudd** («power-on state: on»).
 
-Har releet ingen av delene, kan du velge «Ingen sikring — jeg godtar at berederen da kan bli
-stående av». Da flytter appen oppvarmingen, men du har ingen sikring mot at en Homey som faller
-ut lar berederen stå av til du oppdager det. Appen har ingen måte å kontrollere at releet
-faktisk er stilt slik du oppgir.
+Kan ikke releet slå seg på av seg selv, velger du «Releet har ingen slik sikring». Da flytter
+ikke appen oppvarmingen: releet står på, og berederens egen termostat styrer. Appen har ingen
+måte å kontrollere at releet faktisk er stilt slik du oppgir.
 
 **Tallene du skriver inn.** Appen kan ikke lese av termostaten, og vet ikke om releet er fast
 montert. Den stoler på det du bekrefter.
@@ -130,15 +157,16 @@ montert. Den stoler på det du bekrefter.
 **Sikkerhetstermostat og element.** Kobler sikkerhetstermostaten ut, eller ryker elementet, ser
 appen bare at strømtrekket uteblir. Den varsler, men det kan ta opptil to døgn.
 
-**Skålding.** Vann på 70 °C eller mer skålder på sekunder. Byggeforskriften (TEK17 § 15-5 med
-veiledning) setter 55 °C som grense ved tappestedet i boliger. Det løses med blandeventil ved
-berederen eller termostatbatterier, og er en jobb for rørlegger. Appen kan ikke påvirke det, og
-det er ikke en grunn til å senke termostaten på berederen.
+**Skålding.** Varmt vann kan skålde. Helsedirektoratet skriver at faren er liten ved 60 °C ved
+kortvarig eksponering, men øker raskt ved høyere temperaturer. Byggeforskriften (TEK17 § 15-5
+med veiledning) setter 55 °C som grense ved tappestedet. Det løses med blandeventil ved
+berederen eller blandebatteri med temperatursperre, og er en jobb for rørlegger. Appen kan ikke
+påvirke det, og det er ikke en grunn til å senke termostaten på berederen.
 
 **Legionella i resten av anlegget.** Dusjslanger, dusjhoder, lite brukte kraner og blindrør er
-utenfor det appen kan se eller gjøre noe med. FHI anbefaler å skylle tappepunktene jevnlig,
-særlig dusjer. Har huset stått tomt i en uke eller mer, bør alle kraner skylles godt med varmt
-vann når dere kommer hjem.
+utenfor det appen kan se eller gjøre noe med. Folkehelseinstituttet anbefaler å skylle
+tappepunktene jevnlig, særlig dusjer — de er den vanligste smittekilden i norske hjem. Har huset
+stått tomt i en uke eller mer, bør alle kraner skylles godt med varmt vann når dere kommer hjem.
 
 ## Vedlikehold
 

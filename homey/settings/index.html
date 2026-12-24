@@ -540,7 +540,8 @@
 
     <div class="vern">
       <h3>Før appen får slå berederen av</h3>
-      <p class="hjelp">Å flytte oppvarmingen betyr at berederen står avslått store deler av døgnet. Det er bare forsvarlig når alt dette er på plass. Til da står releet på, og du taper ingenting annet enn selve flyttingen: effektgrensen holdes fortsatt, fordi appen regner med det berederen trekker.</p>
+      <p class="hjelp">Å flytte oppvarmingen betyr at berederen står avslått det meste av døgnet. Appen gjør det bare når alt under er på plass. Til da står releet på, og du taper ingenting annet enn selve flyttingen: effektgrensen holdes fortsatt, fordi appen regner med det berederen trekker.</p>
+      <p class="hjelp"><b>Vit dette før du velger.</b> Appen måler ikke vanntemperaturen. Når oppvarmingen flyttes, varmes tanken helt opp én gang i døgnet. Tappes den om morgenen, blir den ikke varmet opp igjen før i neste vindu, med mindre du overstyrer. Det er ikke funnet noe offentlig råd som sier at dette er trygt. Folkehelseinstituttet råder til termostat på minst 70 °C og til å holde varmtvannet varmt (minst 60 °C). En seniorrådgiver der sa til NRK i 2022 at det å slå berederen av «i noen timer» ikke er nok til at legionella vokser, så lenge den holder rundt 70 °C store deler av døgnet og raskt varmes opp igjen. Helsedirektoratets veileder (for virksomheter og eiendommer med interne vannfordelingsnett, ikke private hjem) anbefaler at vannet ut fra berederen ikke er under 55 °C i mer enn 20 minutter per dag. Appen kan ikke vise at noe av dette blir fulgt når den flytter oppvarmingen. Står releet på, varmer berederens egen termostat opp igjen med en gang.</p>
       <div class="rutenett">
         <div><label for="v_termostatC">Termostaten på berederen står på (°C)</label><input class="homey-form-input" id="v_termostatC" type="number" min="40" max="95" step="1" placeholder="les av på berederen" /></div>
         <div><label for="v_nominellKw">Berederens effekt (kW)</label><input class="homey-form-input" id="v_nominellKw" type="number" min="0.5" max="6" step="0.1" /></div>
@@ -555,9 +556,9 @@
         <select class="homey-form-select" id="v_utfallSikring">
           <option value="">Ikke avklart</option>
           <option value="auto_paa">Releet slår seg på av seg selv</option>
-          <option value="godtatt">Ingen sikring — jeg godtar at berederen da kan bli stående av</option>
+          <option value="ingen">Releet har ingen slik sikring</option>
         </select>
-        <p class="hjelp">Appen slår releet på når den stoppes på vanlig måte. Ved strømbrudd eller feil på Homey rekker den ikke det. Mange releer kan stilles til å slå seg på igjen selv etter en viss tid («auto på» / tidsbryter), og til å stå på etter strømbrudd. Det er den sikre løsningen. Velg bare det første når releet faktisk er stilt slik.</p>
+        <p class="hjelp">Appen slår releet på når den stoppes på vanlig måte. Ved strømbrudd eller feil på Homey rekker den ikke det, og da må releet klare seg selv. Mange releer kan stilles til å slå seg på igjen selv etter en viss tid («auto på» / tidsbryter), og til å stå på etter strømbrudd. Velg bare det første svaret når releet faktisk er stilt slik — appen kan ikke kontrollere det. Har releet ingen slik sikring, flytter ikke appen oppvarmingen: da står berederen på, og dens egen termostat styrer.</p>
       </div>
       <ul class="punkter" id="v_punkter"></ul>
       <p class="hjelp" id="v_byttet"></p>
@@ -573,7 +574,7 @@
         <option value="paa">Stå på hele tiden — termostaten i berederen styrer</option>
         <option value="vindu">Varm som ellers, i vinduet</option>
       </select>
-      <p class="hjelp">«Stå på hele tiden» gir varmt vann når dere kommer, og bruker bare strøm til å dekke varmetapet. Berederen slås ikke av i dagevis, heller ikke på ferie: Folkehelseinstituttet fraråder å la den stå avslått over lengre tid. Har huset stått tomt i en uke eller mer, bør kranene skylles godt når dere kommer hjem.</p>
+      <p class="hjelp">«Stå på hele tiden» gir varmt vann når dere kommer, og bruker bare strøm til å dekke varmetapet. Berederen slås ikke av i dagevis, heller ikke på ferie: Helsedirektoratet nevner varmtvannstanker som holdes under 65–70 °C for å spare energi, som et sted legionella kan trives. Har huset stått tomt i en uke eller mer, bør kranene skylles godt når dere kommer hjem.</p>
     </div>
     <div class="homey-form-group rad">
       <label class="homey-form-checkbox"><input class="homey-form-checkbox-input" type="checkbox" id="v_fristSjekk" /><span class="homey-form-checkbox-checkmark"></span><span class="homey-form-checkbox-text">Sørg for at vannet er varmt til «Ferdig innen»</span></label>

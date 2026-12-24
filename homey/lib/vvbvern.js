@@ -8,11 +8,14 @@
  * og hver av-kommando går gjennom `slippGjennom` før den sendes. Styringen i vvb.js foreslår;
  * vernet bestemmer.
  *
- * Grunnlaget (kilder og dato i docs/KILDER.md):
- *  - FHI: «Still termostaten på varmtvannsberederen til minst 70 °C.»
- *  - FHI rapport 2015:1: «Varmtvannsberederen bør ikke stå avslått over lengre tid, f.eks. i ferier.»
- *  - Helsedirektoratet: «Vannet i berederen bør jevnlig varmes opp til minst 70 °C …»
+ * Grunnlaget (kilder, ordlyd og dato i docs/KILDER.md):
+ *  - FHI: «Still termostaten på varmtvannsberederen til minst 70 °C.» og «Hold varmtvannet varmt
+ *    (minimum 60 grader)».
+ *  - Helsedirektoratet (for virksomheter): «Vannet i berederen bør jevnlig varmes opp til minst
+ *    70 °C …», og vannet ut fra berederen bør ikke være under 55 °C i mer enn 20 minutter per dag.
  *  - DSB: ikke smartplugg på bereder; styringen bør inngå i den faste installasjonen.
+ *  - Ingen av kildene sier at en bereder kan stå av det meste av døgnet. Derfor er lastflytting
+ *    noe eieren må slå på selv, etter å ha fått vite det.
  *
  * Appen måler ikke vanntemperatur. Den ser at elementet har trukket strøm, og at termostaten
  * deretter har koblet ut. Det er aldri mer enn «varmet til termostatens innstilling», og
@@ -41,12 +44,29 @@ const GRENSER = Object.freeze({
 
 const TILLIT = Object.freeze({ BEKREFTET: 'bekreftet', ANSLATT: 'anslatt', UKJENT: 'ukjent', FEIL: 'feil' });
 
-/** Hvordan berederen er sikret mot at Homey eller appen faller ut mens releet er av. */
-const UTFALL = Object.freeze({ AUTO_PAA: 'auto_paa', GODTATT: 'godtatt' });
+/**
+ * Hvordan berederen er sikret mot at Homey eller appen faller ut mens releet er av.
+ *
+ * Bare ett svar gir lov til å slå berederen av: at releet slår seg på av seg selv. En Homey som
+ * krasjer eller mister strømmen, kan ikke slå noe på, så sikringen må ligge i releet. «Ingen» er
+ * et svar eieren kan gi, men da flyttes ikke oppvarmingen. Under utviklingen fantes et valg der
+ * eieren godtok å stå uten sikring (lagret som «godtatt»). Det kom aldri ut i en utgitt versjon,
+ * men skulle det ligge lagret et sted, leses det som «ingen».
+ */
+const UTFALL = Object.freeze({ AUTO_PAA: 'auto_paa', INGEN: 'ingen' });
+const UTEN_SIKRING = new Set([UTFALL.INGEN, 'godtatt']);
+
+/** Svaret slik det lagres: «auto_paa», «ingen» eller null (ikke avklart). */
+function utfallssvar(verdi) {
+  if (verdi === UTFALL.AUTO_PAA) return UTFALL.AUTO_PAA;
+  return UTEN_SIKRING.has(verdi) ? UTFALL.INGEN : null;
+}
 
 /**
  * Er det bekreftet at lastflytting er forsvarlig for akkurat denne berederen?
  * Fire ting må være på plass. Tre av dem er noe bare eieren kan vite, og bekreftes i innstillingene.
+ * Den fjerde bekreftelsen kan ikke erstattes av at eieren tar risikoen selv: uten sikring i releet
+ * står berederen på.
  * @param {object} i innstillingene for berederen
  * @returns {{ok: boolean, punkter: Array<{id: string, ok: boolean, tekst: string}>, mangler: string[]}}
  */
@@ -78,9 +98,9 @@ function forutsetninger(i) {
     },
     {
       id: 'utfall',
-      ok: innst.utfallSikring === UTFALL.AUTO_PAA || innst.utfallSikring === UTFALL.GODTATT,
+      ok: innst.utfallSikring === UTFALL.AUTO_PAA,
       tekst: innst.utfallSikring === UTFALL.AUTO_PAA ? 'Releet slår seg på av seg selv om Homey faller ut.'
-        : innst.utfallSikring === UTFALL.GODTATT ? 'Ingen sikring mot at Homey faller ut mens berederen er av. Det er godtatt av eieren.'
+        : utfallssvar(innst.utfallSikring) === UTFALL.INGEN ? 'Releet har ingen sikring mot at Homey faller ut. Da flytter ikke appen oppvarmingen: stopper Homey mens releet er av, ville berederen blitt stående av.'
           : 'Det er ikke avklart hva som skjer om Homey eller appen stopper mens berederen er av.',
     },
   ];
@@ -145,4 +165,4 @@ function uvanligKort({ minutter, timerAv, ventetMin, varigheter }) {
   return minutter < Math.max(GRENSER.KORT_MIN, Math.min(GRENSER.KORT_MAKS, median * GRENSER.KORT_ANDEL));
 }
 
-module.exports = { GRENSER, TILLIT, UTFALL, forutsetninger, maaStaaPaa, slippGjennom, uvanligKort };
+module.exports = { GRENSER, TILLIT, UTFALL, utfallssvar, forutsetninger, maaStaaPaa, slippGjennom, uvanligKort };

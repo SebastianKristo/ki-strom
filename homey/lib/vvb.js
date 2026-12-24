@@ -51,7 +51,7 @@ const STANDARD = {
   // Forutsetningene for at appen får slå berederen av. Uten dem står releet på hele tiden.
   termostatC: null,             // det termostaten på berederen står på (FHI: minst 70 °C)
   fastMontert: false,           // releet er fast montert av elektriker og dimensjonert for berederen
-  utfallSikring: null,          // 'auto_paa' = releet slår seg på selv, 'godtatt' = ingen sikring, eieren godtar det
+  utfallSikring: null,          // 'auto_paa' = releet slår seg på selv, 'ingen' = ingen sikring (da flyttes ikke oppvarmingen)
   terskelW: 150,
   metningMinutter: 12,          // så lenge må elementet ha stått uten å trekke strøm før releet slås av
   maksMinUtenEffekt: 10,

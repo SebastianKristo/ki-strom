@@ -285,6 +285,18 @@ test('appen starter, leser måleren, fyller enheten og svarer på API-et', async
   // Eieren bekrefter forutsetningene. Tull og tomme verdier lagres som «ikke bekreftet».
   let lagret = await api.settHusinnstillinger({ homey, body: { vvb: { termostatC: 'varm', fastMontert: 'ja', utfallSikring: 'kanskje' } } });
   assert.deepEqual([lagret.vvb.termostatC, lagret.vvb.fastMontert, lagret.vvb.utfallSikring], [null, false, null]);
+  // «Releet har ingen slik sikring» er et svar, og lagres — men gir ikke lov til å slå berederen av.
+  // Det eldre valget «godtatt» (eieren tok risikoen selv) leses som det samme.
+  for (const svar of ['ingen', 'godtatt']) {
+    lagret = await api.settHusinnstillinger({ homey, body: { vvb: { termostatC: '75', fastMontert: true, utfallSikring: svar } } });
+    assert.deepEqual([lagret.vvb.termostatC, lagret.vvb.fastMontert, lagret.vvb.utfallSikring], [75, true, 'ingen'], svar);
+    await app._motorTick(Date.now());
+    const b = (await api.hus({ homey })).bereder;
+    assert.equal(b.lastflytting.aktiv, false, svar);
+    assert.equal(b.status, 'På — termostaten styrer', svar);
+    assert.ok(b.lastflytting.mangler.some((t) => /ingen sikring mot at Homey faller ut/.test(t)), svar);
+    assert.deepEqual(homey.skrevet.filter(([id]) => id === 'vvb'), [], 'releet røres ikke');
+  }
   lagret = await api.settHusinnstillinger({ homey, body: { vvb: { termostatC: '75', fastMontert: true, utfallSikring: 'auto_paa' } } });
   assert.deepEqual([lagret.vvb.termostatC, lagret.vvb.fastMontert, lagret.vvb.utfallSikring], [75, true, 'auto_paa']);
   assert.match(lagret.vvb.forutsetningerSatt, /^\d{4}-\d{2}-\d{2}T/);

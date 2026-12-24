@@ -2,6 +2,7 @@
 
 const { Hus, STANDARD: HUS_STANDARD } = require('../lib/hus');
 const { Bereder, STANDARD: VVB_STANDARD } = require('../lib/vvb');
+const vvbvern = require('../lib/vvbvern');
 const { Vaner } = require('../lib/vaner');
 const hk = require('../lib/hanklevarmer');
 const { Lading, STANDARD: LADING_STANDARD } = require('../lib/lading');
@@ -37,15 +38,14 @@ function varighet(verdi, standard, lavest, hoyest, hva) {
 }
 
 const VARSLES = new Set(['borte_paa', 'kom_hjem', 'kom_ikke', 'ikke_klar', 'feil', 'bereder_av']);
-const UTFALLSVALG = new Set(['auto_paa', 'godtatt']);
 
-/** Forutsetningene for lastflytting lagres som det de er: et tall, et ja og ett av to valg. */
+/** Forutsetningene for lastflytting lagres som det de er: et tall, et ja og ett av to svar. */
 function ryddVvb(vvb, forrige) {
   const v = { ...vvb };
   const t = v.termostatC === null || v.termostatC === undefined || v.termostatC === '' ? NaN : Number(v.termostatC);
   v.termostatC = Number.isFinite(t) && t > 0 ? Math.round(t) : null;
   v.fastMontert = v.fastMontert === true;
-  v.utfallSikring = UTFALLSVALG.has(v.utfallSikring) ? v.utfallSikring : null;
+  v.utfallSikring = vvbvern.utfallssvar(v.utfallSikring);
   // To av bekreftelsene gjelder releet selv. Byttes releet, følger de ikke med over til det nye:
   // de må bekreftes på nytt, og til da står det nye releet på.
   const gammelt = forrige && forrige.bryter && forrige.bryter.enhet;
@@ -83,9 +83,12 @@ class HusKobling {
 
   innstillinger() {
     const lagret = this.homey.settings.get('hus') || {};
+    const vvb = { ...VVB_STANDARD, ...(lagret.vvb || {}) };
+    // Et svar fra en utviklingsversjon («godtatt») leses som det det betyr nå: releet har ingen sikring.
+    vvb.utfallSikring = vvbvern.utfallssvar(vvb.utfallSikring);
     return {
       ...HUS_STANDARD, ...lagret,
-      vvb: { ...VVB_STANDARD, ...(lagret.vvb || {}) },
+      vvb,
       hanklevarmer: { ...hk.STANDARD, ...(lagret.hanklevarmer || {}) },
       lading: { ...LADING_STANDARD, ...(lagret.lading || {}) },
       lys: Array.isArray(lagret.lys) ? lagret.lys : [],

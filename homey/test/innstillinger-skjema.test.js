@@ -999,6 +999,36 @@ test('«Lad en del av timen» er av til den slås på, lagres med ladingen og ka
   utenFeil(s2);
 });
 
+test('bereder: «Releet har ingen slik sikring» kan velges og lagres, men da flyttes ikke oppvarmingen', async () => {
+  const b = await startApp(fulltHus(), kal.osloTilUtc(2026, 12, 18, 8, 0));
+  const s = await aapneSiden(b);
+  s.fane('enheter');
+  const valg = s.el('v_utfallSikring');
+  assert.deepEqual(valg.querySelectorAll('option').map((o) => o.getAttribute('value')), ['', 'auto_paa', 'ingen'], 'det går ikke an å «godta» risikoen');
+  assert.equal(valg.value, 'auto_paa');
+  assert.equal(b.app.hus.bereder.lastflytting().ok, true);
+  const foer = kopi(b.lager.hus);
+  s.skriv(valg, 'ingen');
+  await s.trykk('lagreHus2');
+  assert.equal(s.melding(), 'Lagret ✓');
+  const ventet = kopi(foer);
+  ventet.vvb.utfallSikring = 'ingen';
+  assert.deepEqual(forskjeller(ventet, kopi(b.lager.hus)).filter((f) => !/forutsetningerSatt/.test(f)), [], 'ingenting annet er endret');
+  assert.equal(b.app.hus.bereder.lastflytting().ok, false, 'appen får ikke slå berederen av');
+  // Siden henter husets tilstand på nytt to sekunder etter lagringen: da står grunnen i sjekklista.
+  s.tidere.filter((t) => t.ms === 2000).pop().f();
+  await s.ro();
+  assert.match(s.el('v_punkter').textContent, /Releet har ingen sikring mot at Homey faller ut\. Da flytter ikke appen oppvarmingen/);
+  // Et svar lagret av en eldre versjon («godtatt») vises som det det betyr nå.
+  b.lager.hus.vvb.utfallSikring = 'godtatt';
+  const s2 = await aapneSiden(b);
+  s2.fane('enheter');
+  assert.equal(s2.el('v_utfallSikring').value, 'ingen');
+  assert.equal(b.app.hus.innstillinger().vvb.utfallSikring, 'ingen');
+  utenFeil(s);
+  utenFeil(s2);
+});
+
 const RAAD = () => [
   { id: 'trinn_bil_venter', viktig: true, tittel: 'Bilen får ikke plass til å lade', tekst: 'Bilen har stått under minstenivået i 6 timer denne måneden uten å få lade, fordi timen var full. Skal bilen alltid få lade til minstenivået, kan du sette «Hold snittet under» til 10 kW (165 kr mer i måneden).', forslag: { maalTrinnKw: 10 } },
   { id: 'trinn_absolutt_lav', viktig: false, tittel: 'Den absolutte grensen er lavere enn trinnet tåler', tekst: 'Tåler hovedsikringen det, kan «Absolutt grense per time» økes. Appen kjenner ikke hovedsikringen din, så det må du vurdere selv.', forslag: null },
