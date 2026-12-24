@@ -13,6 +13,7 @@
 
 const SATSER_GJELDER_AAR = 2026;
 
+// «tiltakssone» er navnet sonen hadde; fra 2027 heter den innsatssonen i loven. Nøkkelen står som den er.
 const AVGIFTSSONE = { STANDARD: 'standard', NORD_NORGE: 'nord_norge', TILTAKSSONE: 'tiltakssone' };
 const BOLIGTYPE = { BOLIG: 'bolig', FRITIDSBOLIG: 'fritidsbolig', FRITIDSBOLIG_FAST: 'fritidsbolig_fast' };
 
@@ -59,13 +60,15 @@ const stromstottePerKwh = (spotInklMva, terskel) => (spotInklMva <= terskel ? 0 
 // føres opp først når satsene er vedtatt; til da regnes det videre med siste kjente år, og
 // `…Kjent` sier at satsen ikke er bekreftet for året.
 //
-// `forelopig` betyr at tallet er det beste som er kjent, men ikke bekreftet vedtatt: appen
-// regner med det og sier fra. Når vedtaket er lest, fjernes merket (og tallet rettes om nødvendig).
+// `forelopig` (en setning i klartekst) settes på et år der tallet er det beste som er kjent, men
+// ikke bekreftet vedtatt: appen regner med det og sier fra. Når vedtaket er lest, fjernes merket
+// (og tallet rettes om nødvendig). Ingen av årene under er foreløpige nå.
 const NASJONALE_AVGIFTER_PER_AAR = {
   2026: { forbruksavgift: FORBRUKSAVGIFT, enova: ENOVA_AVGIFT, mva: MVA_SATS },
-  // 2027: 7,32 øre/kWh er regjeringens forslag (Prop. 1 LS (2026–2027)). Budsjettavtalen endret
-  // ikke elavgiften så langt kildene viser, men Stortingets vedtak er ikke lest (sjekket 18.12.2026).
-  2027: { forbruksavgift: 0.0732, enova: ENOVA_AVGIFT, mva: MVA_SATS, forelopig: 'elavgiften for 2027 (7,32 øre/kWh) er regjeringens forslag — Stortingets vedtak er ikke bekreftet' },
+  // 2027: Stortingsvedtak 14. desember 2026 om avgift på elektrisk kraft for 2027
+  // (FOR-2026-12-14-2941) § 2: 7,32 øre per kWh. Lest på Lovdata 24.12.2026. Fritaket for
+  // husholdninger i innsatssonen (før: tiltakssonen) står i særavgiftsloven § 17-4.
+  2027: { forbruksavgift: 0.0732, enova: ENOVA_AVGIFT, mva: MVA_SATS },
 };
 // Strømstønadsforskriften: 79 øre fra 1. januar 2027 (forskrift 15. desember 2026 nr. 2909).
 const STROMSTOTTE_TERSKEL_EKS_MVA_PER_AAR = { 2025: 0.75, 2026: STROMSTOTTE_TERSKEL_EKS_MVA, 2027: 0.79 };
@@ -122,5 +125,5 @@ module.exports = {
   FORBRUKSAVGIFT, ENOVA_AVGIFT, MVA_SATS, STROMSTOTTE_RATE,
   mvaSats, forbruksavgift, avgifterInklMva, energileddInklMva,
   stromstotteTerskel, stromstotteMaksKwh, norgesprisInklMva, norgesprisMaksKwh,
-  stromstottePerKwh, avgiftssoneFor, satserVed, naermesteAar,
+  stromstottePerKwh, avgiftssoneFor, satserVed, naermesteAar, NASJONALE_AVGIFTER_PER_AAR,
 };

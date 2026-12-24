@@ -26,16 +26,26 @@ test('2026 og 2027 har hver sine satser, og skiftet går ved nyttår', () => {
   assert.deepEqual([jan.avgifterKjent, jan.stromstotteKjent, jan.norgesprisKjent], [true, true, true]);
 });
 
-test('elavgiften for 2027 er merket som foreløpig til Stortingets vedtak er bekreftet', () => {
+test('elavgiften for 2027 er vedtatt (7,32 øre) og ikke lenger merket som foreløpig', () => {
+  // Stortingsvedtak 14. desember 2026 om avgift på elektrisk kraft for 2027 § 2 (Lovdata, lest 24.12.2026).
   const jan = avg.satserVed('standard', '2027-03-01');
-  assert.match(jan.avgifterForelopig, /regjeringens forslag/);
-  assert.match(jan.avgifterForelopig, /7,32 øre/);
-  assert.match(jan.avgifterForelopig, /ikke bekreftet/);
-  // Forbeholdet gjelder avgiften, ikke Norgespris og strømstøtte, som er fastsatt i forskrift
+  naer(jan.forbruksavgift, 0.0732, 'elavgift 2027');
+  assert.equal(jan.avgifterForelopig, null);
   assert.equal(avg.satserVed('standard', '2026-06-01').avgifterForelopig, null);
 });
 
-test('2027 i Nord-Norge og tiltakssonen: uten merverdiavgift, og uten elavgift i tiltakssonen', () => {
+test('en sats som bare er foreslått, kan merkes: forbeholdet følger satsen for det året, og bare det', (t) => {
+  const tabell = avg.NASJONALE_AVGIFTER_PER_AAR;
+  t.after(() => { delete tabell[2028]; });
+  tabell[2028] = { ...tabell[2027], forbruksavgift: 0.075, forelopig: 'elavgiften for 2028 (7,50 øre/kWh) er regjeringens forslag — Stortingets vedtak er ikke bekreftet' };
+  const s = avg.satserVed('standard', '2028-02-01');
+  assert.match(s.avgifterForelopig, /regjeringens forslag/);
+  assert.equal(s.avgifterKjent, true);
+  naer(s.forbruksavgift, 0.075, 'det foreslåtte tallet brukes');
+  assert.equal(avg.satserVed('standard', '2027-12-31').avgifterForelopig, null, 'året før er ikke berørt');
+});
+
+test('2027 i Nord-Norge og innsatssonen (før: tiltakssonen): uten merverdiavgift, og uten elavgift i innsatssonen', () => {
   const nord = avg.satserVed('nord_norge', '2027-02-01');
   naer(nord.norgesprisInklMva, 0.45, 'Norgespris uten mva');
   naer(nord.stromstotteTerskel, 0.79, 'terskel uten mva');

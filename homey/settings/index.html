@@ -391,7 +391,7 @@
     <div class="homey-form-group rad">
       <label class="homey-form-label" for="m_ute">Utetemperatur</label>
       <select class="homey-form-select" id="m_ute"></select>
-      <p class="hjelp">Uten sensor brukes værvarselet fra Yr.</p>
+      <p class="hjelp">Uten sensor brukes værvarselet. Værdata: basert på data fra Meteorologisk institutt (MET Norway), lisens CC BY 4.0.</p>
     </div>
     <div class="homey-form-group rad">
       <label class="homey-form-label" for="m_vind">Vindmåler</label>
@@ -1108,14 +1108,14 @@
       const m = lastet.varme;
       const liste = data('temperatursensorer');
       if (!m || !liste) return;
-      fyll(el('m_ute'), liste.map((x) => ({ id: x.id, navn: `${x.navn} (${x.verdi ?? '–'} °C)` })), m.ute && m.ute.enhet, 'Værvarsel fra Yr');
+      fyll(el('m_ute'), liste.map((x) => ({ id: x.id, navn: `${x.navn} (${x.verdi ?? '–'} °C)` })), m.ute && m.ute.enhet, 'Værvarsel fra Meteorologisk institutt');
       merk(el('m_ute'));
     }
 
     function visVind() {
       const m = lastet.varme;
       if (!m || !data('alleenheter')) return;
-      fyll(el('m_vind'), alle.filter((e) => e.kap.some((k) => k.id === 'measure_wind_strength')).map((e) => ({ id: e.id, navn: e.navn })), m.vind && m.vind.enhet, 'Værvarsel fra Yr');
+      fyll(el('m_vind'), alle.filter((e) => e.kap.some((k) => k.id === 'measure_wind_strength')).map((e) => ({ id: e.id, navn: e.navn })), m.vind && m.vind.enhet, 'Værvarsel fra Meteorologisk institutt');
       merk(el('m_vind'));
     }
 

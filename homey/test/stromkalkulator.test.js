@@ -340,7 +340,7 @@ test('BKK bytter tariff 1. januar 2027: sats, dagvindu og fastledd følger forbr
   assert.equal(k.satser(onsdag).dag, true);
   naerT(k.satser(onsdag).energileddInklMva, (0.2877 + 0.0713 + 0.01) * 1.25, 1e-9);
   // Januar 2027: dag er 08–20, energiledd 39,68 øre dag og 15,68 natt. Elavgiften følger også
-  // forbrukets dato: 7,32 øre i 2027 (foreløpig sats, se docs/KILDER.md) mot 7,13 øre i 2026.
+  // forbrukets dato: 7,32 øre i 2027 (Stortingets vedtak, se docs/KILDER.md) mot 7,13 øre i 2026.
   assert.equal(k.satser(mandag(7)).dag, false);
   assert.equal(k.satser(mandag(12)).dag, true);
   assert.equal(k.satser(mandag(20)).dag, false);
@@ -397,9 +397,9 @@ test('Norgespris gjelder ut 2026; for 2027 må avtalen registreres, og da gjelde
   naerT(s.maaned.stromstotte_kr, 2 * (1.2 * 1.25 - 0.79 * 1.25) * 0.9, 0.01, 'strømstøtte');
   assert.equal(s.pris.stromstotte_sats_kjent, true);
   assert.equal(s.pris.avgifter_sats_kjent, true);
-  assert.equal(s.pris.avgifter_sats_forelopig, true);
+  assert.equal(s.pris.avgifter_sats_forelopig, false, 'elavgiften for 2027 er vedtatt');
   assert.ok(s.merknader.some((m) => m.includes('Norgespris må bestilles på nytt for 2027')));
-  assert.ok(s.merknader.some((m) => /elavgiften for 2027 .*regjeringens forslag/.test(m)), 'forbeholdet om elavgiften vises');
+  assert.ok(!s.merknader.some((m) => /elavgiften/.test(m)), 'ingen forbehold om elavgiften');
   assert.ok(!s.merknader.some((m) => m.includes('avgiftene for 2027') || m.includes('strømstøtteterskelen for 2027')), 'de offentlige satsene for 2027 er lagt inn');
   assert.ok(s.merknader.some((m) => m.includes('nettleien for 2027 er ikke lagt inn ennå')), 'Elvias nettleie for 2027 er ikke i katalogen: det sies fra om');
   // Avtale registrert fra 10. januar: gjelder fra da, med 45 øre + mva
@@ -424,6 +424,24 @@ test('Norgespris gjelder ut 2026; for 2027 må avtalen registreres, og da gjelde
   // En avtale datert i feil år gjelder ikke
   k.settInnstillinger({ nettselskap: 'elvia', norgesprisAvtaler: { 2027: '2026-12-01' } });
   assert.equal(k.satser(tiende).harNorgespris, false);
+});
+
+test('en avgiftssats som bare er foreslått, vises som forbehold i oversikten og i prisfeltet', (t) => {
+  const tabell = require('../lib/avgifter').NASJONALE_AVGIFTER_PER_AAR;
+  const forbehold = 'elavgiften for 2028 (7,50 øre/kWh) er regjeringens forslag — Stortingets vedtak er ikke bekreftet';
+  t.after(() => { delete tabell[2028]; });
+  tabell[2028] = { ...tabell[2027], forbruksavgift: 0.075, forelopig: forbehold };
+  const k = new Stromkalkulator({}, { nettselskap: 'elvia' }, tariffer);
+  const spot = new Spotpriser();
+  const nyttaar = kal.osloTilUtc(2028, 1, 1, 0);
+  for (let n = -2; n < 48; n++) spot.leggTil([{ start: nyttaar + n * 3600000, slutt: nyttaar + (n + 1) * 3600000, pris: 0.6 }]);
+  k.energi(nyttaar, 9000, spot);
+  k.energi(nyttaar + 3600000, 9002, spot);
+  const s = k.snapshot(nyttaar + 3600000 + 60000, spot);
+  assert.equal(s.pris.avgifter_sats_kjent, true);
+  assert.equal(s.pris.avgifter_sats_forelopig, true);
+  assert.ok(s.merknader.includes(forbehold), 'forbeholdet står i klartekst');
+  naerT(k.satser(nyttaar + 3600000).avgifterInklMva, (0.075 + 0.01) * 1.25, 1e-9, 'det foreslåtte tallet brukes');
 });
 
 test('et år uten vedtatt Norgespris-sats: beløpene er ukjente, aldri regnet med fjorårets', () => {

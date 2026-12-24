@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Værvarsel fra Yr / MET Norway (locationforecast 2.0, compact).
+ * Værvarsel fra Meteorologisk institutt (MET Norway), locationforecast 2.0, compact.
  *
  *   GET https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=59.91&lon=10.75
  *

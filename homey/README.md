@@ -67,7 +67,9 @@ homey app install         # eller: homey app run  (viser loggen direkte)
 3. **La den gå i skyggemodus noen døgn.** Se på forklaringene på Energimotor-enheten og i widgeten.
 4. **Slå av skyggemodus** når forslagene ser fornuftige ut.
 
-Spotprisene hentes av appen selv fra hvakosterstrommen.no for nettselskapets prisområde, og værvarselet fra Yr.
+Spotprisene hentes av appen selv fra hvakosterstrommen.no for nettselskapets prisområde, og værvarselet fra
+Meteorologisk institutt (api.met.no). Værdataene er basert på data fra Meteorologisk institutt (MET Norway),
+lisensiert under NLOD 2.0 og CC BY 4.0; appen justerer varselet med et avvik den lærer for stedet.
 
 ## Skyggemodus
 
@@ -94,13 +96,16 @@ av Fredrik Lindseth (MIT). Tariffene for 76 nettselskap (`lib/tariffer.json`) og
   hver — en antakelse, som i Strømkalkulator.
 - **Energiledd:** dag er hverdager 06–22 utenom helligdager, ellers natt/helg, hvis ikke tariffen sier noe annet.
   Noen nettselskap bruker bare klokkeslett, og noen har sommer- og vinterpriser.
-- **Avgifter:** forbruksavgift 7,13 øre, Enova 1,00 øre, mva 25 % (0 % i Nord-Norge, ingen forbruksavgift i
-  tiltakssonen) for 2026. Satsene følger forbrukets dato. For et år der satsene ikke er lagt inn ennå, regnes det
-  videre med siste kjente, og oversikten sier fra.
-- **Strømstøtte:** 90 % av spotpris over 96,25 øre/kWh inkl. mva (2026), inntil 5000 kWh per måned. Ikke for ren fritidsbolig.
-- **Norgespris:** 50 øre/kWh (40 i nord), inntil 5000 kWh per måned (1000 for fritidsbolig), spotpris over taket.
-  Første periode gjelder ut 2026. Fra 2027 bestilles Norgespris for ett år om gangen: registrer avtalens startdato
-  under *Strøm*. Uten avtale regnes det strømstøtte fra nyttår, og til satsen for året er vedtatt vises beløpene som ukjente.
+- **Avgifter:** forbruksavgift 7,13 øre i 2026 og 7,32 øre i 2027, Enova 1,00 øre, mva 25 % (0 % i Nord-Norge,
+  ingen forbruksavgift for husholdninger i innsatssonen i Finnmark og Nord-Troms, som før het tiltakssonen).
+  Satsene følger forbrukets dato. For et år der satsene ikke er lagt inn ennå, regnes det videre med siste
+  kjente, og oversikten sier fra.
+- **Strømstøtte:** 90 % av spotpris over 96,25 øre/kWh inkl. mva i 2026 og 98,75 øre i 2027 (77 og 79 øre uten
+  mva), inntil 5000 kWh per måned. Ikke for ren fritidsbolig.
+- **Norgespris:** 50 øre/kWh i 2026 (40 i nord) og 56,25 øre i 2027 (45 i nord), inntil 5000 kWh per måned (1000
+  for fritidsbolig), spotpris over taket. Første periode gjelder ut 2026. Fra 2027 bestilles Norgespris for ett år
+  om gangen: registrer avtalens startdato under *Strøm* (en bestilling til og med 20. januar gjelder fra
+  1. januar). Uten avtale regnes det strømstøtte fra nyttår, og til satsen for året er vedtatt vises beløpene som ukjente.
 - **Kostnad:** hvert intervall prises med sin egen spotpris og tariff. Kapasitetsleddet påløper jevnt over måneden.
 - **Estimert månedskostnad:** bokført beløp delt på forløpt del av måneden, målt i timer. De første seks timene av
   måneden regnes som seks, så én times forbruk ikke ganges opp til en hel måned.
@@ -123,7 +128,7 @@ Hvert minutt:
    noen grader, og de slippes ett om gangen når det er rom igjen. Prioritet 1 senkes aldri.
 
 **Varmeplanen** regner for hvert lærte rom den billigste måten å holde komforten på de neste 36 timene,
-med rommets egen kurve (hvor fort det varmes og kjøles), værvarselet fra Yr og prisen time for time
+med rommets egen kurve (hvor fort det varmes og kjøles), værvarselet fra Meteorologisk institutt og prisen time for time
 (kraft etter strømstøtte eller Norgespris, pluss energiledd). Det gir nattsenking bare når den lønner seg,
 forvarming i billige timer, og start i tide før dagen begynner — tidligere jo kaldere det er.
 
@@ -227,10 +232,13 @@ så du kan sende den som push til en bestemt person eller lese den opp på en h�
 trekker, så effektgrensen holdes. Tryggeste tilstand for en bereder er PÅ, og alt som er usikkert, ender der.
 
 - **Flytte oppvarmingen.** Appen kan i stedet varme berederen i vinduet (standard 22–05) eller i de billigste
-  timene, og slå den av når termostaten har koblet ut. Da står berederen avslått store deler av døgnet, og det
-  gjør appen bare når du har bekreftet fire ting under «Bereder, bil og lys»: at termostaten står på minst
-  70 °C, at releet er fast montert av elektriker, at releet måler effekt, og hva som skjer om Homey eller appen
-  stopper mens berederen er av. Bakgrunnen og kildene står i [docs/BEREDER.md](docs/BEREDER.md).
+  timene, og slå den av når termostaten har koblet ut. Da står berederen avslått det meste av døgnet, og det
+  gjør appen bare når fire ting er på plass under «Bereder, bil og lys»: at termostaten står på minst 70 °C,
+  at releet er fast montert av elektriker, at releet måler effekt, og at releet slår seg på av seg selv om Homey
+  eller appen stopper mens berederen er av. Har releet ingen slik sikring, flytter ikke appen oppvarmingen.
+  Det er ikke funnet noe offentlig råd som sier at en bereder trygt kan stå av det meste av døgnet, og appen
+  måler ikke vanntemperaturen. Les [docs/BEREDER.md](docs/BEREDER.md) før du slår dette på: der står hva rådene
+  dekker, og hva de ikke dekker.
 - **Faste regler.** Når appen flytter oppvarmingen, varmes berederen helt opp én gang i døgnet. Har ikke appen
   sett termostaten koble ut på 36 timer, blir releet stående på til det skjer — uansett pris, effekt, bortemodus
   og ferie. Hver av-kommando går gjennom et eget vern (`lib/vvbvern.js`) som ikke kan stilles, og som ingenting
@@ -240,7 +248,8 @@ trekker, så effektgrensen holdes. Tryggeste tilstand for en bereder er PÅ, og 
   strømbrudd eller feil på Homey rekker den ikke det; derfor spør appen om releet slår seg på av seg selv.
 - **Tomt hus.** Når huset er i bortemodus, står berederen på hele tiden, og dens egen termostat holder vannet varmt
   til dere kommer. Den bruker da bare strøm til å dekke varmetapet. Du kan i stedet velge «som ellers». På ferie
-  varmes den som ellers: Folkehelseinstituttet fraråder å la berederen stå avslått over lengre tid.
+  varmes den som ellers: Helsedirektoratet nevner tanker som holdes under 65–70 °C for å spare energi, som et
+  sted legionella kan trives.
 
 - **Overstyring.** Brukt opp varmtvannet? Overstyr berederen så den slås på med en gang og står på i et antall
   timer (for eksempel 10 eller 12) eller til et klokkeslett (for eksempel kl. 06:00). Da gjelder verken pris,

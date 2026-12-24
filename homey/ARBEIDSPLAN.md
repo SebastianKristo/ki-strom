@@ -19,16 +19,17 @@ Sist oppdatert: 2026-12-24.
 - Læring endrer aldri sikkerhetsgrenser. Alle kommandoer til fysisk utstyr går gjennom et eget,
   deterministisk vern.
 - Det som påstås i rapporten skal være kjørt. Simulerte tall merkes som simulerte.
-- Direkte henting av fhi.no, helsedirektoratet.no, nve.no, regjeringen.no, lovdata.no og api.met.no
-  er sperret av nettverksreglene i utviklingsmiljøet. Kildene er lest gjennom nettsøk; se
-  `docs/KILDER.md` for hva som er bekreftet og hvordan.
+- Kildene: fram til 24. desember var direkte henting av fhi.no, helsedirektoratet.no, lovdata.no og
+  api.met.no sperret i utviklingsmiljøet, og alt ble lest gjennom nettsøk. Den nye containeren
+  slipper dem gjennom, og alt er lest på nytt på sidene selv 24. desember. Bare regjeringen.no
+  avviser fortsatt automatisk henting. `docs/KILDER.md` sier for hver kilde hvordan den er lest.
 
 ## Faser
 
 | Fase | Innhold | Status |
 | --- | --- | --- |
 | 0 | Lese hele koden, fire uavhengige granskere, egne funn | Ferdig; alle fire granskerne har levert |
-| 1 | Kildesøk: legionella, DSB, Norgespris/strømstøtte/avgifter 2027, MET-vilkår, Homey SDK | Gjort (elavgift 2027 ikke bekreftet vedtatt) |
+| 1 | Kildesøk: legionella, DSB, Norgespris/strømstøtte/avgifter 2027, MET-vilkår, Homey SDK | Gjort gjennom nettsøk 18.12, og lest på nytt på sidene selv 24.12 (`docs/KILDER.md`). Elavgiften for 2027 er vedtatt |
 | 2 | P0 bereder: vern, ærlig status, slipp-regel, ferie, forutsetninger | Ferdig og testet (se `docs/BEREDER.md`) |
 | 3 | P1–P2 motor: fordeling (varme rom som trekker), prognose resten av timen, reserve per time | Ferdig og testet (`318ce4e`, `a3b6f03`) |
 | 4 | Satser 2027 og årsskiftet | Ferdig og testet (`fc03f98`) |
@@ -37,7 +38,7 @@ Sist oppdatert: 2026-12-24.
 | 7 | Bekreftede funn fra granskerne | Ferdig og testet: B (`64d1e9a`, `00e14e8`), C (`e62f60c`), A (`648b1ad`), D (`05fb568`). Lading en del av timen (`c750658`, `62b22d8`) kom til underveis |
 | 8 | Scenariotester og simulering før/etter | `scripts/simuler-trinn.js` og `scripts/simuler-prognose.js` ferdig. De 40 scenarioene var skrevet og kjørt, men **gikk tapt** ved containerbyttet før de ble sendt inn. Bygges ikke på nytt før eieren har sagt ja |
 | 8b | Funn fra scenariotestene (F1–F10) | F4, F5, F7, F8 og F10 er rettet og testet (`43f790d`, `fe7f06b`, `2814648`, `e5d0b65`). F1, F2, F3, F6, F9 var rettet, men gikk tapt (se nederst), og bygges ikke på nytt før eieren har sagt ja |
-| 8c | Det som ikke avhenger av det tapte | Ferdig og testet: A1 (`104727b`), berederens frist ved klokkeskift (`a045686`), F11 validering av utemåler, vind og ovnseffekt (`4dc766e`), F12 vakt og nødregulering når styringen svikter (`e9cd350`), F13 lagring i det berederen og laderen slås av og på |
+| 8c | Det som ikke avhenger av det tapte | Ferdig og testet: A1 (`104727b`), berederens frist ved klokkeskift (`a045686`), F11 validering av utemåler, vind og ovnseffekt (`4dc766e`), F12 vakt og nødregulering når styringen svikter (`e9cd350`), F13 lagring i det berederen og laderen slås av og på (`fff735d`), B8 ingen flytting av berederens oppvarming uten sikring i releet (`9342043`), kildene lest direkte og elavgiften for 2027 bekreftet |
 | 9 | Dokumentasjon, versjon 0.8.18, validering, push, sluttrapport | Versjon 0.8.18 satt og validert for publisering (`b79d0a6`). Sluttrapporten: `docs/RAPPORT.md` |
 
 ## Funn (P0 kritisk sikkerhet … P4 senere)
@@ -57,9 +58,12 @@ Status: ☐ åpen, ◐ pågår, ☑ rettet og testet, ✗ forkastet (med grunn).
 - ☑ **B3 Lastflytting er på som standard så snart et relé er valgt**, uten at det er avklart at
   det er forsvarlig for berederen. Tiltak: releet står på hele tiden til forutsetningene er
   bekreftet (termostat ≥ 70 °C, fast montert relé, effektmåling, sikring mot Homey-utfall).
-- ☑ **B4 Ferie lar berederen stå av i opptil seks døgn** (`ferieHvil`, `maksDager − 1`). FHI
-  (rapport 2015:1): berederen bør ikke stå avslått over lengre tid, f.eks. i ferier. Tiltak:
+- ☑ **B4 Ferie lar berederen stå av i opptil seks døgn** (`ferieHvil`, `maksDager − 1`). Tiltak:
   fravær hindrer ikke den daglige oppvarmingen; tak på timer mellom bekreftede oppvarminger.
+  *Grunnlaget er rettet 24.12:* rådet «berederen bør ikke stå avslått over lengre tid, f.eks. i
+  ferier» var tilskrevet FHIs veiledning fra 2015, men finnes ikke på noen gjeldende offisiell
+  side. Regelen står, og begrunnes nå med det som er lest hos Helsedirektoratet (tanker som
+  holdes under 65–70 °C for å spare energi; anlegg som har stått ubrukt i over en uke).
 - ☑ **B5 Ingen sikring mot at appen stopper mens releet er av.** `onUninit` lagrer bare. Tiltak:
   slipp releet PÅ i `onUninit` (beste evne), og dokumenter at krasj/strømbrudd på Homey ikke kan
   dekkes av appen — krever auto-på i releet.
@@ -75,6 +79,25 @@ ingenting; status BEKREFTET / ANSLÅTT / UKJENT / FEIL; releet slippes PÅ når 
 styre (skyggemodus, deaktivert, automatikk av, relé byttet, `onUninit` etter beste evne).
 Gjenstående begrensning som ikke kan løses i appen: Homey som krasjer eller mister strøm mens
 releet er av — krever auto-på i releet (`docs/BEREDER.md`).
+
+- ☑ **B8 Eieren kunne «godta» å stå uten sikring i releet, og appen flyttet da oppvarmingen**
+  (eget funn 24.12, ved gjennomlesing mot oppdraget: «Hvis dette ikke kan garanteres med
+  eksisterende maskinvare, skal begrensningen beskrives og den aktuelle av/på-styringen ikke
+  aktiveres»). Krasjet Homey mens releet var av, ville ingenting slått det på igjen.
+  *Rettet (`9342043`):* forutsetningen er bare oppfylt når releet slår seg på av seg selv. Svaret
+  «Releet har ingen slik sikring» kan lagres, men da står releet på. Valget fantes bare på denne
+  grenen, aldri i en utgitt versjon. `test/vvbvern.test.js`, `test/app.test.js` (begge feilet mot
+  koden før) og `test/innstillinger-skjema.test.js`.
+- ◐ **B9 Ingen kilde dekker at en bereder står av det meste av døgnet** (funn 24.12, da kildene
+  ble lest direkte). FHI: termostat minst 70 °C, hold varmtvannet varmt (minst 60 °C). En
+  seniorrådgiver i FHI til NRK i 2022: å slå av «i noen timer» er ikke nok til at legionella
+  vokser. Helsedirektoratet (for virksomheter, ikke private hjem): vannet ut fra berederen bør
+  ikke være under 55 °C i mer enn 20 minutter per dag. Appens måte å flytte oppvarmingen på
+  (releet av utenom nattvinduet) går lenger enn dette dekker, og appen måler ikke temperatur.
+  *Gjort:* flyttingen er av som standard (fra B3), og innstillingene, `README.md` og
+  `docs/BEREDER.md` sier nå dette rett ut før eieren slår den på. *Åpent, og eierens valg:* la
+  flyttingen stå som et opplyst valg, ta den helt bort, eller bygge en mildere variant der
+  releet bare er av noen få timer i døgnet (dyreste timer / trang time). Ikke bygget.
 
 ### P1 — feil som gir galt resultat
 
@@ -93,8 +116,10 @@ releet er av — krever auto-på i releet (`docs/BEREDER.md`).
   alle feiler mot koden før).
 - ☑ **S1 Satsene for 2027 mangler.** Norgespris 45 øre og strømstøtteterskel 79 øre er fastsatt
   i forskrift 15.12.2026. Uten dem regner appen 2027 med 2026-terskelen og uten Norgespris-pris.
-  *Rettet (`fc03f98`):* 2027 i tabellene i `lib/avgifter.js`. Elavgiften (7,32 øre)
-  er regjeringens forslag og merket `forelopig`: appen regner med den og viser forbeholdet.
+  *Rettet (`fc03f98`):* 2027 i tabellene i `lib/avgifter.js`. Elavgiften (7,32 øre) sto først
+  som foreløpig, fordi vedtaket ikke var funnet. 24.12 er Stortingets vedtak lest på Lovdata
+  (FOR-2026-12-14-2941 § 2: 7,32 øre per kWh), og merket er tatt bort. Mekanismen for foreløpige
+  satser står igjen og er testet med et oppdiktet år.
   2028 og senere har ingen sats: da er Norgespris-beløpene ukjente, aldri fjorårets.
   `test/avgifter.test.js` (5 tester) og årsskiftetestene i `test/stromkalkulator.test.js`.
 
@@ -574,8 +599,13 @@ testforutsetninger som ikke lenger holdt, og scenario 29, 35 og 36 var ikke unde
   med én lært ρ, etterprøving ved timeslutt, reserve per time på døgnet. Fortegnsdeling og
   fersk/etablert ga ingen målbar gevinst og bygges ikke.
 - **Bereder:** tryggeste tilstand er PÅ. Alt som er usikkert ender der.
-- **Ferie:** flerdøgns hvile tas bort. Besparelsen er varmetapet fra en ubrukt tank (omkring
-  1–2 kWh i døgnet), og veier ikke opp for at tanken havner i vekstområdet.
+- **Ferie:** flerdøgns hvile tas bort. Besparelsen er varmetapet fra en ubrukt tank (ikke målt;
+  «1–2 kWh i døgnet» som sto her, var et anslag uten kilde), og veier ikke opp for at tanken
+  havner i vekstområdet.
+- **Bereder uten sikring i releet (B8):** ingen flytting. Eieren kan ikke ta risikoen selv i
+  innstillingene. Vil eieren ha det annerledes, er det en beslutning som må tas uttrykkelig.
+- **Kildene:** det som ikke er lest på en offisiell side, brukes ikke som begrunnelse. Uttalelser
+  i pressen merkes som det.
 
 ## Kjørte kontroller
 
@@ -619,3 +649,8 @@ testforutsetninger som ikke lenger holdt, og scenario 29, 35 og 36 var ikke unde
 | 2026-12-24 | Prøvd direkte, før og etter F12: ett kall til Homey kommer aldri tilbake | før: 1 tick på en time, rommene står som de sto, 0 varsler. Etter: 52 tick, rommene satt etter ti minutter, varsel om svikt og om at styringen virker igjen |
 | 2026-12-24 | `npm run bygg`, `npm test` og publiseringsvalidering etter F12 | 637 bestått, 0 feilet; godkjent for publisering (kjent advarsel om `homey:manager:api`). Under arbeidet feilet fire av de nye testene først fordi testene selv skrudde på termostaten — motoren leste det, riktig, som en manuell endring |
 | 2026-12-24 | To nye tester (bereder og lader: krasj rett etter et av-slag) mot koden før F13 (`e9cd350`) | begge feilet (som ventet); etter: bestått. `npm test`: 639 bestått, 0 feilet |
+| 2026-12-24 | Om de offisielle nettstedene kan hentes fra den nye containeren | fhi.no, helsedirektoratet.no, lovdata.no, skatteetaten.no, dsb.no, dibk.no, api.met.no og docs.api.met.no svarer (200). regjeringen.no avviser (403), også med vanlige nettleserhoder |
+| 2026-12-24 | Kildene lest på sidene selv (se `docs/KILDER.md`) | Elavgiften for 2027 er vedtatt (7,32 øre). Norgespris 2027 (45 øre), strømstøtte 2026 og 2027 (77 og 79 øre) og fristen 20. januar stemmer med koden. FHIs råd om 70 °C står. Ett sitat som var tilskrevet FHI, ble ikke funnet. Helsedirektoratets råd om 55 °C var ikke kommet med |
+| 2026-12-24 | Nye tester for B8 i `test/vvbvern.test.js` og `test/app.test.js` mot koden før | begge feilet (som ventet); etter: bestått |
+| 2026-12-24 | `test/avgifter.test.js` og `test/stromkalkulator.test.js` etter at elavgiften for 2027 ikke lenger er foreløpig | 34 bestått, 0 feilet |
+| 2026-12-24 | `npm run bygg`, `npm test` og publiseringsvalidering etter B8 og kildegjennomgangen | 643 bestått, 0 feilet; godkjent for publisering (kjent advarsel om `homey:manager:api`) |
