@@ -243,7 +243,11 @@ class HusKobling {
         this.app.utloser.bereder_utsatt.trigger({ grunn: berederbilde.forklaring }).catch(this.app.error);
       }
       this.berederUtsatt = Boolean(berederbilde.utsatt);
-      if (r.paa !== null) await this._bryter(enheter, innst.vvb.bryter, r.paa, 'vvb', naa);
+      // Tilstanden lagres i det releet slås av eller på — ikke først ved neste jevnlige lagring.
+      // Går strømmen eller krasjer appen like etter et av-slag, skal den ved omstart vite at det
+      // var den som slo av (`slo_av_ms`): det er det som gjør at releet slippes på når appen
+      // ikke lenger styrer.
+      if (r.paa !== null && await this._bryter(enheter, innst.vvb.bryter, r.paa, 'vvb', naa)) this.lagre();
       reservertKw = this.bereder.reservasjon(naa, r.paa ?? bryter, effektW, kontekst).kw;
       // Det berederen trekker, tas ut av husets øvrige forbruk (så mønsteret som læres ikke får
       // det med). Da er reservasjonen det eneste stedet trekket telles i timen, og den skal stå
@@ -361,6 +365,9 @@ class HusKobling {
       if (v.handling === 'start' && skrevet) skrevet = await this._bryter(enheter, innst.lading.bryter, true, 'lading', naa, true);
       if (v.handling === 'stopp') skrevet = await this._bryter(enheter, innst.lading.bryter, false, 'lading', naa, true);
       if (skrevet) this.lading.utfort(v, naa);
+      // Når laderen ble slått av og på, lagres med en gang: minste på- og av-tid skal gjelde
+      // også om appen starter på nytt før neste jevnlige lagring.
+      if (skrevet && (v.handling === 'start' || v.handling === 'stopp')) this.lagre();
       // «Timen ligger an til» er motorens tall for huset. Bilen tar det som er til overs, og er
       // ikke med der (annet enn plassen som er holdt av til laveste trinn). Det den ventes å ta
       // resten av timen, legges til her — husets eget tall står igjen ved siden av.

@@ -390,3 +390,18 @@ test('et relé eieren selv har slått av, røres ikke når det slutter å svare'
   assert.doesNotMatch(app.varsler[0], /Det var appen/);
 });
 
+
+test('appen slår releet av og krasjer før neste jevnlige lagring: etter omstart vet den fortsatt at det var den som slo av', async () => {
+  const { app } = await slaattAvAvAppen();
+  // Ingen har kalt lagre() her — den jevnlige lagringen går bare hvert femte minutt.
+  const lagret = app.lager.hus_tilstand;
+  assert.ok(lagret && lagret.vvb && lagret.vvb.slo_av_ms, 'ansvaret for av-slaget er lagret i det releet slås av');
+  // Strømmen går. Appen starter igjen fra det som var lagret; releet husker at det sto av.
+  const ny = new HusKobling(app);
+  app.hus = ny;
+  assert.ok(ny.bereder.m.slo_av_ms);
+  // Skyggemodus slås på: det er fortsatt appens eget av-slag, så releet slippes på.
+  app.motorinnst.skygge = true;
+  await ny.tick(kal.osloTilUtc(2026, 11, 23, 13, 10), app.enheter, 'gronn');
+  assert.deepEqual(app.skrevet, [['vvb', 'onoff', true]], 'før: releet ble stående av — appen trodde noen andre hadde slått det av');
+});

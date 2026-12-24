@@ -326,6 +326,22 @@ test('når laderen ble slått av og på overlever en omstart av appen', async ()
   assert.match(ny.hus.bilde.lading.forklaring, /hviler til kl\. 17:21/);
 });
 
+test('appen krasjer rett etter at laderen ble slått av: hviletiden gjelder likevel etter omstart', async () => {
+  const app = lagApp({ hus: { lading: { ...LADER } } });
+  await runde(app, NAA, { ledig: 4.0 });
+  assert.equal(app.lager.hus_tilstand.lading.sist_startet, NAA, 'lagret i det laderen slås på — ingen har kalt lagre()');
+  sett(app, 'lader', 'measure_power', 3680);
+  await runde(app, NAA + 6 * MIN, { ledig: 0.5 });
+  assert.equal(app.lager.hus_tilstand.lading.sist_stoppet, NAA + 6 * MIN, 'før: lagret først ved neste jevnlige lagring, opptil fem minutter senere');
+  // Strømbrudd: ny app på det som var lagret.
+  const ny = lagApp({ hus: app.lager.hus, tilstand: app.lager.hus_tilstand });
+  Object.assign(ny.enheter, app.enheter);
+  await ny.hus.tick(NAA + 8 * MIN, ny.enheter, 'gronn');
+  await ny.hus.etterMotor(NAA + 8 * MIN, ny.enheter, { status: 'gronn', balanse_kw: 4, ledig_kw: 4, forrang_kw: 0 });
+  assert.equal(ny.hus.bilde.lading.handling, 'av', 'laderen slås ikke på igjen to minutter etter at den ble slått av');
+  assert.match(ny.hus.bilde.lading.forklaring, /hviler til kl\. 17:21/);
+});
+
 test('ladestrømmen lar seg ikke sette: laderen slås ikke på, og det prøves igjen', async () => {
   // Ladestrømmen stilles på en annen enhet enn bryteren, og den tar ikke imot. Den står på 16 A fra før.
   const app = lagApp({ hus: { lading: { ...LADER, strom: { enhet: 'strom', kap: 'target_current' } } } });
