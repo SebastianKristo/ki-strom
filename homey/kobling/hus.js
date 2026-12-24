@@ -183,7 +183,11 @@ class HusKobling {
     // nesten et døgn for tidlig. Derfor må målet ligge tydelig over det planen får til alene
     // (og minst 0,4 °C over kravet, som før).
     const overPlan = Math.max(0.4, (Number(this.app.motor.innstillinger().planOppGrader) || 0) + 0.25);
+    const bildeTid = this.app.motor.bilde ? Date.parse(this.app.motor.bilde.tid) : NaN;
     const varme = {
+      // Når rommene ble regnet ut. Kravet ved hjemkomst gjelder først i bildet som er regnet
+      // ut etter at klokka er slagen — før det står bortetemperaturen der.
+      ms: Number.isFinite(bildeTid) ? bildeTid : null,
       forvarmer: rom.some((p) => p.settpunkt !== null && p.mal > p.krav + overPlan || /Hjemkomst/.test(p.grunn || '')),
       kalde: rom.filter((p) => p.temp !== null && p.krav !== null && p.temp < p.krav - 0.7).map((p) => ({ navn: p.navn, temp: p.temp, krav: p.krav })),
     };

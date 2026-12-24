@@ -940,7 +940,11 @@ class Motor {
       ut.mal = Math.max(krav.min, settpunkt === null ? krav.min : settpunkt);
       if (ut.mal > krav.min + 0.2) {
         const stiger = timer.find((t) => t.min > krav.min + 0.2);
-        const forvarmer = stiger ? 'Forvarming — planen starter i tide til kravet stiger' : 'Forvarming i billig time';
+        // «Billig time» sies bare når timen faktisk er billigere enn noen av de neste tolv. Med
+        // samme pris hele døgnet (Norgespris, eller ingen pris å gå etter) legger planen seg litt
+        // over kravet bare for at det skal holde gjennom timen — og da er det det som står.
+        const billig = timer.slice(1, 13).some((t) => t.grunnpris > timer[0].grunnpris * 1.03);
+        const forvarmer = stiger ? 'Forvarming — planen starter i tide til kravet stiger' : billig ? 'Forvarming i billig time' : 'Varmeplanen holder rommet litt over kravet, så det holder gjennom timen';
         // Hvorfor rommet holdes så varmt mens huset er tomt, skal stå der også når planen
         // legger seg over kravet — ellers ser det ut som bortemodus ikke virker.
         ut.grunn = holdesOppe ? `${krav.grunn}. ${forvarmer}` : forvarmer;

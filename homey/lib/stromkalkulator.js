@@ -291,6 +291,8 @@ class Stromkalkulator {
       // Regnskapet går videre derfra.
       fra = t.fall;
       t.fall = null;
+      // Sagt fra i et døgn: det som ble brukt mellom siste gamle og første nye stand, er ikke målt.
+      t.brudd = { ms: fra.ms, type: 'nullstilt', fra_kwh: sist.kwh, til_kwh: fra.kwh };
       this.maler.prove(fra.ms / 1000, fra.kwh);
       t.sist_okning = fra.ms;
     } else {
@@ -302,7 +304,10 @@ class Stromkalkulator {
     // 150 kWh etter et døgn uten kontakt er forbruk, 150 kWh på ett minutt er det ikke.
     const timer = (ms - (t.sist_okning || fra.ms)) / TIME_MS;
     const sprang = urimeligSprang(delta, timer);
-    if (sprang) this.maler.m.reset = ms / 1000;       // timen spranget ligger i får ingen topp
+    if (sprang) {
+      this.maler.m.reset = ms / 1000;                   // timen spranget ligger i får ingen topp
+      t.brudd = { ms, type: 'sprang', kwh: delta };
+    }
     this.maler.prove(ms / 1000, kwh);
     t.sist_prove_ms = ms;
     if (!sprang && delta > 0) {
@@ -706,6 +711,15 @@ class Stromkalkulator {
     const delAvMaaned = maaltFra !== null && maaltFra.slice(0, 7) === t.maaned && maaltFra.slice(8) !== '01';
     if (!t.sist) problemer.push('ingen målerdata ennå — sjekk at strømmåleren er valgt');
     const merknader = [];      // forbehold som ikke er feil: vises, men slår ikke ut som måledata-problem
+    // Telleren har gjort noe en teller ikke gjør. Det er håndtert, men skal ikke skje i det
+    // stille: et sprang kan være en måler som er byttet, eller en som teller feil.
+    if (t.brudd && Number.isFinite(t.brudd.ms) && ms - t.brudd.ms < 24 * TIME_MS && ms >= t.brudd.ms) {
+      const d = kal.osloDeler(t.brudd.ms);
+      const naar = `${d.dag}.${d.mnd}. kl. ${String(d.time).padStart(2, '0')}:${String(d.minutt).padStart(2, '0')}`;
+      merknader.push(t.brudd.type === 'sprang'
+        ? `telleren i strømmåleren hoppet ${Math.round(t.brudd.kwh)} kWh ${naar}. Det er mer enn huset kan ha brukt, og er ikke regnet som forbruk. Timen det skjedde i, teller ikke som topp`
+        : `telleren i strømmåleren begynte på nytt ${naar} (fra ${Math.round(t.brudd.fra_kwh)} til ${rund(t.brudd.til_kwh, 1)} kWh) — målerbytte eller nullstilling. Regnskapet går videre fra den nye standen, og timen det skjedde i, teller ikke som topp`);
+    }
     if (t.sist && !f.topp3.length) merknader.push('ingen topper ennå — den første kommer når en hel klokketime er målt');
     if (delAvMaaned && !harStart && fl.TRINNBASERTE.has(f.metode)) {
       merknader.push(`kapasitetstrinnet bygger bare på målinger fra ${maaltFra.slice(8)}.${maaltFra.slice(5, 7)}. — legg inn månedens topper fra nettselskapet under Strøm`);

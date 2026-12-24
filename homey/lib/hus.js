@@ -119,7 +119,7 @@ class Hus {
    * @param {number} ms
    * @param {object} tilstede {key: true|false|null}
    * @param {object|null} vaner Vaner — får ankomster og avreiser
-   * @param {object} varme fra motoren: {forvarmer: boolean, kalde: [{navn, temp, krav}]}
+   * @param {object} varme fra motoren: {forvarmer: boolean, kalde: [{navn, temp, krav}], ms: når rommene ble regnet ut}
    * @returns {Array<{type: string, tekst: string, varsle?: boolean}>} `varsle` false = utløs flow-kortet, men send ikke varsel
    */
   tick(ms, tilstede, vaner = null, varme = {}) {
@@ -217,11 +217,15 @@ class Hus {
         t.varslet.forvarm = hjem;
         hendelser.push({ type: 'forvarmer', varsle: v.hjemkomst, tekst: `Oppvarmingen til hjemkomst ${UKEDAGER[osloDeler(hjem).ukedag]} kl. ${kl(hjem)} har startet.` });
       }
-      if (ms >= hjem && ms < hjem + TIME_MS && t.varslet.klar !== hjem) {
+      // Om huset er varmt, måles mot det rommene skal ha når dere kommer. Det står først i det
+      // motoren regner ut etter at klokka er slagen: bildet fra minuttet før har fortsatt
+      // bortetemperaturen som krav, og da var alt «varmt» — også et rom på 13 °C som skulle hatt 20.
+      const ferskt = varme.ms === undefined || varme.ms === null || varme.ms >= hjem;
+      if (ms >= hjem && ms < hjem + TIME_MS && t.varslet.klar !== hjem && ferskt) {
         t.varslet.klar = hjem;
         const kalde = varme.kalde || [];
         hendelser.push({ type: 'hjemkomst_klar', varsle: v.hjemkomst, tekst: kalde.length
-          ? `Klokka er ${kl(hjem)}, men huset er ikke helt varmt ennå: ${kalde.map((r) => `${r.navn} ${String(r.temp).replace('.', ',')} °C av ${r.krav}`).join(', ')}.`
+          ? `Klokka er ${kl(hjem)}, men huset er ikke helt varmt ennå: ${kalde.map((r) => `${r.navn} ${String(Math.round(r.temp * 10) / 10).replace('.', ',')} °C av ${String(r.krav).replace('.', ',')}`).join(', ')}.`
           : `Huset er varmt og klart til dere kommer (kl. ${kl(hjem)}).` });
       }
     }

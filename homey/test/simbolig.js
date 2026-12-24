@@ -465,7 +465,7 @@ async function lagBolig(v) {
     for (const o of romoppsett) {
       const r = sim.rom[o.key];
       const p = b ? (b.soner || []).find((x) => x.key === o.key) : null;
-      rad.rom[o.key] = { T: r.T, sp: enheter[`t_${o.key}`].capabilitiesObj.target_temperature.value, paa: r.paa, krav: p ? p.krav : null, mal: p ? p.mal : null, handling: p ? p.handling : null };
+      rad.rom[o.key] = { T: r.T, sp: enheter[`t_${o.key}`].capabilitiesObj.target_temperature.value, paa: r.paa, krav: p ? p.krav : null, mal: p ? p.mal : null, handling: p ? p.handling : null, grunn: p ? p.grunn : null };
     }
     if (sim.tank) rad.tank = sim.tank.T;
     sim.minutter.push(rad);

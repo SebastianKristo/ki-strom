@@ -430,3 +430,20 @@ test('håndklevarmeren lærer når badet pleier å brukes, og er varm en halvtim
   for (let dag = 1; dag <= 24; dag++) bruk(t, oslo(2026, 12, dag, 12, 0), { bevegelse: false });
   assert.equal(pleierBrukes(t, oslo(2026, 12, 28, 16, 45)), false);
 });
+
+test('hjemkomst: «varmt og klart» avgjøres først når rommene er målt mot det de skal ha ved hjemkomst', () => {
+  // Bildet fra minuttet før hjemkomst har bortetemperaturen som krav: da er ingen rom «kalde»,
+  // og appen sa at huset var varmt og klart med gangen på 13 °C.
+  const h = husMedPerson();
+  h.gaa(oslo(2026, 11, 27, 10, 0), false);
+  h.gaa(oslo(2026, 11, 27, 13, 1), false);
+  const hjem = oslo(2026, 11, 29, 13, 0);
+  h.gaa(hjem, false, { ms: hjem - 60000, kalde: [] });          // regnet ut kl. 12:59
+  assert.deepEqual(h.typer, ['borte_paa'], 'ikke avgjort på et bilde fra før klokka var slagen');
+  h.gaa(hjem + 60000, false, { ms: hjem, kalde: [{ navn: 'Gang', temp: 13.100000000000001, krav: 20 }, { navn: 'Kjøkken', temp: 19.2, krav: 20.5 }] });
+  assert.deepEqual(h.typer, ['borte_paa', 'hjemkomst_klar']);
+  assert.match(h.tekster[1], /ikke helt varmt ennå: Gang 13,1 °C av 20, Kjøkken 19,2 °C av 20,5\.$/);
+  // Sagt én gang
+  h.gaa(hjem + 120000, false, { ms: hjem + 60000, kalde: [] });
+  assert.equal(h.typer.length, 2);
+});
