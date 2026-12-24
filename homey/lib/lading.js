@@ -89,7 +89,7 @@ const DEL_START_MIN = 10;     // en økt må kunne vare minst så lenge for å v
 const DEL_START_FORRANG_MIN = 5;   // … og halvparten når batteriet er under minstenivået (det samme som minste på-tid)
 const DEL_SLUTT_MIN = 1;      // økten startes så energien er brukt opp omtrent så lenge før timeskiftet
 const DEL_STOPP_MIN = 2;      // stoppes når timen har energi til mindre enn så mange minutters lading
-const DEL_BUFFER_T = 0.25;    // timer av husets forbruk som holdes igjen i tillegg (motorens kvarter, se Motor.budsjett)
+const DEL_BUFFER_T = 0.25;    // timer av husets forbruk som holdes igjen i tillegg: et kvarter (motoren selv regner med 7,5 minutter mot timeslutt, så dette er den forsiktige siden)
 
 /** Effekten et trinn gir i kW: målt hvis vi har sett den, ellers regnet fra faser og spenning. */
 function trinnKw(ampere, faser = 1, volt = 230, maalt = null) {

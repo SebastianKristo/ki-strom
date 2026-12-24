@@ -37,6 +37,15 @@ const LEDDNAVN = { vind: 'vind', sol: 'sol', nabo: 'varme fra naborom', dogn: 'd
 const INGEN_SOL = { ost: 0, sor: 0, vest: 0 };
 const HOLD_MIN_KW = 0.05;             // under dette trekker ikke et rom på måltemperatur noe å regne med
 const GLATT_TAU_MS = 20 * MIN_MS;     // tidskonstanten for det glattede trekket i et rom
+// Ro i fordelingen. Uten disse ble et rom sluppet opp, trakk fullt, ble senket igjen og sluppet
+// opp på nytt — med en skriving til termostaten hvert minutt.
+const SENKET_MIN_MS = 3 * MIN_MS;     // et rom som er senket, står senket minst så lenge
+const FRIGITT_MIN_MS = 6 * MIN_MS;    // et rom som er sluppet opp, får stå så lenge når reserven dekker det
+const SLUTT_MIN = 7.5;                // så tett på timeslutt slippes ingen rom opp: neste time avgjør
+const MAL_RO_MS = 15 * MIN_MS;        // et mål som flytter seg ett hakk, må stå så lenge før det gjelder
+const MAL_NED_MS = 3 * MIN_MS;        // … og et som faller mer enn ett hakk, så lenge
+const BIT_SLAKK_C = 0.3;              // en termostat slår av først når rommet er så mye over settpunktet
+const SENKET_GULV = 0.15;             // et senket rom med måling regnes aldri lavere enn så mye av ovnens effekt
 // Uten utetemperatur regnes forvarmingen som om det er kaldt: da starter den heller for tidlig
 // enn for sent. Tallet brukes bare til det — aldri til å planlegge eller lære.
 const UTE_UKJENT_C = -10;
@@ -148,6 +157,9 @@ class Motor {
     this.t.overstyringer = this.t.overstyringer || {};
     this.t.senket = this.t.senket || {};
     this.t.trekk = this.t.trekk || {};             // key → {kw, ms} — glattet målt effekt i rommet
+    this.t.senketMs = this.t.senketMs || {};       // key → når rommet ble senket
+    this.t.frigittMs = this.t.frigittMs || {};     // key → når rommet sist ble sluppet opp igjen
+    this.t.malro = this.t.malro || {};             // key → målet som gjelder, og et nytt som venter på å stå
     this.t.avvik = this.t.avvik || {};             // id → {siden, meldt} — avvik som varer (se _avvik)
     this.t.romtemp = this.t.romtemp || {};         // key → {v, ms, kilde, kand} — sist godtatte romtemperatur (se _romtemp)
     this.t.staar = this.t.staar || {};             // key → {v, fra, sist, forv, kjent, trinn} — føler som står stille (se _folerStaar)
@@ -820,7 +832,18 @@ class Motor {
       usikker = true;
     }
     const igjen = g.kwh - forbrukt;
-    const tillatt = Math.min(igjen / Math.max(timerIgjen, 0.25), g.kwh);
+    // Det som kan trekkes resten av timen uten å gå over grensen. Har timen brukt lite så langt,
+    // er det mer enn grensen selv — og det skal kunne brukes: et rom som ikke får plass hele
+    // timen, kan få varme den siste delen av den. Før var tallet avkortet til grensen, og da
+    // ble reserven (trukket fra i fordelingen) stående ubrukt hver eneste trange time: en grense
+    // på 4,7 kWh ga timer på rundt 4,0. Den absolutte grensen er taket: over den planlegges det
+    // aldri, heller ikke et øyeblikk.
+    const tall = (v, standard) => (v !== null && v !== '' && Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : standard);
+    const tak = Math.max(g.kwh, tall(this.i.maksTimeKwh, STANDARD.maksTimeKwh));
+    // Mot slutten av timen regnes det som om det er minst SLUTT_MIN minutter igjen, så en liten
+    // rest ikke blir til en stor effekt. Før var det et kvarter: da ble vel en tredel av det som
+    // sto igjen et kvarter før timeslutt, aldri brukt.
+    const tillatt = Math.min(igjen / Math.max(timerIgjen, SLUTT_MIN / 60), tak);
     return { grense: g.kwh, grense_grunn: g.grunn, grense_type: g.type, terskel_kw: g.terskel_kw, forbrukt: rund(forbrukt, 3), igjen: rund(igjen, 3), minutter_igjen: Math.floor(minutterIgjen), tillatt_kw: rund(tillatt, 3), usikker };
   }
 
@@ -991,6 +1014,27 @@ class Motor {
   //  Fordeling
   // ------------------------------------------------------------------
   /**
+   * Målet som gjelder for rommet nå. Planen regnes på nytt hvert minutt fra temperaturen akkurat
+   * da, og målet den gir, vipper fram og tilbake i takt med termostaten (23 → 22,5 → 23 → 22 → 23
+   * i løpet av en time). Målet som ble satt, står derfor til det nye har stått en stund: et
+   * kvarter når det bare har flyttet seg ett hakk, tre minutter når det har falt mer. Et mål som
+   * stiger mer enn ett hakk (forvarming), gjelder med en gang — og det samme gjør alt når timen
+   * er ny, kravet er endret, rommet er overstyrt, eller planen kommer eller faller bort.
+   */
+  _roligMaal(key, ms, maal) {
+    const time = Math.floor(ms / TIME_MS);
+    // Kravet, om rommet er overstyrt, og om målet kommer fra planen eller fra programmet.
+    const nokkel = `${maal.krav}|${maal.overstyrt ? 1 : 0}|${maal.plan ? 'plan' : 'program'}`;
+    const r = this.t.malro[key];
+    const ny = () => { this.t.malro[key] = { v: maal.mal, time, nokkel }; return maal.mal; };
+    if (!r || !Number.isFinite(r.v) || !Number.isFinite(maal.mal)) return ny();
+    if (maal.mal === r.v) { delete r.kand; delete r.kandMs; r.time = time; return r.v; }
+    if (r.time !== time || r.nokkel !== nokkel || maal.mal > r.v + 0.5 + 1e-9) return ny();
+    if (r.kand !== maal.mal) { r.kand = maal.mal; r.kandMs = ms; }
+    return ms - r.kandMs >= (maal.mal < r.v - 0.5 - 1e-9 ? MAL_NED_MS : MAL_RO_MS) ? ny() : r.v;
+  }
+
+  /**
    * Glattet effekt i et rom (kW). En termostat som holder temperaturen slår ovnen av og på, så
    * øyeblikksverdien sier lite om resten av timen. Mens vi selv holder rommet nede, fryses
    * verdien: da viser den hva rommet tar når det slippes opp igjen.
@@ -1010,14 +1054,45 @@ class Motor {
   }
 
   /**
+   * Det et senket rom ventes å trekke resten av timen (kW). En senking slår ikke av ovnen: den
+   * flytter settpunktet. Står rommet alt under det senkede settpunktet, går ovnen for fullt
+   * uansett, og rommet regnes som om det ikke var senket. Ligger det på det senkede settpunktet,
+   * holder ovnen det. Først når rommet er varmere enn det, slår termostaten av — og da regnes
+   * en liten del av effekten, for rommet kjølner og ovnen kommer igjen.
+   *
+   * Før ble et senket rom regnet til 30 % i fordelingen og 0 i timens prognose, uansett. Etter
+   * et strømbrudd sto alle rom som «senket» mens alle ovnene gikk for fullt, og appen meldte at
+   * timen lå an til 3,3 kWh mens den endte på over 8.
+   *
+   * Uten effektmåling i rommet ligger trekket i husets øvrige forbruk: da gjelder 30 % som før.
+   */
+  _senketTrekk(last, settpunkt, ms) {
+    const umaalt = last.naa_kw === null || last.naa_kw === undefined;
+    if (umaalt || last.temp === null || last.temp === undefined || !Number.isFinite(settpunkt)) return last.effekt * 0.3;
+    const paa = Number(last.paa_kw) || 0;
+    if (last.temp <= settpunkt - BIT_SLAKK_C) return last.effekt;
+    if (last.temp < settpunkt + BIT_SLAKK_C) {
+      const hold = Math.min(1, Math.max(0, (last.hold_andel ?? 0.5) - (last.mal - settpunkt) * (last.hold_per_grad || 0)));
+      return Math.min(last.effekt, Math.max(paa * hold, paa * SENKET_GULV));
+    }
+    // Termostaten bruker noen minutter på å rette seg etter et nytt settpunkt. Trekker ovnen
+    // fortsatt etter det, er det målingen som gjelder.
+    const siden = this.t.senketMs[last.key];
+    const hattTid = Number.isFinite(siden) && ms - siden >= 4 * MIN_MS;
+    return Math.min(last.effekt, hattTid && last.naa_kw > HOLD_MIN_KW ? last.naa_kw : paa * SENKET_GULV);
+  }
+
+  /**
    * Én gjennomgang av rommene med `start` kW til fordeling. Endrer ingen tilstand.
    * `tilgjengelig` er det som er igjen (aldri under null etter en senking); `balanse` er det
    * samme uten avkorting, så en time som alt er for full viser hvor mye den er over.
    */
-  _fordel(laster, budsjett, start, ms) {
+  _fordel(laster, budsjett, start, ms, slakk = 0) {
     const i = this.i;
     let tilgjengelig = start;
     let balanse = start;
+    const sammeTime = (da) => Number.isFinite(da) && kal.timestart(da) === kal.timestart(ms);
+    const sluttfase = budsjett.minutter_igjen < SLUTT_MIN;
     // Rom som trekker effekt vi må regne med: de som trenger varme, og de som holder temperaturen
     // med målt effekt. De siste telte før ingen steder, og kunne ikke senkes.
     const teller = (l) => l.trenger || l.effekt > HOLD_MIN_KW;
@@ -1027,7 +1102,13 @@ class Motor {
     let frigittNaa = false;
     const plan = [];
     const bruk = (kw) => { tilgjengelig -= kw; balanse -= kw; };
-    const senk = (last) => { balanse -= last.effekt * 0.3; tilgjengelig = Math.max(tilgjengelig - last.effekt * 0.3, 0); };
+    // Et senket rom trekker fortsatt strøm, og regnes med det det ventes å trekke (se _senketTrekk).
+    const senk = (last, p) => {
+      const kw = this._senketTrekk(last, p.settpunkt, ms);
+      p.trekk_kw = rund(kw, 3);
+      balanse -= kw;
+      tilgjengelig = Math.max(tilgjengelig - kw, 0);
+    };
     // Viktigst først (prio 1), og blant like: det rommet som er lengst unna målet. Rom som alt
     // er varme kommer dermed sist i sin prioritet, og viker først.
     const rangert = [...laster].sort((a, b) => a.prio - b.prio || b.avvik - a.avvik);
@@ -1050,24 +1131,45 @@ class Motor {
       } else if (tilgjengelig >= last.effekt || last.prio === 1) {
         const varSenket = Object.prototype.hasOwnProperty.call(forrige, last.key);
         const maaVente = frigittNaa || (this.t.sist_frigitt && ms - this.t.sist_frigitt < intervall);
-        if (varSenket && last.prio !== 1 && !romslig && maaVente) {
+        // Ro: et rom som nettopp er senket, blir stående noen minutter, og ingen slippes opp helt
+        // på slutten av timen (da er det den nye timen som avgjør). Ved timeskiftet gjelder
+        // ingen av delene: da er budsjettet nytt.
+        const siden = this.t.senketMs[last.key];
+        const forTidlig = varSenket && sammeTime(siden) && ms - siden < SENKET_MIN_MS;
+        const holdes = varSenket && last.prio !== 1 && (forTidlig || sluttfase);
+        if (holdes || (varSenket && last.prio !== 1 && !romslig && maaVente)) {
           // Gradvis gjenoppvarming: senkede rom slippes ett om gangen, så ikke alle ovnene slår inn samtidig.
           const trinn = forrige[last.key] || 0.5;
-          Object.assign(p, { handling: 'senket', settpunkt: halv(last.mal - trinn), senket: trinn, venter: true, forklaring: `Venter på tur i gjenoppvarmingen (${trinn.toFixed(1)} °C under mål)` });
-          senk(last);
+          const hvorfor = !holdes ? 'Venter på tur i gjenoppvarmingen' : sluttfase ? 'Timen er snart over — slippes opp i neste time' : 'Nettopp senket — står litt før varmen slippes opp igjen';
+          Object.assign(p, { handling: 'senket', settpunkt: halv(last.mal - trinn), senket: trinn, venter: true, forklaring: `${hvorfor} (${trinn.toFixed(1)} °C under mål)` });
+          senk(last, p);
         } else {
           if (varSenket && !romslig) frigittNaa = true;
           bruk(last.effekt);
           const tekst = last.trenger ? last.grunn : `${last.grunn}. Rommet er på måltemperatur`;
           Object.assign(p, { handling: 'normal', settpunkt: last.mal, tildelt: true, forklaring: tekst + (varSenket ? ' — varmen er tilbake' : '') });
         }
+      } else if (!Object.prototype.hasOwnProperty.call(forrige, last.key) && sammeTime(this.t.frigittMs[last.key])
+        && ms - this.t.frigittMs[last.key] < FRIGITT_MIN_MS && tilgjengelig + slakk >= last.effekt) {
+        // Rommet er nettopp sluppet opp, og mangler bare litt: da tas det av reserven noen
+        // minutter heller enn at rommet senkes igjen med en gang. Mangler det mer, senkes det.
+        bruk(last.effekt);
+        Object.assign(p, { handling: 'normal', settpunkt: last.mal, tildelt: true, forklaring: `${last.trenger ? last.grunn : `${last.grunn}. Rommet er på måltemperatur`} — varmen er nettopp sluppet opp` });
       } else {
         const maks = TREGE.has(last.type) ? i.shedGulvMaks : last.type === 'varmepumpe' ? Math.min(i.shedPanelMaks, 1) : i.shedPanelMaks;
         const mangel = last.effekt - Math.max(tilgjengelig, 0);
-        const trinn = Math.min(maks, halv(Math.max(0.5, (mangel / Math.max(last.effekt, 0.1)) * maks)));
+        let trinn = Math.min(maks, halv(Math.max(0.5, (mangel / Math.max(last.effekt, 0.1)) * maks)));
+        // En senking som ikke får termostaten til å slå av, sparer ingenting. Rommet senkes
+        // derfor så dypt at settpunktet kommer under romtemperaturen, når det er innenfor det
+        // rommet kan senkes. Er det ikke det — rommet er alt kaldere enn det skal senkes til —
+        // senkes det så dypt det kan, og ovnen varmer det opp dit.
+        if (Number.isFinite(last.temp)) trinn = Math.min(maks, Math.max(trinn, Math.ceil((last.mal - last.temp + 0.5) * 2) / 2));
+        // Mens rommet står senket, senkes det bare dypere — ikke opp og ned etter hvor mye som
+        // mangler akkurat nå. Ved timeskiftet regnes dybden på nytt.
+        if (Object.prototype.hasOwnProperty.call(forrige, last.key) && sammeTime(this.t.senketMs[last.key])) trinn = Math.min(maks, Math.max(trinn, forrige[last.key] || 0.5));
         const hvorfor = last.trenger ? '' : 'rommet er varmt, og ';
         Object.assign(p, { handling: 'senket', settpunkt: halv(last.mal - trinn), senket: trinn, forklaring: `Senket ${trinn.toFixed(1)} °C — ${hvorfor}timen har ${Math.max(budsjett.igjen, 0).toFixed(2)} kWh igjen av ${budsjett.grense.toFixed(2)}` });
-        senk(last);
+        senk(last, p);
       }
       plan.push(p);
     }
@@ -1079,7 +1181,7 @@ class Motor {
    * senk flere rom — lavest prioritet først, og blant like det varmeste — til det gjør det.
    * Returnerer en ny fordeling; `balanse` er fortsatt under null når det ikke lot seg gjøre.
    */
-  _senkForBilen(svar) {
+  _senkForBilen(svar, ms) {
     const i = this.i;
     let { balanse, tilgjengelig } = svar;
     const plan = svar.plan.map((p) => ({ ...p }));
@@ -1090,8 +1192,10 @@ class Motor {
       const mangel = Math.min(p.effekt, -balanse);
       const trinn = Math.min(maks, halv(Math.max(0.5, (mangel / Math.max(p.effekt, 0.1)) * maks)));
       Object.assign(p, { handling: 'senket', settpunkt: halv(p.mal - trinn), senket: trinn, tildelt: false, for_bilen: true, forklaring: `Senket ${trinn.toFixed(1)} °C — elbilen er under minstenivået og går foran varmen` });
-      balanse += p.effekt * 0.7;
-      tilgjengelig += p.effekt * 0.7;
+      const kw = this._senketTrekk(p, p.settpunkt, ms);
+      p.trekk_kw = rund(kw, 3);
+      balanse += p.effekt - kw;
+      tilgjengelig += p.effekt - kw;
     }
     return { ...svar, plan, balanse, tilgjengelig };
   }
@@ -1119,21 +1223,32 @@ class Motor {
     const reserve = this.profil.reserve(Number(i.reserveUregulertKw), ms);
     const start = budsjett.tillatt_kw - prognoseKw - reserve - reservertKw;
     let holdtAv = forrangKw > 0 ? forrangKw : 0;
-    let svar = this._fordel(laster, budsjett, start - holdtAv, ms);
+    let svar = this._fordel(laster, budsjett, start - holdtAv, ms, reserve);
     if (holdtAv > 0 && svar.balanse < 0) {
-      const flere = this._senkForBilen(svar);
+      const flere = this._senkForBilen(svar, ms);
       if (flere.balanse >= 0) svar = flere;
-      else { holdtAv = 0; svar = this._fordel(laster, budsjett, start, ms); }
+      else { holdtAv = 0; svar = this._fordel(laster, budsjett, start, ms, reserve); }
     }
     // Rom som står senket fordi plassen er holdt av til bilen, skal si det: uten bilen hadde
     // de fått varme, og «timen har lite igjen» er da ikke hele forklaringen.
     if (holdtAv > 0 && svar.plan.some((p) => p.handling === 'senket')) {
-      const uten = new Map(this._fordel(laster, budsjett, start, ms).plan.map((p) => [p.key, p.handling]));
+      const uten = new Map(this._fordel(laster, budsjett, start, ms, reserve).plan.map((p) => [p.key, p.handling]));
       svar = { ...svar, plan: svar.plan.map((p) => (p.handling === 'senket' && !p.venter && !p.for_bilen && uten.get(p.key) === 'normal'
         ? { ...p, for_bilen: true, forklaring: `Senket ${(p.senket || 0.5).toFixed(1)} °C — elbilen er under minstenivået og går foran varmen` } : p)) };
     }
     if (svar.frigitt) this.t.sist_frigitt = ms;
-    this.t.senket = Object.fromEntries(svar.plan.filter((p) => p.handling === 'senket').map((p) => [p.key, p.senket || 0.5]));
+    // Når ble hvert rom senket, og når ble det sluppet opp? Fordelingen holder ro etter det.
+    const foer = this.t.senket;
+    const naaSenket = Object.fromEntries(svar.plan.filter((p) => p.handling === 'senket').map((p) => [p.key, p.senket || 0.5]));
+    const fantes = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+    for (const p of svar.plan) {
+      if (fantes(naaSenket, p.key)) { if (!fantes(foer, p.key)) this.t.senketMs[p.key] = ms; } else {
+        if (fantes(foer, p.key) && p.handling === 'normal') this.t.frigittMs[p.key] = ms;
+        delete this.t.senketMs[p.key];
+      }
+    }
+    for (const lager of [this.t.senketMs, this.t.frigittMs]) for (const k of Object.keys(lager)) if (!svar.plan.some((p) => p.key === k)) delete lager[k];
+    this.t.senket = naaSenket;
     return { plan: svar.plan, ledig: rund(svar.tilgjengelig), balanse: rund(svar.balanse), forrang_kw: holdtAv };
   }
 
@@ -1396,6 +1511,7 @@ class Motor {
 
       const andreKw = 0.4 * (nominellAlle - (Number(s.nominell) || 1));
       const maal = this.maal(s, ms, m, { kalk, spot, uteTimer, uteNaa: ute, forhold, grenseKwh: budsjett.grense, andreKw, kontekst, nabo: naboTimer(s.key) });
+      maal.mal = this._roligMaal(s.key, ms, maal);
       const treff = this._treff(s, ms, maal, m.temp, { ...i, ...(kontekst.husinnst || {}) }, maal.kx, Object.prototype.hasOwnProperty.call(this.t.senket, s.key), ute);
       if (treff) hendelser.push(treff);
       if (maal.plan) spart += maal.plan.spart;
@@ -1408,9 +1524,23 @@ class Motor {
       const holdesNede = lufter || Object.prototype.hasOwnProperty.call(this.t.senket, s.key);
       const glatt = this._glattTrekk(s.key, ms, maalt ? Math.max(0, m.effektW) / 1000 : null, holdesNede);
       const selvstyrt = s.styrt === false || !m.levende;
+      // Det ovnen trekker når den står på, og hvor stor del av resten av timen den ventes å stå
+      // på hvis rommet får varme: først opp til målet, så det som skal til for å holde det.
+      // Før ble et rom som trengte varme, men der termostaten akkurat da sto av, regnet til halv
+      // effekt: det fikk plass, slo inn for fullt, fikk ikke plass lenger og ble senket igjen.
+      const paaKw = maalt && m.effektW > 50 ? m.effektW / 1000 : effektKw;
+      const pm = this.planmodell(s.key);
+      const kjent = pm.laert && ute !== null && m.temp !== null;
+      const holdAndel = kjent ? Math.min(1, holdepaadrag(maal.mal, ute, pm)) : 0.5;
+      let andel = 1;
+      if (kjent && trenger) {
+        const igjenMin = Math.max(budsjett.minutter_igjen, 15);
+        const opp = forvarmingMinutter(pm, m.temp, maal.mal, ute);
+        if (opp !== null && opp < igjenMin) andel = (opp + (igjenMin - opp) * holdAndel) / igjenMin;
+      }
       let trekker;
       if (selvstyrt || !trenger) trekker = maalt ? glatt : 0;
-      else trekker = maalt && m.effektW > 50 ? m.effektW / 1000 : effektKw * 0.5;
+      else trekker = maalt ? paaKw * andel : effektKw * 0.5;
       const effekt = lufter ? 0 : trekker;
       const lm = this.modeller.modell(s.key);
       const faktor = (this.t.treff[s.key] && this.t.treff[s.key].faktor) || 1;
@@ -1422,6 +1552,9 @@ class Motor {
         krav: maal.krav, mal: maal.mal, laert: maal.laert,
         grunn: `${sensorHenger ? `${maal.grunn}. Vinduet har meldt åpent i over ${Math.round(Number(i.vinduMaksMin))} minutter — varmer likevel (sjekk sensoren)` : maal.grunn}${utenTemp ? `. Temperaturmålingen brukes ikke: ${utenTemp}` : ''}`,
         avvik: rund(avvik), trenger: trenger && !lufter, effekt: rund(effekt, 3), lufter, pause_til: pause ? pause.tilMs : null,
+        // Til regningen av hva rommet trekker mens det står senket (se _senketTrekk).
+        paa_kw: rund(paaKw, 3), naa_kw: maalt ? rund(Math.max(0, m.effektW) / 1000, 3) : null,
+        hold_andel: rund(holdAndel, 3), hold_per_grad: kjent ? rund(pm.k / Math.max(pm.r, 0.05), 4) : 0,
         aapen: m.aapen === null ? null : Boolean(m.aapen),
         justering: this.justering(s.key, ms),
         modell: { ...innsikt(lm, effektKw), tekst: innsiktTekst(lm, effektKw), laert: lm.laert, vinduer: lm.n, treff_faktor: faktor, effekt_kw: rund(effektKw, 2), omlaeringer: lm.omlaeringer },
@@ -1468,7 +1601,9 @@ class Motor {
       if (sp && sp.uavklart && i.holdManuelle !== false) p.vent = true;
     }
     // Det rommene ventes å trekke: de som får varme, og de vi ikke styrer (målt).
-    const styrtKw = plan.filter((p) => p.handling === 'normal' || p.handling === 'manuell' || p.handling === 'utilgjengelig').reduce((s, p) => s + p.effekt, 0);
+    // Senkede rom trekker også: det de ventes å trekke mens de står senket, regnes med.
+    const styrtKw = plan.filter((p) => p.handling === 'normal' || p.handling === 'manuell' || p.handling === 'utilgjengelig').reduce((s, p) => s + p.effekt, 0)
+      + plan.filter((p) => p.handling === 'senket').reduce((s, p) => s + (p.trekk_kw || 0), 0);
     const forventetKw = prognose + styrtKw + reservertKw + holdtAvBil;
     const farge = sonefarge(forventetKw, budsjett.tillatt_kw);
     const senket = plan.filter((p) => p.handling === 'senket');

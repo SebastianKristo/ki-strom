@@ -84,10 +84,10 @@ function husholdning(fro = 1, skala = 1) {
     if (ms >= apparatTil) {
       apparat = 0;
       const travelt = (t >= 6.5 && t < 8) || (t >= 16 && t < 18.5);
-      const sjanse = travelt ? 0.12 : t >= 8 && t < 23 ? 0.02 : 0.003;
+      const sjanse = travelt ? 0.05 : t >= 8 && t < 23 ? 0.02 : 0.003;
       if (tilfeldig() < sjanse) {
         apparat = travelt ? 1.2 + 1.3 * tilfeldig() : 0.6 + 1.0 * tilfeldig();
-        apparatTil = ms + (4 + Math.floor(tilfeldig() * (travelt ? 20 : 12))) * MIN;
+        apparatTil = ms + (4 + Math.floor(tilfeldig() * 12)) * MIN;
       }
     }
     return (kw + apparat) * skala;
@@ -468,8 +468,9 @@ async function lagBolig(v) {
     }
     if (sim.tank) rad.tank = sim.tank.T;
     sim.minutter.push(rad);
-    const t = sim.timer.get(kal.timestart(fra));
-    if (t && rad.grense !== null) t.grense = rad.grense;
+    // Grensen som gjaldt i timen: den appen holdt ved timens første tick.
+    const tn = sim.timer.get(kal.timestart(naa - 1));
+    if (tn && tn.grense === null && rad.grense !== null) tn.grense = rad.grense;
     return rad;
   };
 

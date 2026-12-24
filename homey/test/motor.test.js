@@ -241,9 +241,9 @@ test('budsjettet: det som er igjen av timen fordeles på tiden som er igjen', ()
   assert.equal(b.grense, 6);
   assert.equal(b.igjen, 4);
   assert.equal(b.minutter_igjen, 30);
-  assert.equal(b.tillatt_kw, 6);                       // 4 kWh på en halv time = 8 kW, men aldri over grensen
+  assert.equal(b.tillatt_kw, 6);                       // 4 kWh på en halv time = 8 kW, men aldri over den absolutte grensen
   const sent = m.budsjett(oslo(2026, 11, 23, 17, 55), null, 5.5, 4.0);
-  naer(sent.tillatt_kw, 0.5 / 0.25, 1e-9);            // siste kvarter regnes som et kvarter
+  naer(sent.tillatt_kw, 0.5 / 0.125, 1e-9);           // helt på slutten regnes det som om det er 7,5 minutter igjen
   const uten = m.budsjett(oslo(2026, 11, 23, 17, 30), null, null, 4.0);
   assert.equal(uten.usikker, true);
   assert.equal(uten.forbrukt, 2);
@@ -291,12 +291,13 @@ test('gradvis gjenoppvarming: senkede rom slippes ett om gangen', () => {
   const maal = { stue: maaling(20, 0), gang: maaling(18, 0), bad: maaling(24.5, 0) };
   tick(m, oslo(2026, 11, 23, 17, 55), maal, { totalW: 5000, timeKwh: 5.8 });
   assert.deepEqual(Object.keys(m.t.senket).sort(), ['gang', 'stue']);
-  // ny time: 1,4 kW tillatt etter annet forbruk og reserve — rom til begge (1,0 + 0,5), men ikke romslig
-  const foer = tick(m, oslo(2026, 11, 23, 18, 1), maal, { totalW: 1000, timeKwh: 3.25 });
+  // ny time: 3,2 kW tillatt etter annet forbruk og reserve — rom til begge (2,0 + 1,0: rom som
+  // trenger varme, regnes med det ovnen trekker når den står på), men ikke romslig
+  const foer = tick(m, oslo(2026, 11, 23, 18, 1), maal, { totalW: 1000, timeKwh: 1.5 });
   const s1 = Object.fromEntries(foer.soner.map((p) => [p.key, p.handling]));
   assert.equal(s1.stue, 'normal');
   assert.equal(s1.gang, 'senket');
-  const etter = tick(m, oslo(2026, 11, 23, 18, 5), maal, { totalW: 1000, timeKwh: 3.25 });
+  const etter = tick(m, oslo(2026, 11, 23, 18, 5), maal, { totalW: 1000, timeKwh: 1.5 });
   assert.equal(Object.fromEntries(etter.soner.map((p) => [p.key, p.handling])).gang, 'normal');
 });
 
@@ -314,7 +315,7 @@ test('skyggemodus og avslått motor skriver ingenting', () => {
 test('død termostat og manuelt rom røres ikke; settpunkt som alt stemmer skrives ikke', () => {
   const soner = [SONER[0], { ...SONER[1], styrt: false }, SONER[2]];
   const m = new Motor({}, { soner, skygge: false });
-  const b = tick(m, oslo(2026, 11, 23, 12), { stue: maaling(21, 0, 22), gang: maaling(18, 0), bad: { temp: null, settpunkt: null, effektW: null, levende: false } });
+  const b = tick(m, oslo(2026, 11, 23, 12), { stue: maaling(21, 0, 22), gang: maaling(18, 0), bad: { temp: null, settpunkt: null, effektW: null, levende: false } }, { totalW: 1500 });
   const s = Object.fromEntries(b.soner.map((p) => [p.key, p]));
   assert.equal(s.gang.handling, 'manuell');
   assert.equal(s.bad.handling, 'utilgjengelig');
@@ -326,8 +327,8 @@ test('overstyring gjelder til tiden er ute', () => {
   const naa = oslo(2026, 11, 23, 12);
   m.overstyr('stue', 24.5, 60, naa);
   const maal = { stue: maaling(22, 0), gang: maaling(20, 0), bad: maaling(24, 0) };
-  assert.equal(tick(m, naa + 60000, maal).soner.find((p) => p.key === 'stue').settpunkt, 24.5);
-  assert.equal(tick(m, naa + 61 * 60000, maal).soner.find((p) => p.key === 'stue').settpunkt, 22);
+  assert.equal(tick(m, naa + 60000, maal, { totalW: 1500 }).soner.find((p) => p.key === 'stue').settpunkt, 24.5);
+  assert.equal(tick(m, naa + 61 * 60000, maal, { totalW: 1500 }).soner.find((p) => p.key === 'stue').settpunkt, 22);
   assert.deepEqual(m.t.overstyringer, {});
 });
 
