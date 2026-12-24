@@ -130,4 +130,4 @@ async function start(t, valg, { time = 2 } = {}) {
   return { app, homey, minutt, svikt, sp, varsler, ro };
 }
 
-module.exports = { start, lagHomey, MIN, ROM, VVB, kopi, kal, api, gjenopprett: () => { Module._load = ekteLast; } };
+module.exports = { start, lagHomey, MIN, ROM, VVB, kopi, kal, api, KiEnergiApp, manifest, gjenopprett: () => { Module._load = ekteLast; } };

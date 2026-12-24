@@ -109,3 +109,24 @@ test('pris under null: planen varmer i de timene, men aldri over rommets øvre g
   assert.ok(snitt(10, 14) > snitt(14, 18), 'mer varme i timene med pris under null enn etterpå');
   for (const tall of [plan.kostnad, plan.referanse, plan.spart]) assert.ok(Number.isFinite(tall));
 });
+
+test('hvert steg i planen er den samme regningen som i termisk.js, også for trege anlegg med vind og sol', () => {
+  const { simuler, simulerTreg } = require('../lib/termisk');
+  for (const treghet of [0, 0.75, 2.5]) {
+    const modell = { r: 1.9, k: 0.05, treghet };
+    const timer = Array.from({ length: 18 }, (_, h) => ({
+      ute: -8 + h * 0.4, pris: h % 5 === 0 ? 2.4 : 0.7, min: h < 6 ? 19 : 22, maks: (h < 6 ? 19 : 22) + 1,
+      ...(h % 3 === 0 ? { vilkaar: { k: 0.07, gevinst: 0.3 } } : {}),
+    }));
+    const plan = planlegg({ start: 20.3, modell, effektKw: 1.2, timer, ueff: 0.4 });
+    let ue = treghet > 0 ? 0.4 : 0;
+    for (let h = 0; h < timer.length; h++) {
+      const p = plan.timer[h];
+      const fasit = treghet > 0
+        ? simulerTreg(p.fra, timer[h].ute, p.u, ue, modell, 1, timer[h].vilkaar)
+        : { T: simuler(p.fra, timer[h].ute, p.u, modell, 1, timer[h].vilkaar), ueff: p.u };
+      assert.ok(Math.abs(p.til - fasit.T) < 1e-9, `treghet ${treghet}, time ${h}: ${p.til} mot ${fasit.T}`);
+      ue = fasit.ueff;
+    }
+  }
+});
