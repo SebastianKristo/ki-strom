@@ -88,7 +88,7 @@
     "en": "New device images that follow the Homey guidelines: the device drawn on a white background."
   },
   "0.8.18": {
-    "no": "Stor gjennomgang. Berederen har fått eget vern: den slås aldri av uten bekreftede forutsetninger, og slippes på når noe er uklart. Svikter styringen, går appen over til nødregulering og sier fra. Satser for 2027. Bedre forbruksprognose og timegrense, råd om effekttrinn, læringsoversikt og et kort for avvik i måledata. Valgfritt: lad en del av timen. Mange feil rettet.",
-    "en": "Major review. The water heater has its own safeguard: never switched off without confirmed prerequisites, and released to on when anything is unclear. If the control fails, the app falls back to emergency regulation and tells you. Rates for 2027. Better forecast and hourly limit, capacity step advice, a learning overview and a deviations card. Optional: charge for part of the hour. Many fixes."
+    "no": "Stor gjennomgang. Rettet: ovner som gikk til 35 °C fordi appen trodde du hadde satt det. Berederen har fått eget vern og slås aldri av uten bekreftede forutsetninger. Svikter styringen, går appen over til nødregulering og sier fra. Satser for 2027. Bedre prognose og timegrense, råd om effekttrinn, læringsoversikt og et kort for avvik. Valgfritt: lad en del av timen. Mange feil rettet.",
+    "en": "Major review. Fixed: heaters going to 35 °C because the app thought you had set it. The water heater has its own safeguard and is never switched off without confirmed prerequisites. If the control fails, the app falls back to emergency regulation and tells you. Rates for 2027. Better forecast and hourly limit, capacity step advice, a learning overview and a deviations card. Optional: charge for part of the hour. Many fixes."
   }
 }

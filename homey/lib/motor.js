@@ -59,6 +59,14 @@ const AVVIKSGRADER = ['info', 'mulig_avvik', 'varsel', 'kritisk'];
 // brukes ikke til noe.
 const ROMTEMP_LAVEST = -25;
 const ROMTEMP_HOYEST = 50;
+// Det du setter på termostaten, holdes bare innenfor dette — de samme grensene som en
+// overstyring fra en Flow eller appen. (Står rommets egen dag- eller nattemperatur høyere, er
+// det den som er øvre grense.) En termostat som viser mer, har som regel falt til sin egen
+// høyeste verdi, eller er ikke den noen har skrudd på.
+// Så lenge må en termostat ha stått på noe annet enn det appen har satt, før det sies fra.
+const ETTERNOLER_MIN = 30;
+const MANUELL_LAVEST = 5;
+const MANUELL_HOYEST = 30;
 const ROMTEMP_SPRANG_C = 8;             // et større sprang enn dette mellom to målinger gjør ikke et rom …
 const ROMTEMP_SPRANG_MS = 10 * MIN_MS;  // … så det nye nivået må stå så lenge før det tas for godt
 const ROMTEMP_SAMME_C = 2;              // nivået «står» når målingene holder seg innenfor dette
@@ -1516,6 +1524,23 @@ class Motor {
         // En endring som ventet på å bli avgjort før omstarten, er for gammel til å dømmes nå.
         delete sp.uavklart;
       }
+      // Rommets settpunkt leses fra én termostat. Er det en annen enn sist — den første falt ut,
+      // eller en annen i rommet ble skrudd på — er forskjellen mellom de to ikke en endring noen
+      // har gjort. (Før: sto den andre ovnen i rommet på 35 °C og den første falt ut et minutt,
+      // het det «du satte 35 °C», og 35 ble skrevet til alle ovnene i rommet.) Det teller som en
+      // endring bare når den nye kilden selv nettopp er endret, fra det appen hadde bedt om.
+      // Det samme gjelder en termostat som nettopp er kommet tilbake etter å ha vært borte: det
+      // den viser de første minuttene, er skyen som henter seg inn, ikke deg.
+      if (Number.isFinite(m.settpunkt) && m.settKilde !== undefined) {
+        const byttet = sp.kilde !== undefined && sp.kilde !== null && m.settKilde !== sp.kilde;
+        const hakk = Math.max(0.5, Number(m.steg) || 0.5);
+        const bedtOm = sp.onsket === null ? null : Math.min(Number.isFinite(m.maks) ? m.maks : 35, Math.max(Number.isFinite(m.min) ? m.min : 5, sp.onsket));
+        const selvEndret = byttet && !m.settTilbake && Number.isFinite(m.settFra) && m.settFra !== m.settpunkt
+          && bedtOm !== null && Math.abs(m.settFra - bedtOm) < hakk + (hakk > 0.5 ? 0.01 : 0);
+        if (selvEndret) sp.sett = m.settFra;
+        else if (byttet || m.settTilbake) { sp.sett = m.settpunkt; sp.settMs = ms; delete sp.uavklart; }
+        sp.kilde = m.settKilde;
+      }
       const skiftet = Number.isFinite(m.settpunkt) && m.settpunkt !== sp.sett;
       // En endring vi ikke kunne avgjøre da den kom (se under), avgjøres når den har stått i tre minutter.
       // Skrur du flere hakk etter hverandre, er det én endring: den regnes fra der termostaten sto først.
@@ -1557,6 +1582,13 @@ class Motor {
           if (!sp.tilbakefallMs || ms - sp.tilbakefallMs > 6 * TIME_MS) {
             sp.tilbakefallMs = ms;
             hendelser.push({ type: 'tilbakefall', rom: s.key, tekst: `${s.navn || s.key}: termostaten gikk tilbake til ${m.settpunkt} °C av seg selv. Setter ${sp.onsket} °C igjen. Skjer det ofte, har termostaten trolig et eget program som bør slås av.` });
+          }
+        } else if (endret && i.holdManuelle !== false && (m.settpunkt < MANUELL_LAVEST || m.settpunkt > Math.max(MANUELL_HOYEST, Number(s.dag) || 0, Number(s.natt) || 0))) {
+          // Utenfor det et rom holdes på: verdien tas ikke i bruk, og appen setter sin egen igjen.
+          if (!sp.avvistMs || ms - sp.avvistMs > 6 * TIME_MS) {
+            sp.avvistMs = ms;
+            const tak = Math.max(MANUELL_HOYEST, Number(s.dag) || 0, Number(s.natt) || 0);
+            hendelser.push({ type: 'manuell_avvist', rom: s.key, tekst: `${s.navn || s.key}: termostaten viser ${m.settpunkt} °C. Appen holder ikke et rom ${m.settpunkt > tak ? `over ${tak}` : `under ${MANUELL_LAVEST}`} °C etter en endring på termostaten, så den setter ${sp.onsket} °C igjen. Vil du ha rommet slik, endre temperaturen for rommet i innstillingene.` });
           }
         } else if (endret && i.holdManuelle !== false) {
           const grunnkrav = kravVed(s, ms, { ...i, ...(kontekst.husinnst || {}) }, null, { ...kontekst }).min;
@@ -1658,6 +1690,28 @@ class Motor {
       // Mens en endring på termostaten venter på å bli avgjort (den kan være din), skrives det
       // ikke til den: ellers ville vi selv fjernet det vi venter på å se om blir stående.
       if (sp && sp.uavklart && i.holdManuelle !== false) p.vent = true;
+      // En termostat i rommet som blir stående på noe annet enn det appen har satt. Koblingen
+      // skriver til den på nytt (se MotorKobling._skriv); følger den fortsatt ikke etter en
+      // halvtime, sies det fra — den varmer da etter sin egen innstilling, ikke appens.
+      const sone = soner.find((x) => x.key === p.key);
+      const utakt = this.t.etternoler || (this.t.etternoler = {});     // termostat → ms da den sist ble sett i utakt
+      for (const t of (maalinger[p.key] || {}).termostater || []) {
+        if (!t) continue;
+        const iUtakt = styrer && !p.vent && Number.isFinite(p.settpunkt) && sone && sone.styrt !== false
+          && t.levende && Number.isFinite(t.raa) && !Motor.termostatFolger(t, p.settpunkt);
+        if (!iUtakt) { delete utakt[t.id]; continue; }
+        if (!Number.isFinite(utakt[t.id]) || utakt[t.id] > ms) utakt[t.id] = ms;
+        // Rett etter at appen har skrevet er alle termostater i utakt et øyeblikk. Det er først
+        // når det har vart en halvtime, gjennom flere forsøk, at noe er galt.
+        if (ms - utakt[t.id] < ETTERNOLER_MIN * MIN_MS) continue;
+        const id = `termostat_folger_ikke:${t.id}`;
+        const navn = t.navn || t.id;
+        this._avvik(avviksliste, hendelser, ms, {
+          id, grad: 'varsel', rom: p.key, tittel: `${p.navn || p.key}: ${navn} står på ${grader(t.raa)}, ikke ${grader(Motor.termostatMaal(t, p.settpunkt))}`,
+          tekst: 'Appen har satt temperaturen uten at termostaten har fulgt etter. Den kan ha et eget program eller en modus som overstyrer, eller ha mistet kontakten med skyen sin. Sjekk den i produsentens app. Så lenge den står slik, varmer den etter sin egen innstilling.',
+        });
+        this.t.avvik[id].over = `${navn} står på det appen har satt igjen.`;
+      }
     }
     // Det rommene ventes å trekke: de som får varme, og de vi ikke styrer (målt).
     // Senkede rom trekker også: det de ventes å trekke mens de står senket, regnes med.
@@ -1821,6 +1875,19 @@ class Motor {
   }
 
   /** Settpunktene som skal skrives nå: [{key, settpunkt}]. Tom liste når motoren er av eller i skyggemodus. */
+  /** Det en termostat skal stå på når rommet skal ha `onsket`: med dens egen forskyvning, innenfor dens egne grenser. */
+  static termostatMaal(t, onsket) {
+    const maks = Number.isFinite(Number(t.maks)) ? Number(t.maks) : 35;
+    const min = Number.isFinite(Number(t.min)) ? Number(t.min) : 5;
+    return Math.min(maks, Math.max(min, onsket + (Number(t.forskyvning) || 0)));
+  }
+
+  /** Står termostaten på det rommet skal ha? En som bare tar hele grader, står på 22 når rommet skal ha 21,5. */
+  static termostatFolger(t, onsket) {
+    const hakk = Math.max(0.5, Number(t.steg) || 0.5);
+    return Math.abs(Number(t.raa) - Motor.termostatMaal(t, onsket)) < hakk + (hakk > 0.5 ? 0.01 : 0);
+  }
+
   static skriveliste(bilde) {
     if (!bilde.aktiv || bilde.skygge) return [];
     return bilde.soner

@@ -19,7 +19,7 @@ Ikke flettet inn i `main`, ikke publisert, og ikke installert på noen Homey.
   uten at releet slår seg på av seg selv. Det er ikke funnet noe offentlig råd som dekker at en
   bereder står av det meste av døgnet. Om flyttingen skal finnes i det hele tatt, er ditt valg
   (punkt 11 og 26).
-- **Tall:** 724 automatiske tester, alle bestått. Publiseringsvalideringen er godkjent.
+- **Tall:** 734 automatiske tester, alle bestått. Publiseringsvalideringen er godkjent.
   Besparelser i kroner er ikke målt, og ingen slike tall oppgis.
 
 Detaljene bak hvert funn står i `ARBEIDSPLAN.md`. Kildene står i `docs/KILDER.md`.
@@ -67,7 +67,7 @@ ble gjenskapt mot koden før det ble rettet.
 | Hus, bereder, lading (G1–G11) | 11 | 10 | G7 bortfalt |
 | Romlæring og varmeplan (CA–CJ) | 10 | 10 | — |
 | Innstillinger, API, widgeter (D1–D14) | 14 | 14 | — |
-| Scenariotestene og senere gjennomlesing (F1–F18) | 18 | 17 | **F18** |
+| Scenariotestene, senere gjennomlesing og feil meldt fra drift (F1–F19) | 19 | 18 | **F18** |
 | Gransking av vakta og nødreguleringen | 14 | 14 | — |
 
 **De fem som gikk tapt, er rettet på nytt.** Tallene er fra simuleringen (`docs/SCENARIER.md`):
@@ -89,6 +89,14 @@ ble gjenskapt mot koden før det ble rettet.
 | F16 (P3) | «Forvarming i billig time» ble sagt også når prisen er lik hele døgnet (Norgespris) | Rettet |
 | F17 (P3) | Sprang og nullstilling i telleren ble håndtert uten at det sto noe sted | Rettet: står under merknader i et døgn |
 | F18 (P2) | Etter lang ferie i kulde rekker ikke de minst viktige rommene opp til hjemkomst. To døgn borte ved −6 °C: bad og stue varme, kjøkkenet 1,8 °C under, soverommet 3,8, gangen 6,9 | **Åpen.** Hvert rom planlegges for seg og ser ikke at de andre vil ha den samme plassen under timegrensen. Appen sier fra (F15), men en samlet plan er ikke bygget |
+
+**Meldt fra drift (F19, P1): ovner gikk til 35 °C.** Appen skrev «du satte 35 °C på
+termostaten» uten at noen hadde rørt den. Rommets settpunkt ble lest fra den første termostaten
+som svarte. I et rom med to ovner, der den første falt ut et øyeblikk, ble den andre ovnens
+verdi tatt for en endring du hadde gjort — og skrevet til alle ovnene i rommet og holdt til
+programmet skiftet. Rettet: hver termostat følges for seg, en termostat som nettopp er tilbake
+dømmes ikke, verdier utenfor 5–30 °C tas ikke i bruk, og en ovn som ikke følger appen, rettes
+og varsles. Hvem som først satte 35 °C på ovnen, er ikke avklart; det kom ikke fra appen.
 
 **Komfort mot timegrense.** Rangordningen din setter komfort over effektstyring. Derfor senkes
 et rom aldri mer enn 2 °C (panel) eller 3 °C (gulv) under målet for timens skyld, og et rom som
@@ -341,7 +349,7 @@ ikke får plass som jevn effekt. Detaljene står i `ARBEIDSPLAN.md`, «Bygget p�
 
 ## 17. Tester som er kjørt
 
-- `npm test`: 724 tester i 63 filer, mot etterlignede enheter, et simulert rom med kjent
+- `npm test`: 734 tester i 64 filer, mot etterlignede enheter, et simulert rom med kjent
   fysikk og en simulert bolig. Kjørt 24. desember på den siste koden. Tar om lag halvannet minutt.
 - Publiseringsvalidering (`homey app validate --level publish`): godkjent, med en kjent
   advarsel om tillatelsen `homey:manager:api`.
@@ -414,7 +422,7 @@ det sjekket at appen har sagt fra at alt som kan senkes, er senket.
 
 ## 18. Tester som besto og feilet
 
-- **Nå:** 724 av 724 består, og 264 av 264 sjekker i scenarioene holder.
+- **Nå:** 734 av 734 består, og 264 av 264 sjekker i scenarioene holder.
 - **På koden før omleggingen** holdt 19 av de 264 sjekkene ikke. De nye testene for
   fordelingen (9) og måleren (6) feiler alle på den koden.
 - **Etter omleggingen** feilet seks eksisterende tester. To viste en reell mangel (målet må

@@ -31,6 +31,12 @@ const OVERSTYR_HOYEST = 30;
 /** Det et rom kan stå på i programmet (dag og natt), og det en termostat kan være skrudd til. */
 const ROM_LAVEST = 5;
 const ROM_HOYEST = 35;
+// Rommets settpunkt leses fra termostaten som sist ble endret, i så mange minutter etterpå;
+// ellers fra den første som svarer.
+const KILDE_HOLD_MS = 5 * 60000;
+// Så lenge etter at en termostat er kommet tilbake fra å være utilgjengelig, regnes ikke det
+// den viser som noe du har satt.
+const TILBAKE_RO_MS = 10 * 60000;
 const LENGSTE_MIN = 1440;
 
 /**
@@ -59,6 +65,9 @@ class MotorKobling {
     this.svikt = null;          // Motorvakt.bilde() mens styringen ikke virker (se merkSvikt)
     this.nod = null;            // det nødreguleringen har gjort i denne rekka av feil (se nodregulering)
     this.sistSkrevet = {};      // key → {verdi, ms}
+    this.sistRettet = {};       // termostat → {ms, n}: skrevet til én termostat som sto på noe annet enn rommet
+    this.settSett = {};         // termostat → {v, fra, endretMs, tilbakeMs, borte}: settpunktet slik det sist ble lest
+    this.settFulgtMs = null;    // når settpunktene sist ble fulgt (se _settKilde)
     this.tellere = {};          // enhet → {kwh, ms, w, steg} — effekt regnet fra kWh-telleren
   }
 
@@ -287,14 +296,61 @@ class MotorKobling {
     return { temp: null, kilde: null };
   }
 
-  /** Målingene motoren trenger for hvert rom: {key: {temp, settpunkt, effektW, levende}}. */
-  maalinger(enheter, naa = Date.now()) {
+  /**
+   * Hvilken termostat rommets settpunkt leses fra: den som sist ble endret (noen har skrudd på
+   * den, eller den har fått det appen skrev), ellers den første som svarer.
+   *
+   * Hver termostat følges for seg. Da kan motoren skille «denne termostaten ble endret» fra
+   * «nå leser vi fra en annen termostat enn sist» — det siste er ikke en endring noen har gjort.
+   * `folgMs` er tidspunktet for ticket; uten det (diagnose, tester) leses det bare.
+   * @returns {{e: object|null, fra: number|null, tilbake: boolean}} termostaten, det den sto
+   *   på før hvis den ble endret nå, og om den nettopp er kommet tilbake etter å ha vært borte
+   */
+  _settKilde(sone, termostater, enheter, folgMs = null) {
+    const les = (e) => {
+      if (e.available === false) return null;
+      const raa = MotorKobling.verdi(enheter, { enhet: e.id, kap: 'target_temperature' });
+      return raa === null ? null : raa - (Number((sone.forskyvning || {})[e.id]) || 0);
+    };
+    if (folgMs !== null) {
+      for (const e of termostater) {
+        const v = les(e);
+        const f = this.settSett[e.id];
+        if (v === null) { if (f) f.borte = true; continue; }
+        // Første gang den ses, og når den kommer tilbake: det den viser er utgangspunktet.
+        if (!f || f.borte) this.settSett[e.id] = { v, fra: null, endretMs: null, tilbakeMs: f ? folgMs : null };
+        else if (v !== f.v) Object.assign(f, { fra: f.v, v, endretMs: folgMs });
+      }
+      this.settFulgtMs = folgMs;
+    }
+    const ref = folgMs !== null ? folgMs : this.settFulgtMs;
+    const svarer = termostater.filter((e) => les(e) !== null);
+    if (!svarer.length) return { e: termostater.find((e) => e.available !== false) || termostater[0] || null, fra: null, tilbake: false };
+    const endret = (e) => {
+      const f = this.settSett[e.id];
+      return f && f.endretMs !== null && ref !== null && ref - f.endretMs < KILDE_HOLD_MS ? f.endretMs : -Infinity;
+    };
+    const valgt = svarer.reduce((best, e) => (endret(e) > endret(best) ? e : best), svarer[0]);
+    const f = this.settSett[valgt.id];
+    return {
+      e: valgt,
+      fra: f && f.endretMs !== null && f.endretMs === ref ? f.fra : null,
+      tilbake: Boolean(f && Number.isFinite(f.tilbakeMs) && ref !== null && ref - f.tilbakeMs < TILBAKE_RO_MS),
+    };
+  }
+
+  /**
+   * Målingene motoren trenger for hvert rom: {key: {temp, settpunkt, effektW, levende}}.
+   * `folgMs` gis bare fra ticket: da følges hver termostats settpunkt fra minutt til minutt.
+   */
+  maalinger(enheter, naa = Date.now(), folgMs = null) {
     const ut = {};
     for (const s of this.motor.soner()) {
       const termostater = (s.termostater || []).map((id) => enheter[id]).filter(Boolean);
       const levende = termostater.length > 0 && termostater.some((e) => e.available !== false);
-      // Settpunktet leses fra den første termostaten som svarer.
-      const forste = termostater.find((e) => e.available !== false) || termostater[0];
+      // Settpunktet leses fra én termostat: den som sist ble endret, ellers den første som svarer.
+      const kilde = this._settKilde(s, termostater, enheter, folgMs);
+      const forste = kilde.e;
       const { temp, kilde: tempKilde } = MotorKobling.romtempMed(enheter, s, termostater);
       // Rommets settpunkt leses uten termostatens egen forskyvning.
       const raattSettpunkt = forste ? MotorKobling.verdi(enheter, { enhet: forste.id, kap: 'target_temperature' }) : null;
@@ -326,7 +382,19 @@ class MotorKobling {
       // Rommet har vært åpent siden den som har stått kortest åpen, ble åpnet — er én av dem
       // nettopp åpnet, luftes det nå, selv om en annen henger.
       const aapenSiden = aapne.length && aapne.every((v) => v.siden !== null) ? Math.max(...aapne.map((v) => v.siden)) : null;
-      ut[s.key] = { temp, tempKilde, settpunkt, effektW: effekter.length ? effekter.reduce((a, b) => a + b, 0) : null, levende, aapen, aapenSiden, steg, ...grenser };
+      // Hver termostat for seg: det den står på, og det som trengs for å si hva den skulle stått på.
+      const hverTermostat = termostater.map((e) => {
+        const k = e.capabilitiesObj && e.capabilitiesObj.target_temperature;
+        const raa = e.available === false ? null : MotorKobling.verdi(enheter, { enhet: e.id, kap: 'target_temperature' });
+        return {
+          id: e.id, navn: e.name || e.id, levende: e.available !== false && raa !== null, raa,
+          forskyvning: Number((s.forskyvning || {})[e.id]) || 0,
+          min: k && Number.isFinite(Number(k.min)) ? Number(k.min) : 5, maks: k && Number.isFinite(Number(k.max)) ? Number(k.max) : 35,
+          steg: (k && Number(k.step)) || 0.5,
+        };
+      });
+      const sett = { settKilde: forste ? forste.id : null, settFra: kilde.fra, settTilbake: kilde.tilbake, termostater: hverTermostat };
+      ut[s.key] = { ...sett, temp, tempKilde, settpunkt, effektW: effekter.length ? effekter.reduce((a, b) => a + b, 0) : null, levende, aapen, aapenSiden, steg, ...grenser };
     }
     return ut;
   }
@@ -374,7 +442,7 @@ class MotorKobling {
       timeKwh: kalkBilde && kalkBilde.time ? kalkBilde.time.kwh : null,
       // En måler som er valgt, men har falt ut: det den sist viste, er ikke timens forbruk nå.
       maalerTaus: Boolean(kalkBilde && kalkBilde.maaler && kalkBilde.maaler.lever === false && this.app.innstillinger().maalerEnhet),
-      maalinger: this.maalinger(enheter),
+      maalinger: this.maalinger(enheter, undefined, naa),
       kontekst: hus.kontekst,
       reservertKw: (hus.reservertKw || 0) + holdtAvKw,
       forrangKw: hus.forrangKw || 0,
@@ -505,6 +573,43 @@ class MotorKobling {
       }
       if (!gjelder()) return;
       this.sistSkrevet[key] = { verdi: settpunkt, ms: naa, feilet };
+    }
+    await this._rettEtternolere(enheter, naa, soner, gjelder);
+  }
+
+  /**
+   * Rommets settpunkt leses fra én termostat. Står en annen termostat i rommet på noe annet —
+   * den var borte da det ble skrevet, skyen dens tok ikke imot, eller den har falt tilbake til
+   * en egen verdi — ble det før aldri rettet før programmet skiftet neste gang: ovnen kunne stå
+   * på sitt høyeste i timevis uten at appen så det. Nå skrives det til akkurat den termostaten,
+   * høyst hvert tiende minutt, og hver time når den ikke har fulgt etter tre ganger.
+   */
+  async _rettEtternolere(enheter, naa, soner, gjelder = () => true) {
+    if (!this.bilde || !this.bilde.aktiv || this.bilde.skygge) return;
+    const iLista = new Set(Motor.skriveliste(this.bilde).map((p) => p.key));
+    for (const p of this.bilde.soner) {
+      // Rom som nettopp er skrevet til (eller venter på tur) tas der; rom som venter på å se om
+      // en endring er din, røres ikke.
+      if (iLista.has(p.key) || p.vent || !Number.isFinite(p.settpunkt) || !soner[p.key] || soner[p.key].styrt === false) continue;
+      for (const id of soner[p.key].termostater || []) {
+        if (!gjelder()) return;
+        const e = enheter[id];
+        const kap = e && e.capabilitiesObj && e.capabilitiesObj.target_temperature;
+        if (!kap || e.available === false || !Number.isFinite(Number(kap.value)) || kap.value === null) continue;
+        const t = { raa: Number(kap.value), forskyvning: Number((soner[p.key].forskyvning || {})[id]) || 0, min: kap.min ?? 5, maks: kap.max ?? 35, steg: Number(kap.step) || 0.5 };
+        if (Motor.termostatFolger(t, p.settpunkt)) { delete this.sistRettet[id]; continue; }
+        const r = this.sistRettet[id] || { ms: -Infinity, n: 0 };
+        if (naa - r.ms < (r.n >= 3 ? 60 : 10) * 60000) continue;
+        const verdi = Motor.termostatMaal(t, p.settpunkt);
+        this.sistRettet[id] = { ms: naa, n: r.n + 1 };
+        try {
+          await e.setCapabilityValue({ capabilityId: 'target_temperature', value: verdi });
+          this.drift.settpunkt(naa, true);
+        } catch (feil) {
+          this.drift.settpunkt(naa, false);
+          this.app.log(`Kunne ikke sette ${e.name} til ${verdi} °C: ${feil.message}`);
+        }
+      }
     }
   }
 
