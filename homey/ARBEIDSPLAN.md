@@ -36,7 +36,7 @@ Sist oppdatert: 2026-12-24.
 | 6 | Lært trinn og råd, læringsoversikt i innstillingene | Ferdig og testet: holdbar timegrense (`12697f0`), råd om effekttrinn (`f8ee5e0`), visning i innstillingene (`c340046`) |
 | 7 | Bekreftede funn fra granskerne | Ferdig og testet: B (`64d1e9a`, `00e14e8`), C (`e62f60c`), A (`648b1ad`), D (`05fb568`). Lading en del av timen (`c750658`, `62b22d8`) kom til underveis |
 | 8 | Scenariotester og simulering før/etter | `scripts/simuler-trinn.js` og `scripts/simuler-prognose.js` ferdig. De 40 scenarioene var skrevet og kjørt, men **gikk tapt** ved containerbyttet før de ble sendt inn. Bygges ikke på nytt før eieren har sagt ja |
-| 8b | Funn fra scenariotestene (F1–F10) | F1, F2, F3, F6, F9 var rettet, men gikk tapt (se nederst). F4, F5, F7, F8, F10 rettes nå |
+| 8b | Funn fra scenariotestene (F1–F10) | F4, F5, F7, F8 og F10 er rettet og testet (`43f790d`, `fe7f06b`, `2814648`, `e5d0b65`). F1, F2, F3, F6, F9 var rettet, men gikk tapt (se nederst), og bygges ikke på nytt før eieren har sagt ja |
 | 9 | Dokumentasjon, versjon 0.8.18, validering, push, sluttrapport | Venter |
 
 ## Funn (P0 kritisk sikkerhet … P4 senere)
@@ -402,13 +402,38 @@ ikke etterprøves før simulatoren er bygget på nytt. Ingenting av det er målt
 | F1 (P1) | Senkede rom regnes som 0 kW i prognosen for timen, så «alt er senket» kommer for sent til at noe kan gjøres. Etter tre timers strømbrudd trakk alle ovnene fullt, og berederen ble slått på kl. 22:01 i en time som endte på over 8 kWh mot grensen 6 | Var rettet — tapt |
 | F2 (P1) | Faller strømmåleren ut midt i en time, fryses timens forbruk på siste verdi og vises som sikkert: «timen ligger an til 1,78 kWh av 4,7» mens det var brukt 5,45. Senkede rom slippes, og timen endte på 5,55 kWh uten at det ble sagt fra | Var rettet — tapt |
 | F3 (P1) | Hopper kWh-registeret 5000 kWh midt i en time, viser kalkulatoren spranget som timens forbruk (5002 kWh «foreløpig»), og motoren regner tillatt effekt til −15 000 kW resten av timen | Var rettet — tapt |
-| F4 (P2) | En føler som viser 60 °C (eller −30 °C) vises som rommets temperatur uten at det sies fra, og når tallet retter seg, tas spranget for lufting og varmen pauses | Åpen — rettes nå |
-| F5 (P1) | Henger føleren i termostaten like over settpunktet, slår ovnen aldri inn: rommet falt fra 22 til under 15 °C på seks timer ved −8 ute, mens appen viste 22,6 °C og «normal» | Åpen — rettes nå |
+| F4 (P2) | En føler som viser 60 °C (eller −30 °C) vises som rommets temperatur uten at det sies fra, og når tallet retter seg, tas spranget for lufting og varmen pauses | ☑ Rettet i `2814648`: verdier utenfor −25 … 50 °C og sprang over 8 °C brukes ikke, rommet følger programmet, og det sies fra |
+| F5 (P1) | Henger føleren i termostaten like over settpunktet, slår ovnen aldri inn: rommet falt fra 22 til under 15 °C på seks timer ved −8 ute, mens appen viste 22,6 °C og «normal» | ☑ Rettet i `2814648`, så langt målingene rekker: varsel etter tre timer når føleren viser tideler og rommet skulle ha endret seg minst 3 °C; mulig avvik for grove følere. Appen kan ikke varme rommet for en termostat som ikke måler — det må noen se på |
 | F6 (P2) | Når huset eksporterer og kWh-registeret står stille, anslår motoren timens forbruk fra negativ effekt og viser «timen ligger an til −4,9 kWh» | Var rettet — tapt |
-| F7 (P2) | Uten værvarsel og uten utemåler regner varmeplanen for lærte rom med 0 °C ute, og ingenting sier at utetemperaturen mangler | Åpen — rettes nå |
-| F8 (P1) | Overstyring av et rom (API-et og `MotorKobling.overstyr`) tar imot enhver temperatur — 45, 2, −40 og «ikke et tall» — mens «hold» og Flow-kortet krever 5–30 °C. Badet (prioritet 1) ble satt til termostatens laveste verdi | Åpen — rettes nå |
+| F7 (P2) | Uten værvarsel og uten utemåler regner varmeplanen for lærte rom med 0 °C ute, og ingenting sier at utetemperaturen mangler | ☑ Rettet i `fe7f06b`: planen hviler, rommene følger programmet, forvarmingen regnes som −10 °C, og det varsles etter en halvtime |
+| F8 (P1) | Overstyring av et rom (API-et og `MotorKobling.overstyr`) tar imot enhver temperatur — 45, 2, −40 og «ikke et tall» — mens «hold» og Flow-kortet krever 5–30 °C. Badet (prioritet 1) ble satt til termostatens laveste verdi | ☑ Rettet i `43f790d`: 5–30 °C og 1–1440 minutter kreves i API-et, koblingen og kjernen |
 | F9 (P2) | Appen skriver settpunktet til samme termostat fram og tilbake fra ett minutt til det neste, også om natten når bare ovnene den selv styrer slår av og på | Var rettet — tapt |
-| F10 (P2) | Skrur beboeren på termostaten innen tre minutter etter at appen selv endret settpunktet, oppfattes det ikke: appen skriver sin egen verdi tilbake uten å si fra | Åpen — rettes nå |
+| F10 (P2) | Skrur beboeren på termostaten innen tre minutter etter at appen selv endret settpunktet, oppfattes det ikke: appen skriver sin egen verdi tilbake uten å si fra | ☑ Rettet i `e5d0b65`: endringen huskes, det skrives ikke til termostaten imens, og den holdes når den har stått i tre minutter |
+
+### Avvik og validering av romtemperaturen — slik det er bygget (F4, F5, F7, F10)
+
+- **Avvik** (`avvik` i motorens bilde, kortet «Avvik» på oversikten): data som mangler eller
+  ikke kan stemme, med grad — til opplysning, mulig avvik, varsel, kritisk. Bare varsel og
+  kritisk går til tidslinjen og Flow-kortet «Et varsel ble sendt» (type «avvik»). Hvert avvik
+  sies én gang, og at det er over sies også.
+- **Utetemperaturen mangler** (varsel etter 30 min): varmeplanen hviler, rommene følger
+  programmet, forvarmingen regnes som −10 °C. Ingenting læres.
+- **Romtemperatur utenfor −25 … 50 °C** (varsel etter 10 min): brukes ikke.
+- **Sprang over 8 °C mellom to målinger**: brukes ikke før nivået har stått i ti minutter.
+  Hopper målingen rundt i over en halvtime, varsles det.
+- **Føler som står helt stille**: varsel etter tre timer når føleren ellers viser steg på
+  0,2 °C eller mindre og rommet — slik det er lært, med det ovnen har gjort — skulle ha endret
+  seg minst 3 °C. Mulig avvik etter seks timer og 6 °C for følere som melder i grove steg, og
+  for en finoppløst føler som har stått stille i et døgn.
+- **Grenser som ikke kan fjernes i programvare.** Henger føleren i selve termostaten, regulerer
+  termostaten etter feil temperatur uansett hva appen ber om. Appen varsler, slutter å planlegge
+  og lære av målingen, og lar programmets temperatur stå — den skrur ikke settpunktet opp eller
+  ned for å kompensere, fordi den ikke vet hva temperaturen er. Et rom uten lært modell, og en
+  ovn der appen ikke vet om den står på eller av, gir ikke grunnlag for mer enn «mulig avvik»
+  etter et døgn.
+- **Tersklene er valgt, ikke målt.** −25/50 °C, 8 °C, 3 timer/3 °C og 6 timer/6 °C er satt ut
+  fra hva et rom fysisk kan gjøre og hvor mye modellen pleier å bomme. De er ikke prøvd mot
+  målinger fra et ekte hus, og bør ses over når appen har gått en vinter.
 
 ### Omleggingen av fordelingen — slik den var bygget
 
@@ -505,3 +530,7 @@ testforutsetninger som ikke lenger holdt, og scenario 29, 35 og 36 var ikke unde
 | 2026-12-18 | `npm test` på det som ble sjekket inn i `dd3948f` (uthentet indeks) | 309 bestått, 0 feilet |
 | 2026-12-18 | Nytt søk etter Stortingets vedtak om elavgiften for 2027 | ikke funnet; satsen står fortsatt som foreløpig (se `docs/KILDER.md`) |
 | 2026-12-24 | `npm test` på `c340046` i ny container (etter `npm ci`) | 565 bestått, 0 feilet |
+| 2026-12-24 | `test/kommandoer.test.js` mot koden før `43f790d` (F8) | 1 bestått, 8 feilet (som ventet); etter: 9 bestått |
+| 2026-12-24 | `test/avvik.test.js` mot koden før (F7, F4, F5) | 0 bestått, 18 feilet. Fem av dem feiler bare fordi feltet `avvik` ikke fantes: de er vakter, ikke feil som er vist |
+| 2026-12-24 | `test/manuell-rask.test.js` mot koden før `e5d0b65` (F10) | 2 bestått, 4 feilet: de to som viser feilen, og to som spør etter nye felt. De to som besto, er vakter |
+| 2026-12-24 | `npm test` på `e5d0b65` | 599 bestått, 0 feilet |
