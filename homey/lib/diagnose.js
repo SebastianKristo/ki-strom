@@ -152,6 +152,7 @@ function somTekst(d) {
     const s = r.sone;
     linjer.push(`Oppsett: ${s.type}, ${tall(s.nominell)} kW, dag ${tall(s.dag)} / natt ${tall(s.natt)} °C, program ${s.profil}, prioritet ${s.prio}${s.styrt === false ? ', styres ikke' : ''}${s.kjoligNatt ? ', kjølig natt' : ''}`);
     linjer.push(`Nå: ${tall(r.maaling.temp)} °C, settpunkt ${tall(r.maaling.settpunkt)} °C, effekt ${Number.isFinite(r.maaling.effektW) ? `${tall(r.maaling.effektW, 0)} W` : 'måles ikke'}${r.maaling.aapen ? ', vindu/dør åpen' : ''}`);
+    if (r.valg) linjer.push(`Appen vil: ${Number.isFinite(r.valg.settpunkt) ? `${tall(r.valg.settpunkt)} °C` : 'rører den ikke'} — ${[r.valg.forklaring, String(r.valg.forklaring || '').includes(r.valg.grunn) ? null : r.valg.grunn].filter(Boolean).join('. ') || r.valg.handling}`);
     const dk = dekning(r.tid);
     if (dk) linjer.push(`Siste to døgn: effekt målt ${tall(dk.maalt * 100, 0)} %, antatt varmer ${tall(dk.varmer * 100, 0)} %, antatt står ${tall(dk.staar * 100, 0)} %, vet ikke ${tall(dk.ukjent * 100, 0)} %`);
     const m = r.modell;
@@ -180,6 +181,12 @@ function somTekst(d) {
     const gradnavn = { info: 'til opplysning', mulig_avvik: 'mulig avvik', varsel: 'varsel', kritisk: 'kritisk' };
     linjer.push('', '== Avvik ==');
     for (const a of d.avvik) linjer.push(`${a.grad === 'varsel' || a.grad === 'kritisk' ? '⚠' : '·'} ${a.tittel} (${gradnavn[a.grad] || a.grad}, siden ${kl(Date.parse(a.siden))}). ${a.tekst}`);
+  }
+  if (d.hus) {
+    const h = d.hus;
+    linjer.push('', '== Hus ==', `${h.modus}${h.borte ? ' (bortemodus er på)' : ''}. Hjemme: ${h.hjemme}, ute: ${h.ute}${h.ukjent ? `, ukjent: ${h.ukjent}` : ''}.`);
+    if (h.borte_siden) linjer.push(`Tomt siden ${kl(Date.parse(h.borte_siden))}.`);
+    if (h.borte) linjer.push(h.hjemkomst ? `Ventet hjem ${kl(Date.parse(h.hjemkomst))}.` : 'Ingen hjemkomst er satt.');
   }
   linjer.push('', '== Motor ==');
   for (const [k, v] of Object.entries(d.motor || {})) if (v !== undefined) linjer.push(`${k}: ${typeof v === 'object' && v !== null ? JSON.stringify(v) : v}`);

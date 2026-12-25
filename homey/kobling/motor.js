@@ -387,7 +387,8 @@ class MotorKobling {
         const k = e.capabilitiesObj && e.capabilitiesObj.target_temperature;
         const raa = e.available === false ? null : MotorKobling.verdi(enheter, { enhet: e.id, kap: 'target_temperature' });
         return {
-          id: e.id, navn: e.name || e.id, levende: e.available !== false && raa !== null, raa,
+          id: e.id, navn: e.name || e.id, levende: e.available !== false && raa !== null, raa, borte: e.available === false,
+          app: /^homey:app:([^:]+)/.exec(String(e.driverId || e.driverUri || ''))?.[1] || null,
           forskyvning: Number((s.forskyvning || {})[e.id]) || 0,
           min: k && Number.isFinite(Number(k.min)) ? Number(k.min) : 5, maks: k && Number.isFinite(Number(k.max)) ? Number(k.max) : 35,
           steg: (k && Number(k.step)) || 0.5,
@@ -924,6 +925,8 @@ class MotorKobling {
         raa: this.motor.modeller.diagnose(s.key),
         tid: this.motor.t.diag[s.key] || null,
         styring: this.motor.t.sp[s.key] || null,
+        // Det motoren bestemte sist, og hvorfor.
+        valg: (((this.bilde || {}).soner || []).find((p) => p.key === s.key)) || null,
         enheter: Array.from(liste.values()),
       };
       r.funn = funn(r, naa);
@@ -954,6 +957,13 @@ class MotorKobling {
         maalt_fra: k.nettleie && k.nettleie.maalt_fra,
         time: k.time || null, maaler: k.maaler || null, problemer: k.problemer || [], merknader: k.merknader || [],
       },
+      // Regnes huset som tomt? Uten navn: diagnosen deles gjerne med andre.
+      hus: this.app.hus.bilde ? {
+        modus: this.app.hus.bilde.modus, borte: this.app.hus.bilde.borte, borte_siden: this.app.hus.bilde.borte_siden, hjemkomst: this.app.hus.bilde.hjemkomst,
+        hjemme: (this.app.hus.bilde.personer || []).filter((p) => p.hjemme === true).length,
+        ute: (this.app.hus.bilde.personer || []).filter((p) => p.hjemme === false).length,
+        ukjent: (this.app.hus.bilde.personer || []).filter((p) => p.hjemme === null).length,
+      } : null,
       bereder: (this.app.hus.bilde && this.app.hus.bilde.bereder) || null,
       logg: (this.motor.t.logg || []).slice(-15).reverse(),
     };

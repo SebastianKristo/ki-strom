@@ -113,3 +113,12 @@ test('rommodellen tar vare på de siste vinduene, og rapporten kan leses', () =>
   assert.match(tekst, /target_temperature = 22 \(min 5, maks 30, steg 0.5\)/);
   assert.ok(ferdigLaert);
 });
+
+test('diagnosen sier om huset regnes som tomt, og hva appen vil med hvert rom og hvorfor — uten navn på personer', () => {
+  const rom = { navn: 'Bad', funn: [], sone: { type: 'gulv', nominell: 0.6, dag: 24, natt: 24, profil: 'konstant', prio: 2 }, maaling: { temp: 18.2, settpunkt: 12, effektW: 0 },
+    modell: { n: 0, nVarm: 0, nKald: 0, laert: true, sikkerhet: 0.8 }, raa: {}, enheter: [], tid: null, valg: { settpunkt: 12, handling: 'normal', forklaring: 'Bortemodus — laveste temperatur. Rommet er på måltemperatur', grunn: 'Bortemodus — laveste temperatur' } };
+  const d = { versjon: '1', ms: NAA, rom: [rom], hus: { modus: 'Borte', borte: true, borte_siden: new Date(NAA).toISOString(), hjemkomst: null, hjemme: 0, ute: 3, ukjent: 1 } };
+  const tekst = somTekst(d);
+  assert.match(tekst, /Appen vil: 12 °C — Bortemodus — laveste temperatur\. Rommet er på måltemperatur\n/);
+  assert.match(tekst, /== Hus ==\nBorte \(bortemodus er på\)\. Hjemme: 0, ute: 3, ukjent: 1\.\nTomt siden .+\nIngen hjemkomst er satt\./);
+});

@@ -3,7 +3,7 @@
 Levende dokument. Oppdateres etter hvert som oppgaver fullføres, så arbeidet kan tas opp igjen
 uten å lese alt på nytt. Gren: `homey/gjennomgang` (fra `main` 0.8.16). Neste versjon: 0.8.18.
 
-Sist oppdatert: 2026-12-24.
+Sist oppdatert: 2026-12-25.
 
 > **24. desember 2026:** utviklingsmiljøets container ble byttet ut midt i arbeidet. Alt som var
 > sendt inn og dyttet til GitHub (til og med `c340046`) er intakt. Scenariosamlingen og
@@ -451,6 +451,9 @@ ikke etterprøves før simulatoren er bygget på nytt. Ingenting av det er målt
 | F17 (P3) | Et sprang i telleren, eller en teller som begynner på nytt, ble håndtert uten at det ble sagt noe sted. Funnet i scenario 38 | ☑ Rettet i `3f108a9`: står under merknader i et døgn, med tidspunkt, og at det ikke er regnet som forbruk |
 | F18 (P2) | Etter lang ferie i kulde rekker ikke de minst viktige rommene opp til hjemkomst. Scenario 35 (to døgn borte, −6 °C): badet og stua var varme, kjøkkenet manglet 1,8 °C, soverommet 3,8 og gangen 6,9. Timene fra kl. 06 til 16 lå på 4,0–4,6 kWh av 4,7; natta før var det ledig plass (2,6–3,1 kWh). Hvert rom planlegges for seg og ser ikke at de andre vil ha den samme plassen | ☐ **Åpent.** Appen sier nå fra om hvilke rom som ikke rakk opp (F15). En samlet plan for alle rommene er ikke bygget |
 | F19 (P1) | Meldt fra eierens hus (0.8.15): ovner gikk til 35 °C, og appen skrev «Stue: du satte 35 °C på termostaten. Det holdes til kl. 23:00». Ingen hadde rørt dem. Årsak: rommets settpunkt leses fra den første termostaten som svarer. Stua har to ovner som faller ut og kommer tilbake; da den første falt ut, ble den andre ovnens verdi lest, forskjellen ble tatt for en endring eieren hadde gjort, og verdien ble skrevet til alle ovnene i rommet og holdt i ti timer. I tillegg ble en ovn nummer to som sto på noe annet, aldri rettet før programmet skiftet. Meldingen er gjenskapt ordrett i test | ☑ Rettet: hver termostat følges for seg, og at kilden bytter, er ikke en endring. En termostat som nettopp er tilbake, dømmes ikke de første ti minuttene. Det som settes på en termostat, holdes bare innenfor 5–30 °C (eller rommets egen temperatur når den er høyere); ellers setter appen sin egen verdi igjen og sier hvorfor. En ovn som står på noe annet enn rommet, skrives det til, og følger den ikke på en halvtime, varsles det. `test/termostat-kilde.test.js` (10 tester; 9 feiler på koden før). **Ikke avklart:** hvem som først satte 35 °C på ovnen — det kom fra ovnen eller Mill-skyen, ikke fra appen |
+| F20 (P2) | Fra eierens diagnose (0.8.19): kjøkkenet ble satt til 25 °C mens badet sto på 12 som i bortemodus. Med tallene fra diagnosen gir koden kjøkkenet 24,5 °C i et tomt hus, uansett hvor lenge det er til hjemkomst. **Innført i 0.8.18** (`e62f60c`): et lært rom som ikke rekker opp fra noe lavere, ble holdt en halv grad under dagtemperaturen. Kjøkkenets modell sier 0,27 °C/t, og føleren der har stått på 24 °C i 44 timer | ☑ Rettet i 0.8.20: må et rom stå varmere enn den faste bortetemperaturen for å rekke opp, gjelder det bare de siste 10–24 timene før en kjent hjemkomst. Ellers den faste bortetemperaturen |
+| F21 (P2) | Fem Mill-ovner i fire rom var borte fra Homey i over et døgn uten at appen varslet: det sto bare i diagnosen | ☑ Rettet i 0.8.20: samlet varsel per app etter en time, og beskjed når de er tilbake |
+| F22 (P3) | Diagnosen sa ikke om huset regnes som tomt, eller hvorfor et rom får temperaturen sin | ☑ 0.8.20: avsnittet «Hus» (uten navn på personer) og linja «Appen vil: …» for hvert rom |
 
 ### Avvik og validering av romtemperaturen — slik det er bygget (F4, F5, F7, F10)
 
@@ -762,3 +765,5 @@ testforutsetninger som ikke lenger holdt, og scenario 29, 35 og 36 var ikke unde
 | 2026-12-24 | F19 gjenskapt mot etterlignede termostater før retting: to ovner, den andre på 35 °C, den første borte i fem minutter | Meldingen «Stue: du satte 35 °C på termostaten. Det holdes til kl. 23:00, da programmet skifter.» kom ordrett, og 35 ble skrevet til begge ovnene. Etter retting: ingen melding, 35 skrives aldri, og ovnen som ikke følger, meldes etter 30 minutter |
 | 2026-12-24 | `test/termostat-kilde.test.js` (10 tester) på koden nå og på koden før (`88e4fe3`) | 10 av 10 består nå; 9 av 10 feiler før (én av de ni prøver bare funksjoner som ikke fantes) |
 | 2026-12-24 | `npm run bygg`, `npm test`, publiseringsvalidering og scenario 1, 8, 34 og 39 etter F19 | 734 bestått, 0 feilet; godkjent for publisering; alle sjekkene i de fire scenarioene holder |
+| 2026-12-25 | F20 regnet med tallene fra eierens diagnose (ute 5 °C, hjemkomst om to døgn og ukjent) | Før: kjøkken 24,5 °C. Etter: 18 °C. Badet får 12 °C både før og etter (laveste bortetemperatur) |
+| 2026-12-25 | Hele testsamlingen, `npm run bygg` og publiseringsvalidering for 0.8.20 | 737 bestått, 0 feilet; godkjent for publisering |

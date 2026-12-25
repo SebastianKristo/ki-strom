@@ -21,7 +21,7 @@ const { forvarmingMinutter, holdepaadrag, simulerTreg } = require('./termisk');
 const { Sparing } = require('./sparing');
 const { Rommodeller, innsikt, innsiktTekst, blokkVed, vilkaar: romvilkaar } = require('./rommodell');
 const { planlegg, settpunktNaa } = require('./varmeplan');
-const { kravVed, erDag, klokke } = require('./program');
+const { kravVed, erDag, klokke, fastBortetemp } = require('./program');
 const { Lastprofil } = require('./profil');
 const { Varselavvik } = require('./vaer');
 const { Trinnraad } = require('./trinnraad');
@@ -30,6 +30,12 @@ const { solmot } = require('./sol');
 const TIME_MS = 3600000;
 const TREGE = new Set(['gulv', 'vannbaaren']);
 const BORTE_MARGIN = 1.3;
+// Må et rom stå varmere enn den faste bortetemperaturen for å rekke opp, holdes det slik bare
+// så lenge før en kjent hjemkomst (timer): minst dette, høyst dette.
+const BORTE_OPPE_MIN_T = 10;
+const BORTE_OPPE_MAKS_T = 24;
+// Har en ovn vært borte fra Homey så lenge (minutter), sies det fra.
+const TERMOSTAT_BORTE_MIN = 60;
 const TYPER = ['panel', 'gulv', 'vannbaaren', 'varmepumpe'];
 const MIN_MS = 60000;
 const DOGN_MS = 86400000;
@@ -875,7 +881,26 @@ class Motor {
     // Bortetemperaturen for dette rommet, hvis huset er i bortemodus og motoren skal velge den.
     const borte = {};
     const kx = { ...kontekst, bortetemp: kontekst.borte && i.borteAutoTemp !== false ? this.bortetemp(sone, uteTimer, i, borte) : null };
+    // Et rom som må stå varmere enn den faste bortetemperaturen for å rekke opp, holdes slik når
+    // dere snart kommer — ikke hele tiden huset er tomt. Uten en kjent hjemkomst, eller lenge før den, gjelder den faste
+    // bortetemperaturen. (Før sto et kjøkken på 24,5 °C i et tomt hus i dagevis, fordi modellen
+    // sa at rommet varmes sakte.)
+    let sakte = null;
+    const fast = Math.max(fastBortetemp(sone, i), Number(i.borteMinTemp) || 0);
+    if (kx.bortetemp !== null && kx.bortetemp > fast) {
+      const hjem = kx.hjemkomstMs !== null && kx.hjemkomstMs !== undefined ? kx.hjemkomstMs : null;
+      const behov = forvarmingMinutter(modell, fast, Number.isFinite(Number(sone.dag)) ? Number(sone.dag) : 21, Math.min(...uteTimer));
+      const foer = behov === null ? BORTE_OPPE_MAKS_T : Math.min(BORTE_OPPE_MAKS_T, Math.max(BORTE_OPPE_MIN_T, (behov / 60) * BORTE_MARGIN));
+      if (hjem === null || ms < hjem - foer * TIME_MS) {
+        borte.rekkerIkke = false;
+        kx.bortetemp = fast;
+        sakte = hjem === null
+          ? 'Bortemodus — fast bortetemperatur. Rommet varmes sakte opp: sett hjemkomst, så starter oppvarmingen i tide'
+          : `Bortemodus — fast bortetemperatur. Rommet varmes sakte opp, så oppvarmingen starter ${Math.round(foer)} timer før hjemkomst`;
+      }
+    }
     let krav = this.krav(sone, ms, i, o, kx);
+    if (sakte && !krav.fast) krav = { ...krav, grunn: sakte };
     // Står bortetemperaturen like under dagtemperaturen fordi rommet ikke rekker opp fra noe
     // lavere, skal forklaringen si det — ikke at dette er «det laveste rommet rekker opp fra».
     const ventes = kx.hjemkomstMs !== null && kx.hjemkomstMs !== undefined && ms >= kx.hjemkomstMs;
@@ -1651,6 +1676,27 @@ class Motor {
         modell: { ...innsikt(lm, effektKw), tekst: innsiktTekst(lm, effektKw), laert: lm.laert, vinduer: lm.n, treff_faktor: faktor, effekt_kw: rund(effektKw, 2), omlaeringer: lm.omlaeringer },
         plan: maal.plan ? maal.plan.timer.slice(0, 24).map((t) => ({ u: t.u, til: rund(t.til, 1), min: t.min, pris: rund(t.pris, 3) })) : null,
       });
+    }
+
+    // Ovner som er borte fra Homey: appen kan verken styre dem eller se hva de står på. Samlet
+    // per app, for faller appen deres ut, faller alle ut samtidig — og da er det den som må startes.
+    if (styrer) {
+      const borteFra = new Map();
+      for (const s of soner) {
+        if (s.styrt === false) continue;
+        for (const t of (maalinger[s.key] || {}).termostater || []) {
+          if (t && t.borte) borteFra.set(t.app || '', (borteFra.get(t.app || '') || []).concat([t.navn || t.id]));
+        }
+      }
+      for (const [appId, navn] of borteFra) {
+        const id = `termostater_borte:${appId}`;
+        const en = navn.length === 1;
+        this._avvik(avviksliste, hendelser, ms, {
+          id, grad: 'varsel', tittel: en ? `${navn[0]} svarer ikke i Homey` : `${navn.length} ovner svarer ikke i Homey`,
+          tekst: `${en ? '' : `${navn.join(', ')}. `}Appen kan ikke styre ${en ? 'den' : 'dem'} og ser ikke hva ${en ? 'den' : 'de'} står på: ${en ? 'den' : 'de'} kan stå på det ${en ? 'den' : 'de'} sist fikk, også om det er varmt og huset er tomt. Start appen ${en ? 'dens' : 'deres'} på nytt i Homey, og sjekk ${en ? 'ovnen' : 'ovnene'} i produsentens app.`,
+        }, TERMOSTAT_BORTE_MIN);
+        this.t.avvik[id].over = `${en ? `${navn[0]} svarer` : 'Ovnene svarer'} i Homey igjen.`;
+      }
     }
 
     // Utetemperaturen mangler: verken måler eller varsel. Sies fra når det har vart en halvtime.

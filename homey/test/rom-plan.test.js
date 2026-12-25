@@ -157,7 +157,8 @@ test('bortetemperaturen: et lært rom som ikke rekker opp fra noe lavere, holdes
 
   // Slik det ser ut i motoren: kravet, og forklaringen som sier hvorfor.
   const ms = oslo(2026, 12, 18, 12, 0);
-  const borte = { naaMs: ms, borte: true, hjemkomstMs: null, personer: {} };
+  // Det holdes oppe bare når dere snart kommer (se testen under).
+  const borte = { naaMs: ms, borte: true, hjemkomstMs: ms + 12 * TIME, personer: {} };
   const ut = m.maal(STUE, ms, { temp: 21.6 }, { kalk: null, spot: null, uteTimer: kaldt, kontekst: borte });
   assert.equal(ut.krav, 21.5);
   assert.ok(ut.mal >= 21.5, 'kravet akkurat nå går foran planen');
@@ -176,6 +177,31 @@ test('bortetemperaturen: et lært rom som ikke rekker opp fra noe lavere, holdes
   const hjemme = utenPlan.maal(STUE, ms, { temp: 21.6 }, { kalk: null, spot: null, uteTimer: kaldt, kontekst: { ...borte, hjemkomstMs: ms - TIME } });
   assert.equal(hjemme.krav, 22);
   assert.match(hjemme.grunn, /^Hjemkomst/);
+});
+
+test('et rom som varmes sakte, holdes ikke varmt i et tomt hus — bare det siste døgnet før en kjent hjemkomst', () => {
+  // Meldt fra et ekte hus: kjøkkenet (gulvvarme som modellen sa varmes svært sakte) ble satt til 25 °C to
+  // døgn før noen var ventet, og badet til 12.
+  const kjokken = { key: 'kjokken', navn: 'Kjøkken', type: 'gulv', prio: 3, nominell: 2, profil: 'fellesrom', dag: 25, natt: 19 };
+  const m = new Motor({ modeller: { rom: { kjokken: ferdigLaert({ r: 1.0, k: 0.04 }) } } }, { soner: [kjokken], skygge: false });
+  const ms = oslo(2026, 12, 25, 13, 28);
+  const maal = (hjemkomstMs, naa = ms, innst = {}) => m.maal(kjokken, naa, { temp: 24 }, { kalk: null, spot: null, uteTimer: new Array(36).fill(5), kontekst: { naaMs: naa, borte: true, hjemkomstMs, personer: {}, husinnst: innst } });
+  const hjem = oslo(2026, 12, 27, 13);
+
+  const lengeTil = maal(hjem);
+  assert.equal(lengeTil.krav, 18, 'den faste bortetemperaturen for gulv');
+  assert.match(lengeTil.grunn, /^Bortemodus — fast bortetemperatur\. Rommet varmes sakte opp, så oppvarmingen starter 24 timer før hjemkomst/);
+  const ukjent = maal(null);
+  assert.equal(ukjent.krav, 18);
+  assert.match(ukjent.grunn, /sett hjemkomst, så starter oppvarmingen i tide/);
+  // Eierens egne innstillinger gjelder: den faste, og aldri under «laveste bortetemperatur».
+  assert.equal(maal(null, ms, { borteTempGulv: 16 }).krav, 16);
+  assert.equal(maal(null, ms, { borteTempGulv: 16, borteMinTemp: 17 }).krav, 17);
+
+  // Det siste døgnet holdes det varmt, og fra hjemkomst gjelder dagtemperaturen.
+  assert.equal(maal(hjem, hjem - 25 * TIME).krav, 18);
+  assert.equal(maal(hjem, hjem - 23 * TIME).krav, 23.5, 'det rommet rekker opp fra');
+  assert.equal(maal(hjem, hjem + 5 * MIN).krav, 25);
 });
 
 test('bortetemperaturen holder seg innenfor grensene: aldri over dagtemperaturen, aldri under gulvet du har satt', () => {
