@@ -439,7 +439,7 @@
     </div>
     <div class="homey-form-group rad">
       <label class="homey-form-checkbox"><input class="homey-form-checkbox-input" type="checkbox" id="h_borteAutoTemp" /><span class="homey-form-checkbox-checkmark"></span><span class="homey-form-checkbox-text">La motoren velge bortetemperatur for hvert rom</span></label>
-      <p class="hjelp">Den laveste temperaturen rommet rekker å varme seg opp fra til dere kommer. Rom som ikke er lært ennå bruker de faste temperaturene under.</p>
+      <p class="hjelp">Den laveste temperaturen rommet rekker å varme seg opp fra til dere kommer. Rom som ikke er lært ennå, eller som varmes for sakte til å rekke det, bruker de faste temperaturene under. Er en hjemkomst satt, holdes de sakte rommene varme det siste døgnet før.</p>
     </div>
     <div class="homey-form-group rad">
       <label class="homey-form-checkbox"><input class="homey-form-checkbox-input" type="checkbox" id="h_forvarmHjemkomst" /><span class="homey-form-checkbox-checkmark"></span><span class="homey-form-checkbox-text">Varm opp til fast hjemkomst</span></label>
@@ -455,7 +455,7 @@
       <div><label for="h_hjemkomstTid">Klokka</label><input class="homey-form-input" id="h_hjemkomstTid" type="time" /></div>
     </div>
     <details class="avansert">
-      <summary>Faste bortetemperaturer (for rom som ikke er lært)</summary>
+      <summary>Faste bortetemperaturer (rom som ikke er lært, eller varmes sakte)</summary>
       <div class="rutenett">
       <div><label for="h_borteTempPanel">Fast bortetemp. panelovn</label><input class="homey-form-input" id="h_borteTempPanel" type="number" min="5" max="22" step="0.5" /></div>
       <div><label for="h_borteTempGulv">Fast bortetemp. gulv</label><input class="homey-form-input" id="h_borteTempGulv" type="number" min="5" max="24" step="0.5" /></div>

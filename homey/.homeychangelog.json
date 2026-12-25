@@ -90,5 +90,9 @@
   "0.8.18": {
     "no": "Stor gjennomgang. Rettet: ovner som gikk til 35 °C fordi appen trodde du hadde satt det. Berederen har fått eget vern og slås aldri av uten bekreftede forutsetninger. Svikter styringen, går appen over til nødregulering og sier fra. Satser for 2027. Bedre prognose og timegrense, råd om effekttrinn, læringsoversikt og et kort for avvik. Valgfritt: lad en del av timen. Mange feil rettet.",
     "en": "Major review. Fixed: heaters going to 35 °C because the app thought you had set it. The water heater has its own safeguard and is never switched off without confirmed prerequisites. If the control fails, the app falls back to emergency regulation and tells you. Rates for 2027. Better forecast and hourly limit, capacity step advice, a learning overview and a deviations card. Optional: charge for part of the hour. Many fixes."
+  },
+  "0.8.20": {
+    "no": "Rettet: rom som varmes sakte, ble holdt nesten på dagtemperatur i et tomt hus. Nå skjer det bare det siste døgnet før en kjent hjemkomst. Nytt: varsel når ovner har vært borte fra Homey i en time. Diagnosen viser om huset regnes som tomt, og hvorfor hvert rom får temperaturen sin.",
+    "en": "Fixed: rooms that heat slowly were kept close to day temperature in an empty house. This now only happens in the last day before a known homecoming. New: a warning when heaters have been missing from Homey for an hour. The diagnosis shows whether the house counts as empty, and why each room gets its temperature."
   }
 }

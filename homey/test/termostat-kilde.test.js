@@ -171,3 +171,19 @@ test('hva en termostat skal stå på: med forskyvning, innenfor egne grenser, og
   assert.equal(Motor.termostatFolger({ raa: 22, steg: 0.5, min: 5, maks: 35 }, 21.5), false);
   assert.equal(Motor.termostatFolger({ raa: 16, steg: 0.5, min: 16, maks: 30 }, 12), true);
 });
+
+test('ovner som er borte fra Homey i over en time: det sies fra én gang, samlet, og når de er tilbake', async () => {
+  const enheter = { a: ovn('Ovn A', 24), b: ovn('Ovn B', 24) };
+  for (const e of Object.values(enheter)) e.driverId = 'homey:app:no.eksempel.ovn:driver';
+  const h = hus(enheter);
+  await h.kjor(60, (n, e) => { const inne = n < 10 || (n >= 40 && n < 45); e.a.available = inne; e.b.available = inne; });
+  assert.deepEqual(h.avvik().filter((id) => /borte/.test(id)), ['termostater_borte:no.eksempel.ovn']);
+  assert.deepEqual(h.tekster, [], 'et kort bortfall er ikke noe å varsle om');
+  await h.kjor(180);
+  assert.equal(h.tekster.length, 1);
+  assert.match(h.tekster[0], /2 ovner svarer ikke i Homey\. Ovn A, Ovn B\. Appen kan ikke styre dem og ser ikke hva de står på/);
+  await h.kjor(185, (n, e) => { e.a.available = true; e.b.available = true; });
+  assert.deepEqual(h.avvik(), []);
+  assert.equal(h.tekster.length, 2);
+  assert.match(h.tekster[1], /Ovnene svarer i Homey igjen/);
+});
